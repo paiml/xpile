@@ -60,7 +60,9 @@ equations:
       - run_lines(merge_path_workflows) is read only from .github/workflows/*.yml files that parse
     postconditions:
       - every command README.md presents as runnable is one CI runs on the merge path
-    lean_theorem: "none — L4 not declared"
+    # xpile#2200: wired depth-1 Diamond. Machine-checked by `lake build` (core-only, no sorry).
+    lean_theorem: "XpileContracts.CReadmeRoot.claim_resolves_diamond"
+    lean_file: "contracts/lean/ReadmeRoot.lean"
 
 invariants:
   - id: RDM-INV-001

@@ -291,6 +291,8 @@ const EXPECTED_PILOT: &[&str] = &[
     // deep OLS-uniqueness proof lives in the separate Mathlib lane
     // (contracts/lean-models/), verified by the `lean-models` CI job.
     "OlsModelUniqueness",
+    // xpile#2200: C-README-ROOT depth-1 Diamond (claim_resolves_diamond), core-only.
+    "ReadmeRoot",
 ];
 
 #[test]
