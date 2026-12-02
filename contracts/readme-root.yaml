@@ -50,7 +50,7 @@ shape:
     - {path: readme:section, minCount: 3}
 
 equations:
-  claim_resolves:
+  claim_resolves_diamond:
     formula: "∀ c ∈ claims(README.md): normalise(c) ∈ run_lines(merge_path_workflows)"
     domain: every command line of every claim fence in README.md
     codomain: readme:verifiedCommand values, or a refusal naming the command
