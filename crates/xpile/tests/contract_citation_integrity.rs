@@ -48,26 +48,36 @@ fn on_disk_contract_ids() -> HashSet<String> {
     ids
 }
 
-#[test]
-fn every_emitted_citation_resolves_to_an_on_disk_contract() {
-    let ids = on_disk_contract_ids();
-    assert!(
-        ids.contains("C-PY-INT-ARITH") && ids.contains("C-XLATE-PY-STR-TO-RUST-STRING"),
-        "sanity: contract id set should have loaded from contracts/, got {} ids",
-        ids.len()
-    );
+/// Contract ids named by `// xpile-contract: <ID>` lines in emitted Rust.
+fn emitted_citations(rust: &str) -> Vec<String> {
+    rust.lines()
+        .filter_map(|line| line.trim_start().strip_prefix("// xpile-contract:"))
+        .map(|rest| rest.trim().to_string())
+        .collect()
+}
 
-    let bin = env!("CARGO_BIN_EXE_xpile");
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+/// Result of transpiling the whole fixture corpus for the citation gate.
+struct CorpusScan {
+    transpiled: usize,
+    total_citations: usize,
+    cited: HashSet<String>,
+    phantom: Vec<String>,
+    /// Per-fixture emitted citations (filename -> cited ids) for the (c) gate.
+    per_fixture: HashMap<String, HashSet<String>>,
+}
 
-    let mut transpiled = 0usize;
-    let mut total_citations = 0usize;
-    let mut cited: HashSet<String> = HashSet::new();
-    let mut phantom: Vec<String> = Vec::new();
-    // Per-fixture emitted citations (filename -> cited ids) for the (c) gate.
-    let mut per_fixture: HashMap<String, HashSet<String>> = HashMap::new();
-
-    for entry in fs::read_dir(&fixtures).expect("tests/fixtures dir readable") {
+/// Transpile every `.py` fixture under `fixtures` and collect the citations it
+/// emits. A fixture the default (Rust) backend declines is skipped: this gate is
+/// about citations on emitted code, not coverage.
+fn scan_corpus(bin: &str, fixtures: &Path, ids: &HashSet<String>) -> CorpusScan {
+    let mut scan = CorpusScan {
+        transpiled: 0,
+        total_citations: 0,
+        cited: HashSet::new(),
+        phantom: Vec::new(),
+        per_fixture: HashMap::new(),
+    };
+    for entry in fs::read_dir(fixtures).expect("tests/fixtures dir readable") {
         let path = entry.unwrap().path();
         if path.extension().and_then(|s| s.to_str()) != Some("py") {
             continue;
@@ -81,22 +91,101 @@ fn every_emitted_citation_resolves_to_an_on_disk_contract() {
         if !out.status.success() {
             continue;
         }
-        transpiled += 1;
+        scan.transpiled += 1;
         let fname = path.file_name().unwrap().to_string_lossy().to_string();
-        let fixture_cited = per_fixture.entry(fname.clone()).or_default();
+        let fixture_cited = scan.per_fixture.entry(fname.clone()).or_default();
         let rust = String::from_utf8_lossy(&out.stdout);
-        for line in rust.lines() {
-            if let Some(rest) = line.trim_start().strip_prefix("// xpile-contract:") {
-                let id = rest.trim().to_string();
-                total_citations += 1;
-                if !ids.contains(&id) {
-                    phantom.push(format!("{fname} cites non-existent contract `{id}`"));
+        for id in emitted_citations(&rust) {
+            scan.total_citations += 1;
+            if !ids.contains(&id) {
+                scan.phantom
+                    .push(format!("{fname} cites non-existent contract `{id}`"));
+            }
+            fixture_cited.insert(id.clone());
+            scan.cited.insert(id);
+        }
+    }
+    scan
+}
+
+/// (c) [R6-slice5] For each `(fixture, ids)` witness, return one message per
+/// required id missing from that fixture's emitted citations (or per witness
+/// that did not transpile at all).
+fn missing_expected_citations(
+    per_fixture: &HashMap<String, HashSet<String>>,
+    expected: &[(&str, &[&str])],
+) -> Vec<String> {
+    let mut missing_expected: Vec<String> = Vec::new();
+    for (fixture, required_ids) in expected {
+        match per_fixture.get(*fixture) {
+            None => missing_expected.push(format!(
+                "{fixture}: expected to transpile and cite {required_ids:?}, but it \
+                 did not transpile successfully"
+            )),
+            Some(got) => {
+                for rid in *required_ids {
+                    if !got.contains(*rid) {
+                        missing_expected.push(format!(
+                            "{fixture}: must cite `{rid}` (per-fixture expected-contract) \
+                             but did not — emitted {got:?}"
+                        ));
+                    }
                 }
-                fixture_cited.insert(id.clone());
-                cited.insert(id);
             }
         }
     }
+    missing_expected
+}
+
+/// The contract ids the meta-HIR derives for one fixture: every reachable
+/// function's `applicable_contracts()` unioned with the definition-level ids
+/// (PMAT-958). This is the expected-citation set the derived gate checks.
+fn derived_expected_contracts(module: &Module) -> HashSet<&'static str> {
+    let mut expected: HashSet<&'static str> = HashSet::new();
+    for f in reachable_functions(module) {
+        for id in f.applicable_contracts() {
+            expected.insert(id);
+        }
+    }
+    for id in definition_level_contracts(module) {
+        expected.insert(id);
+    }
+    expected
+}
+
+/// Transpile `path` through the binary and return the set of citations it emits,
+/// or `None` when the default (Rust) backend declines the fixture.
+fn emitted_citation_set(bin: &str, path: &Path) -> Option<HashSet<String>> {
+    let out = Command::new(bin)
+        .args(["transpile", path.to_str().unwrap()])
+        .output()
+        .expect("xpile binary runs");
+    if !out.status.success() {
+        return None;
+    }
+    let rust = String::from_utf8_lossy(&out.stdout);
+    Some(emitted_citations(&rust).into_iter().collect())
+}
+
+#[test]
+fn every_emitted_citation_resolves_to_an_on_disk_contract() {
+    let ids = on_disk_contract_ids();
+    assert!(
+        ids.contains("C-PY-INT-ARITH") && ids.contains("C-XLATE-PY-STR-TO-RUST-STRING"),
+        "sanity: contract id set should have loaded from contracts/, got {} ids",
+        ids.len()
+    );
+
+    let bin = env!("CARGO_BIN_EXE_xpile");
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+
+    let CorpusScan {
+        transpiled,
+        total_citations,
+        cited,
+        phantom,
+        per_fixture,
+    } = scan_corpus(bin, &fixtures, &ids);
 
     assert!(
         transpiled > 100,
@@ -224,25 +313,7 @@ fn every_emitted_citation_resolves_to_an_on_disk_contract() {
         ("context_managers.py", &["C-PY-CONTEXT-MANAGER-EXIT"]),
         ("generators_eager.py", &["C-PY-GENERATOR-EAGER"]),
     ];
-    let mut missing_expected: Vec<String> = Vec::new();
-    for (fixture, required_ids) in EXPECTED {
-        match per_fixture.get(*fixture) {
-            None => missing_expected.push(format!(
-                "{fixture}: expected to transpile and cite {required_ids:?}, but it \
-                 did not transpile successfully"
-            )),
-            Some(got) => {
-                for rid in *required_ids {
-                    if !got.contains(*rid) {
-                        missing_expected.push(format!(
-                            "{fixture}: must cite `{rid}` (per-fixture expected-contract) \
-                             but did not — emitted {got:?}"
-                        ));
-                    }
-                }
-            }
-        }
-    }
+    let missing_expected = missing_expected_citations(&per_fixture, EXPECTED);
     assert!(
         missing_expected.is_empty(),
         "R6-slice5: per-fixture expected-contract citation(s) missing — a \
@@ -449,37 +520,19 @@ fn every_applicable_contract_is_actually_cited() {
         let Ok(module) = PythonFrontend.parse_and_lower(Path::new(&path), &src) else {
             continue;
         };
-        let mut expected: HashSet<&'static str> = HashSet::new();
-        for f in reachable_functions(&module) {
-            for id in f.applicable_contracts() {
-                expected.insert(id);
-            }
-        }
-        // PMAT-958: union the DEFINITION-level contracts (a method-less struct
-        // cites C-XLATE-PY-CLASS-TO-STRUCT on the definition, not via a function).
-        for id in definition_level_contracts(&module) {
-            expected.insert(id);
-        }
+        // Function ids plus the PMAT-958 definition-level ids (a method-less
+        // struct cites C-XLATE-PY-CLASS-TO-STRUCT on the definition itself).
+        let expected = derived_expected_contracts(&module);
         if expected.is_empty() {
             continue;
         }
 
-        // Transpile through the binary and collect the EMITTED citations.
-        let out = Command::new(bin)
-            .args(["transpile", path.to_str().unwrap()])
-            .output()
-            .expect("xpile binary runs");
-        if !out.status.success() {
-            // Frontend lowered but the default (Rust) backend declined (a capability
-            // gap, not an integrity gap). Skip — no emitted code to cite against.
+        // Transpile through the binary and collect the EMITTED citations. A
+        // frontend-lowered fixture that the default (Rust) backend declines is a
+        // capability gap, not an integrity gap: skip (no emitted code to cite).
+        let Some(emitted) = emitted_citation_set(bin, &path) else {
             continue;
-        }
-        let rust = String::from_utf8_lossy(&out.stdout);
-        let emitted: HashSet<String> = rust
-            .lines()
-            .filter_map(|l| l.trim_start().strip_prefix("// xpile-contract:"))
-            .map(|r| r.trim().to_string())
-            .collect();
+        };
 
         let fname = path.file_name().unwrap().to_string_lossy().to_string();
         checked += 1;
@@ -536,6 +589,10 @@ fn every_applicable_contract_is_actually_cited() {
 ///     entry must be removed (the `it IS now cited` assertion below enforces
 ///     that).
 const UNCITED_BY_DESIGN: &[(&str, &str)] = &[
+    (
+        "C-README-ROOT",
+        "L3 architectural — governs README.md (graded by pv-readme), not emitted output",
+    ),
     (
         "C-XPILE-FRONTEND-TRAIT",
         "L3 architectural — governs the Frontend trait, not emitted output",
