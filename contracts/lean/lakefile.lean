@@ -363,5 +363,9 @@ lean_lib «XpileContractsPilot» where
     -- SEPARATE Mathlib lane `contracts/lean-models/` (`ols_unique`/`ols_strict`);
     -- this hermetic core module carries only the structural Diamond (depth-1).
     -- NO Mathlib. Pilot 34 → 35.
-    `OlsModelUniqueness           -- C-OLS-MODEL-UNIQUENESS      (PMAT-956)
+    `OlsModelUniqueness,          -- C-OLS-MODEL-UNIQUENESS      (PMAT-956)
+    -- xpile#2200: C-README-ROOT joins at depth-1 with a real, sorry-free
+    -- `claim_resolves_diamond` (soundness + by-name refusal over List String).
+    -- Core-only, no Mathlib. Pilot 35 → 36.
+    `ReadmeRoot                   -- C-README-ROOT               (xpile#2200)
   ]

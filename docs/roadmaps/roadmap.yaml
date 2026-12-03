@@ -22,7 +22,7 @@ strategic_goals:
       status: advancing-2026-06-25
       detail: >-
         §14.4 QUORUM = Sem/Lean + Sym/Kani + Run/diff-exec + Ext. Lean pilot now
-        35 machine-checked modules via a REAL `lake build` (sorry/axiom/Mathlib-free,
+        36 machine-checked modules via a REAL `lake build` (sorry/axiom/Mathlib-free,
         warningAsError) — the "Lean scaffold" framing is STALE. Citation-integrity is
         enforced at BOTH the per-function AND the definition-level surface (PMAT-958:
         Item::applicable_contracts() cites the class/dataclass contract directly on
@@ -21563,7 +21563,7 @@ SCOPE, honestly. The published crate is unaffected — one tree, one target dir,
 
     ** THE NEEDLE IS NOW THE CLASS, NOT A SPELLING LIST. `module_counts()` runs the scan the
     other way round: find the head noun, then read the number off it (attributive `35-module`
-    and head-noun `35 machine-checked modules`, up to three qualifier tokens). Two shapes are
+    and head-noun `36 machine-checked modules`, up to three qualifier tokens). Two shapes are
     deliberately not counts and each was a measured false positive: `module` as a hyphenated
     MODIFIER (`3 CLI module-construction sites`) and a digit run inside a larger token
     (`PMAT-361 (MetaHirModule modules side)`, `size-0 modules`, `4-byte (module, config)`).

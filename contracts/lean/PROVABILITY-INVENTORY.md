@@ -8,7 +8,7 @@ Reproduce everything below with:
 
 ```sh
 cd contracts/lean
-lake build                          # builds the PILOT (green ⇔ all 35 elaborate)
+lake build                          # builds the PILOT (green ⇔ all 36 elaborate)
 for f in *.lean; do lean "$f"; echo "$f rc=$?"; done   # full per-file status
 ```
 
@@ -39,7 +39,7 @@ elaborates to `sorryAx`) **cannot survive a green `lake build`**. That is the
 check that makes "provable" un-falsifiable by `grep sorry` for the pilot
 contracts — the actual machine-checked guarantee, not a string scan.
 
-## PILOT — machine-checked (35 modules, in `lakefile.lean` roots)
+## PILOT — machine-checked (36 modules, in `lakefile.lean` roots)
 
 These elaborate clean under bare Lean 4 core **with warnings-as-errors** — no
 `sorry`, no `axiom`, no Mathlib. `lake build` is green iff all of them still do.
@@ -81,6 +81,7 @@ These elaborate clean under bare Lean 4 core **with warnings-as-errors** — no
 | `ConstTranslation` | `C-CONST-TRANSLATION` (PMAT-1145: NEW contract for module-level constants — `NAME = <literal>` → `const NAME: TY = VALUE;`. Core-only, import-free `ConstDef{name, tyTag, valueRepr}` STRUCTURE EXTENSIONALITY (a const is determined by its name/type/value triple), same shape as the str/list/bool structural Diamonds. Closes ONE of the last two uncited module-level constructs — `Item::applicable_contracts()` returned [] for `Item::Const`, so `pub const X` shipped uncited. NO Mathlib. Pilot 32→33) |
 | `EnumTranslation` | `C-ENUM-TRANSLATION` (PMAT-1146: NEW contract for enums PMAT-513 — `class C(Enum): NAME = <int>` → `pub enum C { NAME, … }`. Core-only `EnumDef{name, variants: List(String×Int)}` STRUCTURE EXTENSIONALITY + `enum_order_preserved` (`emittedOrder = variants.map Prod.fst` — declaration order kept) + `enum_variant_count_preserved` (via `List.length_map` — none dropped/duplicated). Closes the SECOND uncited module-level construct. NO Mathlib. Pilot 33→34; with C-CONST-TRANSLATION this makes 'every construct under a cited contract' UNCONDITIONALLY true) |
 | `OlsModelUniqueness` | `C-OLS-MODEL-UNIQUENESS` (PMAT-956: provable-model-as-code — a fitted least-squares linear model lowers to a `predict` over CONST coefficients. Core-only `LinearModel{coeffReprs}` STRUCTURE EXTENSIONALITY (the emitted predictor is determined by its ordered coefficient vector). NO Mathlib here. The DEEP content — the coefficients are the UNIQUE OLS minimiser — is machine-checked in the SEPARATE Mathlib lane `contracts/lean-models/Models/GeneralLinear.lean` (`ols_unique`/`ols_strict`, verified by the `lean-models` CI job), walled off so this hermetic lane stays cache-free. Pilot 34→35) |
+| `ReadmeRoot` | `C-README-ROOT` (xpile#2200: depth-1 `claim_resolves_diamond` over `List String` with an arbitrary normaliser. Soundness: the by-name refusal list is empty iff every claim resolves to a merge-path `run:` line; refusal: a command is refused iff it is a claim whose normal form no run line has. Core-only, no `sorry`, no `axiom`, no Mathlib. Pilot 35→36) |
 
 **PMAT-904 (Sprint Day 5) discharged the two cheapest non-elaborating files** —
 both with *real* errors, not sorries, confirming the reframed debt model:
@@ -108,7 +109,7 @@ genuinely machine-checked.
 **As of PMAT-948 (CAPSTONE), there are ZERO non-elaborating modules.** Every
 `contracts/lean/*.lean` file is now a `lakefile.lean` root and elaborates clean
 under bare core Lean 4.15.0 with `warningAsError := true` — no `sorry`, no
-`axiom`, no `import Mathlib`. `lake build` is green ⇔ all 35 modules still do.
+`axiom`, no `import Mathlib`. `lake build` is green ⇔ all 36 modules still do.
 The historical per-module discharge counts (`error:` lines from `lean <file>`
 on v4.15.0, all now in the pilot above) were: `XpileBackendTrait` 3 +
 `XpileContractFrontendTrait` 2 (PMAT-904), `XpileFrontendTrait` 5 (PMAT-913),
@@ -197,7 +198,7 @@ PMAT-914/915/916/928/936/937/938/948): a `fail to show termination` first-error
 is not proof the fault is termination — check for a self-naming `.val`/projection
 helper first.** The capstone `PyIntArith` was the final confirmation: its `:892`
 termination head was the same `def PyIntFast.val (p) := p.val` name-shadow as the
-prior nine, NOT a genuine missing measure. Across the whole 35-module substrate,
+prior nine, NOT a genuine missing measure. Across the whole 36-module substrate,
 exactly ZERO definitions needed a hand-written `termination_by`/`decreasing_by` —
 the only real structural-recursion *content* anywhere was the new core Bézout
 existence proof (`int_gcd_bezout_exists`), which rides on core's own
@@ -208,7 +209,7 @@ falsified: it did not.
 ## Relationship to `audit-design.md`
 
 Day 10 (PMAT-909) truths-up `audit-design.md` to state: the Lean lane is now
-`lake`-machine-checked over a (now 35-module) pilot, the `grep sorry`/`grep
+`lake`-machine-checked over a (now 36-module) pilot, the `grep sorry`/`grep
 axiom` debt figures were a measurement artifact, and the real remaining debt is
 **ZERO non-elaborating modules** — PMAT-948 discharged the last one
 (`PyIntArith`, the capstone: name-shadow `.val`→`.1`, Mathlib lemma-name/tactic
