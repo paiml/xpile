@@ -351,8 +351,8 @@ fn runtime_widen_flips_exactly_the_two_wasm_rows_and_leaves_none_unverified() {
     let (quorum, partial, unverified) = (count("QUORUM"), count("PARTIAL"), count("UNVERIFIED"));
     assert_eq!(
         rows.len(),
-        35,
-        "expected 35 contracts; adding one is fine but re-derive the floor below"
+        36,
+        "expected 36 contracts; adding one is fine but re-derive the floor below"
     );
     // A FLOOR, not an equality: a contract legitimately earning a Lean theorem
     // or a Kani harness must never red this gate, or the gate becomes pressure

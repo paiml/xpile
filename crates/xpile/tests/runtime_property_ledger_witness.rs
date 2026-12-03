@@ -174,6 +174,14 @@ const LEDGER: &[(&str, Kind)] = &[
         ),
     ),
     (
+        "C-README-ROOT",
+        Kind::Residue {
+            reason: "contracts/readme-root.yaml is a SHACL shape for README.md checked by \
+                     pv-readme, which is not in this repo; the contract says nothing runs \
+                     this shape until the README rewrite (xpile#2195) and falsifier (xpile#2196) land",
+        },
+    ),
+    (
         "C-WASM-HEAP",
         same_file(
             "crates/xpile-wasm-codegen/tests/heap_dict_witness.rs",
@@ -318,48 +326,11 @@ fn body_end(b: &[u8], from: usize) -> Option<usize> {
     let mut depth = 0usize;
     let mut i = from;
     while i < b.len() {
+        if let Some(last) = skip_lexeme(b, i) {
+            i = last + 1;
+            continue;
+        }
         match b[i] {
-            b'/' if b.get(i + 1) == Some(&b'/') => {
-                while i < b.len() && b[i] != b'\n' {
-                    i += 1;
-                }
-            }
-            b'/' if b.get(i + 1) == Some(&b'*') => {
-                i += 2;
-                while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
-                    i += 1;
-                }
-                i += 1;
-            }
-            b'r' if matches!(b.get(i + 1), Some(b'#' | b'"'))
-                && !(i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) =>
-            {
-                let hashes = b[i + 1..].iter().take_while(|&&c| c == b'#').count();
-                if b.get(i + 1 + hashes) != Some(&b'"') {
-                    i += 1;
-                    continue;
-                }
-                let mut close = vec![b'"'];
-                close.extend(std::iter::repeat_n(b'#', hashes));
-                i += 2 + hashes;
-                while i < b.len() && !b[i..].starts_with(&close) {
-                    i += 1;
-                }
-                i += close.len() - 1;
-            }
-            b'"' => {
-                i += 1;
-                while i < b.len() && b[i] != b'"' {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
-            }
-            b'\'' if b.get(i + 2) == Some(&b'\'') => i += 2,
-            b'\'' if b.get(i + 1) == Some(&b'\\') => {
-                i += 2;
-                while i < b.len() && b[i] != b'\'' {
-                    i += 1;
-                }
-            }
             b'{' => depth += 1,
             b'}' => {
                 depth = depth.checked_sub(1)?;
@@ -370,6 +341,83 @@ fn body_end(b: &[u8], from: usize) -> Option<usize> {
             _ => {}
         }
         i += 1;
+    }
+    None
+}
+
+/// If `b[i..]` starts a comment, string, raw string or char literal, the index
+/// of the last byte it consumes; `None` if it is ordinary code.
+fn skip_lexeme(b: &[u8], i: usize) -> Option<usize> {
+    match b[i] {
+        b'/' if b.get(i + 1) == Some(&b'/') => Some(skip_line_comment(b, i)),
+        b'/' if b.get(i + 1) == Some(&b'*') => Some(skip_block_comment(b, i)),
+        b'r' if is_raw_string_start(b, i) => Some(skip_raw_string(b, i)),
+        b'"' => Some(skip_string(b, i)),
+        b'\'' => skip_char(b, i),
+        _ => None,
+    }
+}
+
+/// Index of the `\n` ending a line comment (or `b.len()`).
+fn skip_line_comment(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() && b[i] != b'\n' {
+        i += 1;
+    }
+    i
+}
+
+/// Index of the `/` closing a block comment that opens at `i`.
+fn skip_block_comment(b: &[u8], mut i: usize) -> usize {
+    i += 2;
+    while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
+        i += 1;
+    }
+    i + 1
+}
+
+/// Whether `b[i]` (an `r`) opens a raw string: `r"` or `r#…"`, not an identifier tail.
+fn is_raw_string_start(b: &[u8], i: usize) -> bool {
+    matches!(b.get(i + 1), Some(b'#' | b'"'))
+        && !(i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'))
+        && b.get(i + 1 + raw_hashes(b, i)) == Some(&b'"')
+}
+
+fn raw_hashes(b: &[u8], i: usize) -> usize {
+    b[i + 1..].iter().take_while(|&&c| c == b'#').count()
+}
+
+/// Index of the last `"` or `#` of a raw string that opens at `i`.
+fn skip_raw_string(b: &[u8], mut i: usize) -> usize {
+    let hashes = raw_hashes(b, i);
+    let mut close = vec![b'"'];
+    close.extend(std::iter::repeat_n(b'#', hashes));
+    i += 2 + hashes;
+    while i < b.len() && !b[i..].starts_with(&close) {
+        i += 1;
+    }
+    i + close.len() - 1
+}
+
+/// Index of the closing `"` of an ordinary string that opens at `i`.
+fn skip_string(b: &[u8], mut i: usize) -> usize {
+    i += 1;
+    while i < b.len() && b[i] != b'"' {
+        i += if b[i] == b'\\' { 2 } else { 1 };
+    }
+    i
+}
+
+/// Index of the last byte of a char literal (`'x'` or `'\…'`) at `i`, if it is one.
+fn skip_char(b: &[u8], mut i: usize) -> Option<usize> {
+    if b.get(i + 2) == Some(&b'\'') {
+        return Some(i + 2);
+    }
+    if b.get(i + 1) == Some(&b'\\') {
+        i += 2;
+        while i < b.len() && b[i] != b'\'' {
+            i += 1;
+        }
+        return Some(i);
     }
     None
 }
