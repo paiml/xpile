@@ -52,6 +52,17 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
+fn parse_rustdoc_output(success: bool, text: &str) -> Result<Vec<String>, String> {
+    if !success && !text.contains("warning") {
+        return Err(format!("cargo doc failed to run:\n{text}"));
+    }
+    Ok(text
+        .lines()
+        .filter(|l| l.starts_with("warning:"))
+        .map(|l| l.to_string())
+        .collect())
+}
+
 /// Build the workspace docs and return every rustdoc diagnostic line.
 ///
 /// `Err` means the build could not be run at all, which is reported rather than
@@ -71,14 +82,7 @@ fn rustdoc_warnings() -> Result<Vec<String>, String> {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    if !out.status.success() && !text.contains("warning") {
-        return Err(format!("cargo doc failed to run:\n{text}"));
-    }
-    Ok(text
-        .lines()
-        .filter(|l| l.starts_with("warning:"))
-        .map(|l| l.to_string())
-        .collect())
+    parse_rustdoc_output(out.status.success(), &text)
 }
 
 /// The published surface: crates that get a docs.rs page. A binary target does
@@ -115,5 +119,15 @@ fn the_doc_build_actually_ran() {
         "no rendered page at {} — `cargo doc` reported no warnings because it did not \
          produce documentation, not because the documentation is clean",
         index.display()
+    );
+}
+
+#[test]
+fn parse_rustdoc_output_fails_closed_on_nonzero_exit_with_warning_substring() {
+    let err_out = "error[E0433]: failed to resolve: could not find `warning_helper`\n";
+    let res = parse_rustdoc_output(false, err_out);
+    assert!(
+        res.is_err(),
+        "non-zero `cargo doc` exit must return Err even when output contains the substring `warning`, got: {res:?}"
     );
 }
