@@ -46,10 +46,11 @@
 //! 3. **`[Unreleased]`, when present, is the leading heading** and holds only
 //!    post-tag work — so the fix cannot be undone by filing tagged work there.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
 
 static GIT_CALLS: AtomicUsize = AtomicUsize::new(0);
 
@@ -119,10 +120,150 @@ fn arc_ids(section_body: &str) -> Vec<String> {
         .collect()
 }
 
+struct TagIndex {
+    /// `tag_name -> peeled commit SHA`.
+    tags: HashMap<String, String>,
+    /// Interned PMAT id strings indexed by bit position.
+    id_list: Vec<String>,
+    /// `commit SHA -> bitset of reachable PMAT id indices`.
+    commit_bits: HashMap<String, Vec<u64>>,
+}
+
+fn parse_tag_refs(refs_out: &str) -> HashMap<String, String> {
+    let mut tags: HashMap<String, String> = HashMap::new();
+    for line in refs_out.lines() {
+        let Some((sha, refname)) = line.split_once(' ') else {
+            continue;
+        };
+        let Some(rest) = refname.strip_prefix("refs/tags/") else {
+            continue;
+        };
+        if let Some(name) = rest.strip_suffix("^{}") {
+            tags.insert(name.to_string(), sha.to_string());
+        } else {
+            tags.entry(rest.to_string())
+                .or_insert_with(|| sha.to_string());
+        }
+    }
+    tags
+}
+
+fn merge_parent_bits(parents: &str, commit_bits: &HashMap<String, Vec<u64>>) -> Vec<u64> {
+    let mut bits: Vec<u64> = Vec::new();
+    for parent in parents.split_whitespace() {
+        let Some(pbits) = commit_bits.get(parent) else {
+            continue;
+        };
+        if bits.len() < pbits.len() {
+            bits.resize(pbits.len(), 0);
+        }
+        for (dst, src) in bits.iter_mut().zip(pbits.iter()) {
+            *dst |= *src;
+        }
+    }
+    bits
+}
+
+fn intern_id(
+    id: String,
+    id_list: &mut Vec<String>,
+    id_to_idx: &mut HashMap<String, usize>,
+) -> usize {
+    if let Some(&i) = id_to_idx.get(&id) {
+        return i;
+    }
+    let i = id_list.len();
+    id_list.push(id.clone());
+    id_to_idx.insert(id, i);
+    i
+}
+
+fn set_msg_ids(
+    bits: &mut Vec<u64>,
+    msg: &str,
+    id_list: &mut Vec<String>,
+    id_to_idx: &mut HashMap<String, usize>,
+) {
+    for id in pmat_ids(msg) {
+        let idx = intern_id(id, id_list, id_to_idx);
+        let word = idx / 64;
+        if bits.len() <= word {
+            bits.resize(word + 1, 0);
+        }
+        bits[word] |= 1u64 << (idx % 64);
+    }
+}
+
+impl TagIndex {
+    fn build() -> Option<Self> {
+        let tags = parse_tag_refs(&git(&["show-ref", "--tags", "--dereference"])?);
+        if tags.is_empty() {
+            return Some(Self {
+                tags,
+                id_list: Vec::new(),
+                commit_bits: HashMap::new(),
+            });
+        }
+
+        let log_out = git(&[
+            "log",
+            "--tags",
+            "HEAD",
+            "--topo-order",
+            "--reverse",
+            "--format=%x1e%H%x1f%P%x1f%s%n%b",
+        ])?;
+
+        let mut id_list: Vec<String> = Vec::new();
+        let mut id_to_idx: HashMap<String, usize> = HashMap::new();
+        let mut commit_bits: HashMap<String, Vec<u64>> = HashMap::new();
+
+        for rec in log_out.split('\x1e') {
+            let rec = rec.trim_start_matches('\n');
+            if rec.is_empty() {
+                continue;
+            }
+            let mut parts = rec.splitn(3, '\x1f');
+            let (Some(sha), Some(parents)) = (parts.next(), parts.next()) else {
+                continue;
+            };
+            let msg = parts.next().unwrap_or("");
+            let mut bits = merge_parent_bits(parents, &commit_bits);
+            set_msg_ids(&mut bits, msg, &mut id_list, &mut id_to_idx);
+            commit_bits.insert(sha.to_string(), bits);
+        }
+
+        Some(Self {
+            tags,
+            id_list,
+            commit_bits,
+        })
+    }
+
+    fn ids_for_tag(&self, tag: &str) -> Option<BTreeSet<String>> {
+        let sha = self.tags.get(tag)?;
+        let bits = self.commit_bits.get(sha)?;
+        let mut out = BTreeSet::new();
+        for (w_idx, &word) in bits.iter().enumerate() {
+            let mut w = word;
+            while w != 0 {
+                let tz = w.trailing_zeros() as usize;
+                out.insert(self.id_list[w_idx * 64 + tz].clone());
+                w &= w - 1;
+            }
+        }
+        Some(out)
+    }
+}
+
+fn tag_index() -> Option<&'static TagIndex> {
+    static IDX: OnceLock<Option<TagIndex>> = OnceLock::new();
+    IDX.get_or_init(TagIndex::build).as_ref()
+}
+
 /// Every PMAT id reachable from a tag's commit.
 fn ids_in_tag(tag: &str) -> Option<BTreeSet<String>> {
-    let log = git(&["log", "--format=%s%n%b", &format!("{tag}^{{commit}}")])?;
-    Some(pmat_ids(&log))
+    tag_index()?.ids_for_tag(tag)
 }
 
 /// Ids in `text` with `grep -oE 'PMAT-[0-9]+'` semantics: `PMAT-` then the
@@ -168,7 +309,9 @@ fn pmat_ids_counts_hyphen_joined_citations_like_the_sibling_gates() {
 }
 
 fn tag_exists(tag: &str) -> bool {
-    git(&["rev-parse", "-q", "--verify", &format!("{tag}^{{commit}}")]).is_some()
+    tag_index()
+        .map(|idx| idx.tags.contains_key(tag))
+        .unwrap_or(false)
 }
 
 #[test]
@@ -351,4 +494,17 @@ fn membership_scan_uses_o1_git_invocations() {
         calls <= 4,
         "probing {probed} release tags invoked git {calls} time(s); index the commit DAG once in O(1) git calls instead of O(tags)"
     );
+
+    // Equivalence check: DAG-indexed ids_in_tag must match a direct single-tag
+    // `git log` bit-for-bit on the newest tag.
+    if let Some(newest) = git(&["describe", "--tags", "--abbrev=0"]).map(|s| s.trim().to_string()) {
+        let direct = git(&["log", "--format=%s%n%b", &format!("{newest}^{{commit}}")])
+            .map(|log| pmat_ids(&log))
+            .expect("direct git log for newest tag");
+        let indexed = ids_in_tag(&newest).expect("indexed ids for newest tag");
+        assert_eq!(
+            indexed, direct,
+            "DAG-indexed ids_in_tag({newest}) diverged from direct git log"
+        );
+    }
 }
