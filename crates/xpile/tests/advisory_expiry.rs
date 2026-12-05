@@ -549,6 +549,40 @@ fn no_exemption_is_dated_beyond_the_window() {
 /// each one is. The reason is here, in the gate, and not only in the ledger,
 /// because this is the point at which someone with thirty exemptions will want
 /// to batch it.
+fn classify_liveness_probe(id: &str, success: bool, output: &str) -> Result<bool, String> {
+    if success {
+        return Ok(false);
+    }
+    if output.contains(id) {
+        return Ok(true);
+    }
+    Err(format!(
+        "cargo-deny exited non-zero without citing {id} (malformed config, fetch error, or unrelated failure):\n{output}"
+    ))
+}
+
+#[test]
+fn liveness_probe_fails_closed_when_cargo_deny_errors_without_citing_id() {
+    let bad_toml = "error: failed to parse deny.toml: expected `]` at line 42\n";
+    let res = classify_liveness_probe("RUSTSEC-2024-0436", false, bad_toml);
+    assert!(
+        res.is_err(),
+        "a cargo-deny failure that does not cite the removed advisory id must fail closed (Err), not report the exemption as live: {res:?}"
+    );
+    assert_eq!(
+        classify_liveness_probe("RUSTSEC-2024-0436", true, "advisories ok\n"),
+        Ok(false)
+    );
+    assert_eq!(
+        classify_liveness_probe(
+            "RUSTSEC-2024-0436",
+            false,
+            "error[unmaintained]: RUSTSEC-2024-0436 paste is unmaintained\n"
+        ),
+        Ok(true)
+    );
+}
+
 #[test]
 fn no_exemption_is_dead() {
     let Some(deny_bin) = cargo_deny() else {
@@ -585,8 +619,18 @@ fn no_exemption_is_dead() {
             .current_dir(&root)
             .output()
             .expect("PMAT-2120: cannot run cargo deny");
-        if status.status.success() {
-            dead.push(format!("{} ({})", e.id, e.krate));
+        let combined = format!(
+            "{}{}",
+            String::from_utf8_lossy(&status.stdout),
+            String::from_utf8_lossy(&status.stderr)
+        );
+        match classify_liveness_probe(&e.id, status.status.success(), &combined) {
+            Ok(true) => {}
+            Ok(false) => dead.push(format!("{} ({})", e.id, e.krate)),
+            Err(msg) => panic!(
+                "PMAT-2120: liveness probe failed for {} ({}): {msg}",
+                e.id, e.krate
+            ),
         }
     }
     let _ = std::fs::remove_dir_all(&tmp);
