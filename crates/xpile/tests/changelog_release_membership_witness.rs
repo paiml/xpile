@@ -49,6 +49,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static GIT_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -64,6 +67,7 @@ fn changelog() -> String {
 }
 
 fn git(args: &[&str]) -> Option<String> {
+    GIT_CALLS.fetch_add(1, Ordering::Relaxed);
     let out = Command::new("git")
         .args(args)
         .current_dir(workspace_root())
@@ -321,5 +325,30 @@ fn the_rule_detects_a_constructed_violation() {
     assert!(
         arc_ids("### Fixed\n### Added\n### Known divergences\n").is_empty(),
         "bare `###` headings are being read as arc membership claims"
+    );
+}
+
+#[test]
+fn membership_scan_uses_o1_git_invocations() {
+    let before = GIT_CALLS.load(Ordering::Relaxed);
+    let body = changelog();
+    let mut probed = 0usize;
+    for (name, _) in sections(&body).into_iter().take(15) {
+        if name == "Unreleased" {
+            continue;
+        }
+        let tag = format!("v{name}");
+        if tag_exists(&tag) {
+            let _ = ids_in_tag(&tag);
+            probed += 1;
+        }
+    }
+    let calls = GIT_CALLS.load(Ordering::Relaxed) - before;
+    if probed == 0 {
+        return;
+    }
+    assert!(
+        calls <= 4,
+        "probing {probed} release tags invoked git {calls} time(s); index the commit DAG once in O(1) git calls instead of O(tags)"
     );
 }

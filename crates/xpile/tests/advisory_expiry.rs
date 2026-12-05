@@ -549,6 +549,26 @@ fn no_exemption_is_dated_beyond_the_window() {
 /// each one is. The reason is here, in the gate, and not only in the ledger,
 /// because this is the point at which someone with thirty exemptions will want
 /// to batch it.
+fn probe_args(manifest: &Path, cfg: &Path) -> Vec<std::ffi::OsString> {
+    vec![
+        "--manifest-path".into(),
+        manifest.as_os_str().to_os_string(),
+        "check".into(),
+        "-c".into(),
+        cfg.as_os_str().to_os_string(),
+        "advisories".into(),
+    ]
+}
+
+#[test]
+fn per_exemption_probe_disables_redundant_db_fetches() {
+    let args = probe_args(Path::new("Cargo.toml"), Path::new("deny-test.toml"));
+    assert!(
+        args.iter().any(|a| a == "--disable-fetch"),
+        "per-exemption liveness probes should pass --disable-fetch after a single fetch, got: {args:?}"
+    );
+}
+
 #[test]
 fn no_exemption_is_dead() {
     let Some(deny_bin) = cargo_deny() else {
@@ -577,11 +597,7 @@ fn no_exemption_is_dead() {
         let cfg = tmp.join(format!("deny-{}.toml", e.id));
         std::fs::write(&cfg, &trimmed).expect("PMAT-2120: cannot write the probe config");
         let status = Command::new(&deny_bin)
-            .args(["--manifest-path"])
-            .arg(root.join("Cargo.toml"))
-            .args(["check", "-c"])
-            .arg(&cfg)
-            .arg("advisories")
+            .args(probe_args(&root.join("Cargo.toml"), &cfg))
             .current_dir(&root)
             .output()
             .expect("PMAT-2120: cannot run cargo deny");
