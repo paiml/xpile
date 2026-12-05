@@ -549,8 +549,16 @@ fn no_exemption_is_dated_beyond_the_window() {
 /// each one is. The reason is here, in the gate, and not only in the ledger,
 /// because this is the point at which someone with thirty exemptions will want
 /// to batch it.
-fn classify_liveness_probe(_id: &str, success: bool, _output: &str) -> Result<bool, String> {
-    Ok(!success)
+fn classify_liveness_probe(id: &str, success: bool, output: &str) -> Result<bool, String> {
+    if success {
+        return Ok(false);
+    }
+    if output.contains(id) {
+        return Ok(true);
+    }
+    Err(format!(
+        "cargo-deny exited non-zero without citing {id} (malformed config, fetch error, or unrelated failure):\n{output}"
+    ))
 }
 
 #[test]
