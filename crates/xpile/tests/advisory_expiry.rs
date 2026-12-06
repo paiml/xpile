@@ -537,18 +537,6 @@ fn no_exemption_is_dated_beyond_the_window() {
 /// A DEAD exemption — one whose removal changes nothing — is a scheduled
 /// obligation manufactured out of a removable line.
 ///
-/// This is the checker the operator ruled for: **the removal test, never lock
-/// presence**. For each exemption, write a `deny.toml` with that one id deleted
-/// and nothing else changed, run `cargo deny check advisories` against it, and
-/// require the verdict to flip to non-zero. If it does not, the ignore was
-/// suppressing nothing and should be deleted rather than dated.
-///
-/// It runs one `cargo deny` per exemption — seven here, a few seconds each. The
-/// batched form is cheaper and does not answer the question: removing all seven
-/// at once and seeing `advisories FAILED` proves at least one is live, not that
-/// each one is. The reason is here, in the gate, and not only in the ledger,
-/// because this is the point at which someone with thirty exemptions will want
-/// to batch it.
 fn classify_liveness_probe(id: &str, success: bool, output: &str) -> Result<bool, String> {
     if success {
         return Ok(false);
@@ -583,6 +571,18 @@ fn liveness_probe_fails_closed_when_cargo_deny_errors_without_citing_id() {
     );
 }
 
+/// This is the checker the operator ruled for: **the removal test, never lock
+/// presence**. For each exemption, write a `deny.toml` with that one id deleted
+/// and nothing else changed, run `cargo deny check advisories` against it, and
+/// require the verdict to flip to non-zero. If it does not, the ignore was
+/// suppressing nothing and should be deleted rather than dated.
+///
+/// It runs one `cargo deny` per exemption — seven here, a few seconds each. The
+/// batched form is cheaper and does not answer the question: removing all seven
+/// at once and seeing `advisories FAILED` proves at least one is live, not that
+/// each one is. The reason is here, in the gate, and not only in the ledger,
+/// because this is the point at which someone with thirty exemptions will want
+/// to batch it.
 #[test]
 fn no_exemption_is_dead() {
     let Some(deny_bin) = cargo_deny() else {
