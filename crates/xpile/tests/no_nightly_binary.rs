@@ -199,7 +199,7 @@ impl VarScope {
     }
 
     fn enter_step(&mut self, indent: usize) {
-        if self.step_indent.map_or(true, |si| indent <= si) {
+        if self.step_indent.is_none_or(|si| indent <= si) {
             self.step_indent = Some(indent);
             self.current_step = None;
             self.step_env.clear();
@@ -211,7 +211,7 @@ impl VarScope {
         if !self.in_jobs || indent == 0 || trimmed.starts_with('-') {
             return;
         }
-        let is_job_header = self.job_indent.map_or(true, |ji| indent == ji)
+        let is_job_header = self.job_indent.is_none_or(|ji| indent == ji)
             && trimmed.ends_with(':')
             && !matches!(
                 trimmed,
