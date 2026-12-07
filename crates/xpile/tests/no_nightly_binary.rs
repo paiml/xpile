@@ -133,13 +133,16 @@ struct VarScope {
     shell_vars: BTreeSet<String>,
     step_outputs: BTreeSet<(String, String)>,
     job_outputs: BTreeSet<(String, String)>,
+    raw_job_outputs: Vec<(String, String, String)>,
     in_jobs: bool,
     job_indent: Option<usize>,
+    steps_block: Option<usize>,
     step_indent: Option<usize>,
     current_job: Option<String>,
     current_step: Option<String>,
     env_block: Option<(usize, EnvLevel)>,
     job_outputs_block: Option<usize>,
+    pending_step: Vec<(usize, String)>,
 }
 
 fn is_valid_ident(k: &str, allow_hyphen: bool) -> bool {
@@ -188,9 +191,37 @@ impl VarScope {
         }
     }
 
-    fn reset_job_scope(&mut self) {
+    fn flush_step(&mut self, display_path: &str, hits: &mut Vec<String>) {
+        if self.pending_step.is_empty() {
+            return;
+        }
+        let lines = std::mem::take(&mut self.pending_step);
+        for (lineno, raw_low) in lines {
+            let trimmed = raw_low.trim_start();
+            collect_shell_vars(trimmed, self);
+            let low = expand_nightly_vars(&raw_low, self);
+            check_expanded_line(display_path, lineno, &low, hits);
+        }
+    }
+
+    fn flush_job_outputs(&mut self) {
+        let entries = std::mem::take(&mut self.raw_job_outputs);
+        for (job, k, raw_v) in entries {
+            let expanded = expand_nightly_vars(&raw_v, self);
+            if is_nightly_val(&expanded) {
+                self.job_outputs.insert((job, k));
+            } else {
+                self.job_outputs.remove(&(job, k));
+            }
+        }
+    }
+
+    fn reset_job_scope(&mut self, display_path: &str, hits: &mut Vec<String>) {
+        self.flush_step(display_path, hits);
+        self.flush_job_outputs();
         self.current_job = None;
         self.current_step = None;
+        self.steps_block = None;
         self.step_indent = None;
         self.job_env.clear();
         self.step_env.clear();
@@ -198,8 +229,12 @@ impl VarScope {
         self.step_outputs.clear();
     }
 
-    fn enter_step(&mut self, indent: usize) {
+    fn enter_step(&mut self, indent: usize, display_path: &str, hits: &mut Vec<String>) {
+        if self.steps_block.is_none() {
+            return;
+        }
         if self.step_indent.is_none_or(|si| indent <= si) {
+            self.flush_step(display_path, hits);
             self.step_indent = Some(indent);
             self.current_step = None;
             self.step_env.clear();
@@ -207,39 +242,57 @@ impl VarScope {
         }
     }
 
-    fn maybe_enter_job(&mut self, indent: usize, trimmed: &str) {
+    fn maybe_enter_job(
+        &mut self,
+        indent: usize,
+        trimmed: &str,
+        display_path: &str,
+        hits: &mut Vec<String>,
+    ) {
         if !self.in_jobs || indent == 0 || trimmed.starts_with('-') {
             return;
         }
+        let key_only = trimmed.split(" #").next().unwrap_or(trimmed).trim_end();
         let is_job_header = self.job_indent.is_none_or(|ji| indent == ji)
-            && trimmed.ends_with(':')
+            && key_only.ends_with(':')
             && !matches!(
-                trimmed,
-                "env:" | "steps:" | "outputs:" | "with:" | "strategy:"
+                key_only,
+                "env:" | "steps:" | "outputs:" | "with:" | "strategy:" | "needs:"
             );
         if is_job_header {
             self.job_indent = Some(indent);
-            self.reset_job_scope();
-            self.current_job = Some(trimmed.trim_end_matches(':').to_string());
+            self.reset_job_scope(display_path, hits);
+            self.current_job = Some(key_only.trim_end_matches(':').to_string());
         }
     }
 
-    fn feed_yaml_structure(&mut self, indent: usize, trimmed: &str) {
+    fn feed_yaml_structure(
+        &mut self,
+        indent: usize,
+        trimmed: &str,
+        display_path: &str,
+        hits: &mut Vec<String>,
+    ) {
         if self.env_block.is_some_and(|(ei, _)| indent <= ei) {
             self.env_block = None;
         }
         if self.job_outputs_block.is_some_and(|oi| indent <= oi) {
             self.job_outputs_block = None;
         }
+        if self.steps_block.is_some_and(|si| indent <= si) {
+            self.flush_step(display_path, hits);
+            self.steps_block = None;
+            self.step_indent = None;
+        }
         if indent == 0 && !trimmed.starts_with('-') {
             self.in_jobs = trimmed == "jobs:" || trimmed.starts_with("jobs: #");
             if !self.in_jobs {
-                self.reset_job_scope();
+                self.reset_job_scope(display_path, hits);
             }
         }
-        self.maybe_enter_job(indent, trimmed);
+        self.maybe_enter_job(indent, trimmed, display_path, hits);
         if let Some(after_dash) = trimmed.strip_prefix("- ") {
-            self.enter_step(indent);
+            self.enter_step(indent, display_path, hits);
             self.feed_key_line(indent + 2, after_dash.trim_start());
             return;
         }
@@ -255,7 +308,8 @@ impl VarScope {
         }
         if let Some((k, v)) = key_part.split_once(':') {
             let v = v.split(" #").next().unwrap_or(v);
-            update_var(self.env_set_mut(level), k, v, true);
+            let expanded = expand_nightly_vars(v, self);
+            update_var(self.env_set_mut(level), k, &expanded, true);
         }
     }
 
@@ -273,16 +327,15 @@ impl VarScope {
         if !is_valid_ident(k, true) {
             return;
         }
-        let expanded = expand_nightly_vars(v, self);
-        if is_nightly_val(&expanded) {
-            self.job_outputs.insert((job, k.to_string()));
-        } else {
-            self.job_outputs.remove(&(job, k.to_string()));
-        }
+        let v = v.split(" #").next().unwrap_or(v).trim().to_string();
+        self.raw_job_outputs.push((job, k.to_string(), v));
     }
 
     fn feed_block_opener(&mut self, key_indent: usize, key_part: &str) {
-        if key_part == "env:" || key_part.starts_with("env: #") {
+        if key_part == "steps:" || key_part.starts_with("steps: #") {
+            self.steps_block = Some(key_indent);
+            self.step_indent = None;
+        } else if key_part == "env:" || key_part.starts_with("env: #") {
             let level = if self.step_indent.is_some_and(|si| key_indent >= si) {
                 EnvLevel::Step
             } else if self.current_job.is_some() {
@@ -293,7 +346,7 @@ impl VarScope {
             self.env_block = Some((key_indent, level));
         } else if (key_part == "outputs:" || key_part.starts_with("outputs: #"))
             && self.current_job.is_some()
-            && self.step_indent.is_none()
+            && self.steps_block.is_none()
         {
             self.job_outputs_block = Some(key_indent);
         }
@@ -326,14 +379,15 @@ fn collect_gh_file_vars(trimmed: &str, is_gh_output: bool, scope: &mut VarScope)
         if !is_valid_ident(k, true) {
             continue;
         }
+        let expanded = expand_nightly_vars(v, scope);
         if !is_gh_output {
-            update_var(&mut scope.job_env, k, v, true);
+            update_var(&mut scope.job_env, k, &expanded, true);
             continue;
         }
         let Some(step) = scope.current_step.clone() else {
             continue;
         };
-        if is_nightly_val(v) {
+        if is_nightly_val(&expanded) {
             scope.step_outputs.insert((step, k.to_string()));
         } else {
             scope.step_outputs.remove(&(step, k.to_string()));
@@ -344,7 +398,8 @@ fn collect_gh_file_vars(trimmed: &str, is_gh_output: bool, scope: &mut VarScope)
 fn collect_shell_segment_vars(seg: &str, scope: &mut VarScope) {
     for tok in seg.split([' ', '\t', '(', ')']) {
         if let Some((k, v)) = tok.trim_matches(['"', '\'']).split_once('=') {
-            update_var(&mut scope.shell_vars, k, v, false);
+            let expanded = expand_nightly_vars(v, scope);
+            update_var(&mut scope.shell_vars, k, &expanded, false);
         } else if !matches!(
             tok,
             "" | "export"
@@ -383,7 +438,7 @@ fn try_expand_gha(rest: &str, scope: &VarScope) -> Option<usize> {
         .any(|t| {
             let parts: Vec<&str> = t.split('.').collect();
             match parts.as_slice() {
-                ["env" | "vars" | "inputs", k] => scope.has_env(k),
+                ["env", k] => scope.has_env(k),
                 ["steps", id, "outputs", k] => scope
                     .step_outputs
                     .contains(&((*id).to_string(), (*k).to_string())),
@@ -462,6 +517,7 @@ fn check_expanded_line(display_path: &str, lineno: usize, low: &str, hits: &mut 
 }
 
 fn scan_text(display_path: &str, content: &str) -> Vec<String> {
+    let is_yaml = display_path.ends_with(".yml") || display_path.ends_with(".yaml");
     let mut scope = VarScope::default();
     let mut hits = Vec::new();
     for (idx, raw) in content.lines().enumerate() {
@@ -476,12 +532,20 @@ fn scan_text(display_path: &str, content: &str) -> Vec<String> {
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        let indent = raw_low.len() - trimmed.len();
-        scope.feed_yaml_structure(indent, trimmed);
+        if is_yaml {
+            let indent = raw_low.len() - trimmed.len();
+            scope.feed_yaml_structure(indent, trimmed, display_path, &mut hits);
+            if scope.step_indent.is_some() {
+                scope.pending_step.push((lineno, raw_low));
+                continue;
+            }
+        }
         collect_shell_vars(trimmed, &mut scope);
         let low = expand_nightly_vars(&raw_low, &scope);
         check_expanded_line(display_path, lineno, &low, &mut hits);
     }
+    scope.flush_step(display_path, &mut hits);
+    scope.flush_job_outputs();
     hits
 }
 
@@ -707,6 +771,11 @@ fn self_test_known_bad_fixtures_fail_loudly() {
         ("if-then-shell-var", ".github/workflows/nightly.yml", "jobs:\n  r:\n    steps:\n      - run: |\n          if true; then TAG=nightly; fi\n          gh release create \"$TAG\" artifacts/*\n"),
         ("dash-env-block", ".github/workflows/nightly.yml", "jobs:\n  r:\n    steps:\n      - env:\n          TAG: nightly\n        run: gh release create \"$TAG\" artifacts/*\n"),
         ("hyphenated-step-output", ".github/workflows/release.yml", "jobs:\n  r:\n    steps:\n      - id: t\n        run: echo \"release-tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.t.outputs.release-tag }}\n"),
+        ("script-col0-shell-var", "scripts/release.sh", "#!/usr/bin/env bash\nTAG=nightly\ngh release create \"$TAG\" artifacts/*\n"),
+        ("indirect-github-output", ".github/workflows/release.yml", "jobs:\n  r:\n    steps:\n      - id: t\n        run: |\n          TAG=nightly\n          echo \"tag=$TAG\" >> \"$GITHUB_OUTPUT\"\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.t.outputs.tag }}\n"),
+        ("step-env-and-id-after-run", ".github/workflows/release.yml", "jobs:\n  r:\n    steps:\n      - run: gh release create \"$TAG\" artifacts/*\n        env:\n          TAG: nightly\n"),
+        ("step-id-after-run", ".github/workflows/release.yml", "jobs:\n  r:\n    steps:\n      - run: echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n        id: later\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.later.outputs.tag }}\n"),
+        ("job-outputs-before-steps-and-needs", ".github/workflows/release.yml", "jobs:\n  prep: # build tag\n    needs:\n      - lint\n    outputs:\n      tag: ${{ steps.t.outputs.tag }}\n    steps:\n      - id: t\n        run: echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n  pub: # publish\n    needs: prep\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ needs.prep.outputs.tag }}\n"),
     ];
 
     for (name, rel_path, body) in cases {
@@ -767,6 +836,10 @@ fn self_test_var_expansion_does_not_overmatch_across_jobs_or_step_ids() {
         (
             "env-var-does-not-poison-step-output",
             "env:\n  tag: nightly\njobs:\n  release:\n    steps:\n      - id: meta\n        run: echo \"tag=v1.2.3\" >> \"$GITHUB_OUTPUT\"\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.meta.outputs.tag }}\n",
+        ),
+        (
+            "env-var-does-not-poison-inputs-or-vars",
+            "env:\n  tag: nightly\njobs:\n  release: # release job\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ inputs.tag }}\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ vars.tag }}\n",
         ),
     ];
 
