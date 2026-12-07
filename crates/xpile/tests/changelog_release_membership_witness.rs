@@ -46,13 +46,15 @@
 //! 3. **`[Unreleased]`, when present, is the leading heading** and holds only
 //!    post-tag work — so the fix cannot be undone by filing tagged work there.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-static GIT_CALLS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    static GIT_CALLS: Cell<usize> = const { Cell::new(0) };
+}
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -68,7 +70,7 @@ fn changelog() -> String {
 }
 
 fn git(args: &[&str]) -> Option<String> {
-    GIT_CALLS.fetch_add(1, Ordering::Relaxed);
+    GIT_CALLS.with(|c| c.set(c.get() + 1));
     let out = Command::new("git")
         .args(args)
         .current_dir(workspace_root())
@@ -473,7 +475,8 @@ fn the_rule_detects_a_constructed_violation() {
 
 #[test]
 fn membership_scan_uses_o1_git_invocations() {
-    let before = GIT_CALLS.load(Ordering::Relaxed);
+    let before = GIT_CALLS.with(Cell::get);
+    let _ = TagIndex::build();
     let body = changelog();
     let mut probed = 0usize;
     for (name, _) in sections(&body).into_iter().take(15) {
@@ -486,12 +489,12 @@ fn membership_scan_uses_o1_git_invocations() {
             probed += 1;
         }
     }
-    let calls = GIT_CALLS.load(Ordering::Relaxed) - before;
+    let calls = GIT_CALLS.with(Cell::get) - before;
     if probed == 0 {
         return;
     }
     assert!(
-        calls <= 4,
+        (1..=4).contains(&calls),
         "probing {probed} release tags invoked git {calls} time(s); index the commit DAG once in O(1) git calls instead of O(tags)"
     );
 

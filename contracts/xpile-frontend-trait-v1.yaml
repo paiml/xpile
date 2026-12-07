@@ -581,7 +581,7 @@ proof_obligations:
   - type: invariant
     property: Every registered extension is owned by exactly one frontend
     formal: "∀ ext ∈ registered_extensions: |{ f | ext ∈ f.extensions() }| == 1"
-    applies_to: dispatch
+    applies_to: extension_ownership
   - type: invariant
     property: parse_and_lower is deterministic per (path, source)
     formal: "∀ p, s: hash(parse(p, s)) == hash(parse(p, s))"

@@ -18,6 +18,7 @@
 //! Scanned trees: `.github/workflows/*.{yml,yaml}`, every file under `.github/actions/`
 //! (composite actions), and every file under `scripts/`.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -117,19 +118,124 @@ fn has_nightly_artifact_name(low: &str) -> bool {
     .any(|p| low.contains(p))
 }
 
+fn record_if_nightly(vars: &mut BTreeSet<String>, k: &str, v: &str) {
+    let k = k.trim();
+    let ident = !k.is_empty()
+        && !k.as_bytes()[0].is_ascii_digit()
+        && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let v = v
+        .trim()
+        .trim_end_matches(';')
+        .trim_matches(['"', '\''])
+        .trim_end_matches("\\n");
+    let nightly = v
+        .strip_prefix("nightly")
+        .is_some_and(|t| !t.starts_with(|c: char| c.is_ascii_alphanumeric()));
+    if ident && nightly {
+        vars.insert(k.to_string());
+    }
+}
+
+fn collect_shell_vars(trimmed: &str, vars: &mut BTreeSet<String>) {
+    let all = trimmed.contains("github_output") || trimmed.contains("github_env");
+    for tok in trimmed.split([' ', '\t', ';', '(', ')']) {
+        if let Some((k, v)) = tok.trim_matches(['"', '\'']).split_once('=') {
+            record_if_nightly(vars, k, v);
+        } else if !all
+            && !matches!(
+                tok,
+                "" | "export" | "local" | "readonly" | "-" | "run:" | "|"
+            )
+        {
+            break;
+        }
+    }
+}
+
+fn collect_nightly_vars(content: &str) -> BTreeSet<String> {
+    let (mut vars, mut env_indent) = (BTreeSet::new(), None);
+    for raw in content.lines() {
+        let low = raw.to_ascii_lowercase();
+        let trimmed = low.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = low.len() - trimmed.len();
+        if env_indent.is_some_and(|ei| indent <= ei) {
+            env_indent = None;
+        }
+        if env_indent.is_some() {
+            if let Some((k, v)) = trimmed.split_once(':') {
+                record_if_nightly(&mut vars, k, v.split(" #").next().unwrap_or(v));
+            }
+        }
+        if trimmed == "env:" || trimmed.starts_with("env: #") {
+            env_indent = Some(indent);
+        }
+        collect_shell_vars(trimmed, &mut vars);
+    }
+    vars
+}
+
+fn try_expand_gha(rest: &str, vars: &BTreeSet<String>) -> Option<usize> {
+    let end = rest.strip_prefix("${{")?.find("}}")?;
+    let hit = rest[3..3 + end]
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+        .any(|t| {
+            t.rsplit_once('.').is_some_and(|(p, v)| {
+                vars.contains(v)
+                    && (p == "env" || p == "vars" || p == "inputs" || p.ends_with(".outputs"))
+            })
+        });
+    hit.then_some(end + 5)
+}
+
+fn try_expand_shell(rest: &str, vars: &BTreeSet<String>) -> Option<usize> {
+    let after = rest.strip_prefix('$')?;
+    let braced = after.starts_with('{');
+    let body = after.strip_prefix('{').unwrap_or(after);
+    let len = body
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        .count();
+    let closed = !braced || body.as_bytes().get(len) == Some(&b'}');
+    (closed && len > 0 && vars.contains(&body[..len])).then_some(1 + len + usize::from(braced) * 2)
+}
+
+fn expand_nightly_vars(low: &str, vars: &BTreeSet<String>) -> String {
+    if vars.is_empty() || !low.contains('$') {
+        return low.to_string();
+    }
+    let (mut out, mut i) = (String::with_capacity(low.len()), 0);
+    while i < low.len() {
+        let rest = &low[i..];
+        if let Some(skip) = try_expand_gha(rest, vars).or_else(|| try_expand_shell(rest, vars)) {
+            out.push_str("nightly");
+            i += skip;
+            continue;
+        }
+        let ch = rest.chars().next().expect("utf8");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 fn scan_text(display_path: &str, content: &str) -> Vec<String> {
+    let vars = collect_nightly_vars(content);
     let mut hits = Vec::new();
     for (idx, raw) in content.lines().enumerate() {
         let lineno = idx + 1;
-        let low = raw.to_ascii_lowercase();
-        if has_hard_requirement_claim(&low) {
+        let raw_low = raw.to_ascii_lowercase();
+        if has_hard_requirement_claim(&raw_low) {
             hits.push(format!(
                 "{display_path}:{lineno}: stale nightly-binary hard-requirement claim (R297)"
             ));
         }
-        if low.trim_start().starts_with('#') {
+        if raw_low.trim_start().starts_with('#') {
             continue;
         }
+        let low = expand_nightly_vars(&raw_low, &vars);
         if is_nightly_tag_name(&low) {
             hits.push(format!(
                 "{display_path}:{lineno}: nightly release tag_name is banned (R297)"
@@ -291,12 +397,12 @@ fn self_test_clean_toolchain_and_spec_ids_pass() {
     fs::create_dir_all(dir.join("scripts")).expect("mkdir scripts");
     fs::write(
         dir.join(".github/workflows/miri.yml"),
-        "name: Miri\njobs:\n  miri:\n    steps:\n      - uses: dtolnay/rust-toolchain@nightly\n      - run: cargo +nightly miri test\n",
+        "name: Miri\nenv:\n  TOOLCHAIN: nightly\njobs:\n  miri:\n    steps:\n      - uses: dtolnay/rust-toolchain@nightly\n      - run: cargo +$TOOLCHAIN miri test\n",
     )
     .expect("write miri.yml");
     fs::write(
         dir.join(".github/workflows/release.yml"),
-        "name: Release\n# Spec ref: NIGHTLY-001\njobs:\n  rel:\n    steps:\n      - run: gh release upload \"$GITHUB_REF_NAME\" app.tar.gz\n",
+        "name: Release\n# Spec ref: NIGHTLY-001\njobs:\n  rel:\n    steps:\n      - run: TAG=\"v1.2.3\" gh release upload \"$TAG\" app.tar.gz\n",
     )
     .expect("write release.yml");
     fs::write(
@@ -379,6 +485,9 @@ fn self_test_known_bad_fixtures_fail_loudly() {
             ".github/workflows/release.yml",
             "jobs:\n  r:\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: nightly-xpile\n",
         ),
+        ("shell-var-gh-release", ".github/workflows/nightly.yml", "jobs:\n  r:\n    steps:\n      - run: |\n          TAG=\"nightly\"\n          gh release create \"$TAG\" artifacts/*\n"),
+        ("env-var-tag-name", ".github/workflows/release.yml", "env:\n  RELEASE_TAG: nightly-xpile\njobs:\n  r:\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ env.RELEASE_TAG }}\n"),
+        ("step-output-tag-name", ".github/workflows/release.yml", "jobs:\n  r:\n    steps:\n      - id: tag\n        run: echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.tag.outputs.tag }}\n"),
     ];
 
     for (name, rel_path, body) in cases {
