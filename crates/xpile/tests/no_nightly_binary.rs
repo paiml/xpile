@@ -118,79 +118,285 @@ fn has_nightly_artifact_name(low: &str) -> bool {
     .any(|p| low.contains(p))
 }
 
-fn record_if_nightly(vars: &mut BTreeSet<String>, k: &str, v: &str) {
-    let k = k.trim();
-    let ident = !k.is_empty()
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EnvLevel {
+    Workflow,
+    Job,
+    Step,
+}
+
+#[derive(Default)]
+struct VarScope {
+    wf_env: BTreeSet<String>,
+    job_env: BTreeSet<String>,
+    step_env: BTreeSet<String>,
+    shell_vars: BTreeSet<String>,
+    step_outputs: BTreeSet<(String, String)>,
+    job_outputs: BTreeSet<(String, String)>,
+    in_jobs: bool,
+    job_indent: Option<usize>,
+    step_indent: Option<usize>,
+    current_job: Option<String>,
+    current_step: Option<String>,
+    env_block: Option<(usize, EnvLevel)>,
+    job_outputs_block: Option<usize>,
+}
+
+fn is_valid_ident(k: &str, allow_hyphen: bool) -> bool {
+    !k.is_empty()
         && !k.as_bytes()[0].is_ascii_digit()
-        && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || (allow_hyphen && b == b'-'))
+}
+
+fn is_nightly_val(v: &str) -> bool {
     let v = v
         .trim()
         .trim_end_matches(';')
         .trim_matches(['"', '\''])
         .trim_end_matches("\\n");
-    let nightly = v
-        .strip_prefix("nightly")
-        .is_some_and(|t| !t.starts_with(|c: char| c.is_ascii_alphanumeric()));
-    if ident && nightly {
-        vars.insert(k.to_string());
+    v.strip_prefix("nightly")
+        .is_some_and(|t| !t.starts_with(|c: char| c.is_ascii_alphanumeric()))
+}
+
+fn update_var(set: &mut BTreeSet<String>, k: &str, v: &str, allow_hyphen: bool) {
+    let k = k.trim();
+    if !is_valid_ident(k, allow_hyphen) {
+        return;
+    }
+    if is_nightly_val(v) {
+        set.insert(k.to_string());
+    } else {
+        set.remove(k);
     }
 }
 
-fn collect_shell_vars(trimmed: &str, vars: &mut BTreeSet<String>) {
-    let all = trimmed.contains("github_output") || trimmed.contains("github_env");
-    for tok in trimmed.split([' ', '\t', ';', '(', ')']) {
-        if let Some((k, v)) = tok.trim_matches(['"', '\'']).split_once('=') {
-            record_if_nightly(vars, k, v);
-        } else if !all
+impl VarScope {
+    fn has_env(&self, k: &str) -> bool {
+        self.step_env.contains(k) || self.job_env.contains(k) || self.wf_env.contains(k)
+    }
+
+    fn has_shell(&self, k: &str) -> bool {
+        self.shell_vars.contains(k) || self.has_env(k)
+    }
+
+    fn env_set_mut(&mut self, level: EnvLevel) -> &mut BTreeSet<String> {
+        match level {
+            EnvLevel::Workflow => &mut self.wf_env,
+            EnvLevel::Job => &mut self.job_env,
+            EnvLevel::Step => &mut self.step_env,
+        }
+    }
+
+    fn reset_job_scope(&mut self) {
+        self.current_job = None;
+        self.current_step = None;
+        self.step_indent = None;
+        self.job_env.clear();
+        self.step_env.clear();
+        self.shell_vars.clear();
+        self.step_outputs.clear();
+    }
+
+    fn enter_step(&mut self, indent: usize) {
+        if self.step_indent.map_or(true, |si| indent <= si) {
+            self.step_indent = Some(indent);
+            self.current_step = None;
+            self.step_env.clear();
+            self.shell_vars.clear();
+        }
+    }
+
+    fn maybe_enter_job(&mut self, indent: usize, trimmed: &str) {
+        if !self.in_jobs || indent == 0 || trimmed.starts_with('-') {
+            return;
+        }
+        let is_job_header = self.job_indent.map_or(true, |ji| indent == ji)
+            && trimmed.ends_with(':')
             && !matches!(
-                tok,
-                "" | "export" | "local" | "readonly" | "-" | "run:" | "|"
-            )
+                trimmed,
+                "env:" | "steps:" | "outputs:" | "with:" | "strategy:"
+            );
+        if is_job_header {
+            self.job_indent = Some(indent);
+            self.reset_job_scope();
+            self.current_job = Some(trimmed.trim_end_matches(':').to_string());
+        }
+    }
+
+    fn feed_yaml_structure(&mut self, indent: usize, trimmed: &str) {
+        if self.env_block.is_some_and(|(ei, _)| indent <= ei) {
+            self.env_block = None;
+        }
+        if self.job_outputs_block.is_some_and(|oi| indent <= oi) {
+            self.job_outputs_block = None;
+        }
+        if indent == 0 && !trimmed.starts_with('-') {
+            self.in_jobs = trimmed == "jobs:" || trimmed.starts_with("jobs: #");
+            if !self.in_jobs {
+                self.reset_job_scope();
+            }
+        }
+        self.maybe_enter_job(indent, trimmed);
+        if let Some(after_dash) = trimmed.strip_prefix("- ") {
+            self.enter_step(indent);
+            self.feed_key_line(indent + 2, after_dash.trim_start());
+            return;
+        }
+        self.feed_key_line(indent, trimmed);
+    }
+
+    fn feed_env_entry(&mut self, key_indent: usize, key_part: &str) {
+        let Some((ei, level)) = self.env_block else {
+            return;
+        };
+        if key_indent <= ei {
+            return;
+        }
+        if let Some((k, v)) = key_part.split_once(':') {
+            let v = v.split(" #").next().unwrap_or(v);
+            update_var(self.env_set_mut(level), k, v, true);
+        }
+    }
+
+    fn feed_job_output_entry(&mut self, key_indent: usize, key_part: &str) {
+        let Some(oi) = self.job_outputs_block else {
+            return;
+        };
+        if key_indent <= oi {
+            return;
+        }
+        let (Some(job), Some((k, v))) = (self.current_job.clone(), key_part.split_once(':')) else {
+            return;
+        };
+        let k = k.trim();
+        if !is_valid_ident(k, true) {
+            return;
+        }
+        let expanded = expand_nightly_vars(v, self);
+        if is_nightly_val(&expanded) {
+            self.job_outputs.insert((job, k.to_string()));
+        } else {
+            self.job_outputs.remove(&(job, k.to_string()));
+        }
+    }
+
+    fn feed_block_opener(&mut self, key_indent: usize, key_part: &str) {
+        if key_part == "env:" || key_part.starts_with("env: #") {
+            let level = if self.step_indent.is_some_and(|si| key_indent >= si) {
+                EnvLevel::Step
+            } else if self.current_job.is_some() {
+                EnvLevel::Job
+            } else {
+                EnvLevel::Workflow
+            };
+            self.env_block = Some((key_indent, level));
+        } else if (key_part == "outputs:" || key_part.starts_with("outputs: #"))
+            && self.current_job.is_some()
+            && self.step_indent.is_none()
         {
+            self.job_outputs_block = Some(key_indent);
+        }
+    }
+
+    fn feed_key_line(&mut self, key_indent: usize, key_part: &str) {
+        self.feed_env_entry(key_indent, key_part);
+        self.feed_job_output_entry(key_indent, key_part);
+        if let Some(id) = key_part.strip_prefix("id:") {
+            let id = id
+                .split(" #")
+                .next()
+                .unwrap_or(id)
+                .trim()
+                .trim_matches(['"', '\'']);
+            if !id.is_empty() {
+                self.current_step = Some(id.to_string());
+            }
+        }
+        self.feed_block_opener(key_indent, key_part);
+    }
+}
+
+fn collect_gh_file_vars(trimmed: &str, is_gh_output: bool, scope: &mut VarScope) {
+    for tok in trimmed.split([' ', '\t', ';', '(', ')']) {
+        let Some((k, v)) = tok.trim_matches(['"', '\'']).split_once('=') else {
+            continue;
+        };
+        let k = k.trim();
+        if !is_valid_ident(k, true) {
+            continue;
+        }
+        if !is_gh_output {
+            update_var(&mut scope.job_env, k, v, true);
+            continue;
+        }
+        let Some(step) = scope.current_step.clone() else {
+            continue;
+        };
+        if is_nightly_val(v) {
+            scope.step_outputs.insert((step, k.to_string()));
+        } else {
+            scope.step_outputs.remove(&(step, k.to_string()));
+        }
+    }
+}
+
+fn collect_shell_segment_vars(seg: &str, scope: &mut VarScope) {
+    for tok in seg.split([' ', '\t', '(', ')']) {
+        if let Some((k, v)) = tok.trim_matches(['"', '\'']).split_once('=') {
+            update_var(&mut scope.shell_vars, k, v, false);
+        } else if !matches!(
+            tok,
+            "" | "export"
+                | "local"
+                | "readonly"
+                | "if"
+                | "then"
+                | "else"
+                | "elif"
+                | "do"
+                | "-"
+                | "run:"
+        ) {
             break;
         }
     }
 }
 
-fn collect_nightly_vars(content: &str) -> BTreeSet<String> {
-    let (mut vars, mut env_indent) = (BTreeSet::new(), None);
-    for raw in content.lines() {
-        let low = raw.to_ascii_lowercase();
-        let trimmed = low.trim_start();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let indent = low.len() - trimmed.len();
-        if env_indent.is_some_and(|ei| indent <= ei) {
-            env_indent = None;
-        }
-        if env_indent.is_some() {
-            if let Some((k, v)) = trimmed.split_once(':') {
-                record_if_nightly(&mut vars, k, v.split(" #").next().unwrap_or(v));
-            }
-        }
-        if trimmed == "env:" || trimmed.starts_with("env: #") {
-            env_indent = Some(indent);
-        }
-        collect_shell_vars(trimmed, &mut vars);
+fn collect_shell_vars(trimmed: &str, scope: &mut VarScope) {
+    let is_gh_output = trimmed.contains("github_output");
+    let is_gh_env = trimmed.contains("github_env");
+    if is_gh_output || is_gh_env {
+        collect_gh_file_vars(trimmed, is_gh_output, scope);
+        return;
     }
-    vars
+    let normalized = trimmed.replace("&&", ";").replace("||", ";");
+    for seg in normalized.split([';', '|']) {
+        collect_shell_segment_vars(seg, scope);
+    }
 }
 
-fn try_expand_gha(rest: &str, vars: &BTreeSet<String>) -> Option<usize> {
+fn try_expand_gha(rest: &str, scope: &VarScope) -> Option<usize> {
     let end = rest.strip_prefix("${{")?.find("}}")?;
     let hit = rest[3..3 + end]
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-'))
         .any(|t| {
-            t.rsplit_once('.').is_some_and(|(p, v)| {
-                vars.contains(v)
-                    && (p == "env" || p == "vars" || p == "inputs" || p.ends_with(".outputs"))
-            })
+            let parts: Vec<&str> = t.split('.').collect();
+            match parts.as_slice() {
+                ["env" | "vars" | "inputs", k] => scope.has_env(k),
+                ["steps", id, "outputs", k] => scope
+                    .step_outputs
+                    .contains(&((*id).to_string(), (*k).to_string())),
+                ["needs", job, "outputs", k] => scope
+                    .job_outputs
+                    .contains(&((*job).to_string(), (*k).to_string())),
+                _ => false,
+            }
         });
     hit.then_some(end + 5)
 }
 
-fn try_expand_shell(rest: &str, vars: &BTreeSet<String>) -> Option<usize> {
+fn try_expand_shell(rest: &str, scope: &VarScope) -> Option<usize> {
     let after = rest.strip_prefix('$')?;
     let braced = after.starts_with('{');
     let body = after.strip_prefix('{').unwrap_or(after);
@@ -199,17 +405,18 @@ fn try_expand_shell(rest: &str, vars: &BTreeSet<String>) -> Option<usize> {
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
         .count();
     let closed = !braced || body.as_bytes().get(len) == Some(&b'}');
-    (closed && len > 0 && vars.contains(&body[..len])).then_some(1 + len + usize::from(braced) * 2)
+    (closed && len > 0 && scope.has_shell(&body[..len]))
+        .then_some(1 + len + usize::from(braced) * 2)
 }
 
-fn expand_nightly_vars(low: &str, vars: &BTreeSet<String>) -> String {
-    if vars.is_empty() || !low.contains('$') {
+fn expand_nightly_vars(low: &str, scope: &VarScope) -> String {
+    if !low.contains('$') {
         return low.to_string();
     }
     let (mut out, mut i) = (String::with_capacity(low.len()), 0);
     while i < low.len() {
         let rest = &low[i..];
-        if let Some(skip) = try_expand_gha(rest, vars).or_else(|| try_expand_shell(rest, vars)) {
+        if let Some(skip) = try_expand_gha(rest, scope).or_else(|| try_expand_shell(rest, scope)) {
             out.push_str("nightly");
             i += skip;
             continue;
@@ -221,8 +428,41 @@ fn expand_nightly_vars(low: &str, vars: &BTreeSet<String>) -> String {
     out
 }
 
+fn check_expanded_line(display_path: &str, lineno: usize, low: &str, hits: &mut Vec<String>) {
+    if is_nightly_tag_name(low) {
+        hits.push(format!(
+            "{display_path}:{lineno}: nightly release tag_name is banned (R297)"
+        ));
+    }
+    if is_gh_release_nightly(low) {
+        hits.push(format!(
+            "{display_path}:{lineno}: nightly binary gh release command is banned (R297)"
+        ));
+    }
+    if has_delimited_path(low, "releases/tags/nightly", false)
+        || has_delimited_path(low, "releases/download/nightly", false)
+    {
+        hits.push(format!(
+            "{display_path}:{lineno}: nightly release URL/API path is banned (R297)"
+        ));
+    }
+    if has_delimited_path(low, "refs/tags/nightly", true)
+        || has_delimited_path(low, "git/ref/tags/nightly", true)
+        || has_delimited_path(low, "git/refs/tags/nightly", true)
+    {
+        hits.push(format!(
+            "{display_path}:{lineno}: nightly git tag ref manipulation is banned (R297)"
+        ));
+    }
+    if has_nightly_artifact_name(low) {
+        hits.push(format!(
+            "{display_path}:{lineno}: nightly binary artifact naming is banned (R297)"
+        ));
+    }
+}
+
 fn scan_text(display_path: &str, content: &str) -> Vec<String> {
-    let vars = collect_nightly_vars(content);
+    let mut scope = VarScope::default();
     let mut hits = Vec::new();
     for (idx, raw) in content.lines().enumerate() {
         let lineno = idx + 1;
@@ -232,40 +472,15 @@ fn scan_text(display_path: &str, content: &str) -> Vec<String> {
                 "{display_path}:{lineno}: stale nightly-binary hard-requirement claim (R297)"
             ));
         }
-        if raw_low.trim_start().starts_with('#') {
+        let trimmed = raw_low.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        let low = expand_nightly_vars(&raw_low, &vars);
-        if is_nightly_tag_name(&low) {
-            hits.push(format!(
-                "{display_path}:{lineno}: nightly release tag_name is banned (R297)"
-            ));
-        }
-        if is_gh_release_nightly(&low) {
-            hits.push(format!(
-                "{display_path}:{lineno}: nightly binary gh release command is banned (R297)"
-            ));
-        }
-        if has_delimited_path(&low, "releases/tags/nightly", false)
-            || has_delimited_path(&low, "releases/download/nightly", false)
-        {
-            hits.push(format!(
-                "{display_path}:{lineno}: nightly release URL/API path is banned (R297)"
-            ));
-        }
-        if has_delimited_path(&low, "refs/tags/nightly", true)
-            || has_delimited_path(&low, "git/ref/tags/nightly", true)
-            || has_delimited_path(&low, "git/refs/tags/nightly", true)
-        {
-            hits.push(format!(
-                "{display_path}:{lineno}: nightly git tag ref manipulation is banned (R297)"
-            ));
-        }
-        if has_nightly_artifact_name(&low) {
-            hits.push(format!(
-                "{display_path}:{lineno}: nightly binary artifact naming is banned (R297)"
-            ));
-        }
+        let indent = raw_low.len() - trimmed.len();
+        scope.feed_yaml_structure(indent, trimmed);
+        collect_shell_vars(trimmed, &mut scope);
+        let low = expand_nightly_vars(&raw_low, &scope);
+        check_expanded_line(display_path, lineno, &low, &mut hits);
     }
     hits
 }
@@ -488,6 +703,10 @@ fn self_test_known_bad_fixtures_fail_loudly() {
         ("shell-var-gh-release", ".github/workflows/nightly.yml", "jobs:\n  r:\n    steps:\n      - run: |\n          TAG=\"nightly\"\n          gh release create \"$TAG\" artifacts/*\n"),
         ("env-var-tag-name", ".github/workflows/release.yml", "env:\n  RELEASE_TAG: nightly-xpile\njobs:\n  r:\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ env.RELEASE_TAG }}\n"),
         ("step-output-tag-name", ".github/workflows/release.yml", "jobs:\n  r:\n    steps:\n      - id: tag\n        run: echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.tag.outputs.tag }}\n"),
+        ("chained-and-shell-var", ".github/workflows/nightly.yml", "jobs:\n  r:\n    steps:\n      - run: |\n          cd out && TAG=nightly\n          gh release create \"$TAG\" artifacts/*\n"),
+        ("if-then-shell-var", ".github/workflows/nightly.yml", "jobs:\n  r:\n    steps:\n      - run: |\n          if true; then TAG=nightly; fi\n          gh release create \"$TAG\" artifacts/*\n"),
+        ("dash-env-block", ".github/workflows/nightly.yml", "jobs:\n  r:\n    steps:\n      - env:\n          TAG: nightly\n        run: gh release create \"$TAG\" artifacts/*\n"),
+        ("hyphenated-step-output", ".github/workflows/release.yml", "jobs:\n  r:\n    steps:\n      - id: t\n        run: echo \"release-tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.t.outputs.release-tag }}\n"),
     ];
 
     for (name, rel_path, body) in cases {
@@ -528,4 +747,34 @@ fn self_test_anti_vacuity_rejects_empty_and_missing_workflows() {
         matches!(res, Err(ScanError::MissingWorkflowsDir(_))),
         "expected MissingWorkflowsDir, got {res:?}"
     );
+}
+
+#[test]
+fn self_test_var_expansion_does_not_overmatch_across_jobs_or_step_ids() {
+    let safe_cases = [
+        (
+            "reassigned-across-jobs",
+            "jobs:\n  miri:\n    steps:\n      - run: TAG=nightly\n  release:\n    steps:\n      - run: |\n          TAG=v1.2.3\n          gh release create \"$TAG\" artifacts/*\n",
+        ),
+        (
+            "reassigned-in-same-step",
+            "jobs:\n  release:\n    steps:\n      - run: |\n          TAG=nightly\n          TAG=v1.2.3\n          gh release create \"$TAG\" artifacts/*\n",
+        ),
+        (
+            "unrelated-step-output-id",
+            "jobs:\n  release:\n    steps:\n      - id: other\n        run: echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - id: meta\n        run: echo \"tag=v1.2.3\" >> \"$GITHUB_OUTPUT\"\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.meta.outputs.tag }}\n",
+        ),
+        (
+            "env-var-does-not-poison-step-output",
+            "env:\n  tag: nightly\njobs:\n  release:\n    steps:\n      - id: meta\n        run: echo \"tag=v1.2.3\" >> \"$GITHUB_OUTPUT\"\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ steps.meta.outputs.tag }}\n",
+        ),
+    ];
+
+    for (name, body) in safe_cases {
+        let hits = scan_text(".github/workflows/release.yml", body);
+        assert!(
+            hits.is_empty(),
+            "safe fixture [{name}] must not false-positive, got: {hits:?}"
+        );
+    }
 }
