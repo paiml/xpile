@@ -570,6 +570,28 @@ fn liveness_probe_fails_closed_when_cargo_deny_errors_without_citing_id() {
     );
 }
 
+/// Arguments of one removal probe; the database is fetched once beforehand.
+fn probe_args(manifest: &Path, cfg: &Path) -> Vec<std::ffi::OsString> {
+    vec![
+        "--manifest-path".into(),
+        manifest.as_os_str().to_os_string(),
+        "check".into(),
+        "--disable-fetch".into(),
+        "-c".into(),
+        cfg.as_os_str().to_os_string(),
+        "advisories".into(),
+    ]
+}
+
+#[test]
+fn per_exemption_probe_disables_redundant_db_fetches() {
+    let args = probe_args(Path::new("Cargo.toml"), Path::new("deny-test.toml"));
+    assert!(
+        args.iter().any(|a| a == "--disable-fetch"),
+        "per-exemption liveness probes should pass --disable-fetch after a single fetch, got: {args:?}"
+    );
+}
+
 /// A DEAD exemption — one whose removal changes nothing — is a scheduled
 /// obligation manufactured out of a removable line.
 ///
@@ -599,12 +621,31 @@ fn no_exemption_is_dead() {
     };
 
     let root = repo_root();
+    let manifest = root.join("Cargo.toml");
+    // Refresh the advisory database ONCE before launching parallel per-exemption
+    // probes with `--disable-fetch`, avoiding N redundant network fetches while
+    // preserving one isolated `cargo deny check` per exemption.
+    let fetch = Command::new(&deny_bin)
+        .args(["--manifest-path"])
+        .arg(&manifest)
+        .args(["fetch", "db"])
+        .current_dir(&root)
+        .output()
+        .expect("PMAT-2120: cannot run cargo deny fetch");
+    assert!(
+        fetch.status.success(),
+        "PMAT-2120: `cargo deny fetch db` failed:\n{}{}",
+        String::from_utf8_lossy(&fetch.stdout),
+        String::from_utf8_lossy(&fetch.stderr)
+    );
+
     let deny_text = read(DENY);
     let tmp = std::env::temp_dir().join(format!("pmat2120-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).expect("PMAT-2120: cannot create a temp dir");
 
-    let mut dead = Vec::new();
-    for (n, e) in ledger().ignores.into_iter().enumerate() {
+    let ignores = ledger().ignores;
+    let mut cfg_paths = Vec::with_capacity(ignores.len());
+    for (n, e) in ignores.iter().enumerate() {
         let trimmed: String = deny_text
             .lines()
             .filter(|l| !l.contains(&e.id))
@@ -614,29 +655,45 @@ fn no_exemption_is_dead() {
         // cannot load it, and that would read as the advisory being cited.
         let cfg = tmp.join(format!("deny-probe-{n}.toml"));
         std::fs::write(&cfg, &trimmed).expect("PMAT-2120: cannot write the probe config");
-        let status = Command::new(&deny_bin)
-            .args(["--manifest-path"])
-            .arg(root.join("Cargo.toml"))
-            .args(["check", "-c"])
-            .arg(&cfg)
-            .arg("advisories")
-            .current_dir(&root)
-            .output()
-            .expect("PMAT-2120: cannot run cargo deny");
-        let combined = format!(
-            "{}{}",
-            String::from_utf8_lossy(&status.stdout),
-            String::from_utf8_lossy(&status.stderr)
-        );
-        match classify_liveness_probe(&e.id, status.status.success(), &combined) {
-            Ok(true) => {}
-            Ok(false) => dead.push(format!("{} ({})", e.id, e.krate)),
-            Err(msg) => panic!(
-                "PMAT-2120: liveness probe failed for {} ({}): {msg}",
-                e.id, e.krate
-            ),
-        }
+        cfg_paths.push(cfg);
     }
+
+    let results: Vec<Option<String>> = std::thread::scope(|s| {
+        let handles: Vec<_> = ignores
+            .iter()
+            .zip(cfg_paths.iter())
+            .map(|(e, cfg)| {
+                let deny_bin = &deny_bin;
+                let manifest = &manifest;
+                let root = &root;
+                s.spawn(move || {
+                    let status = Command::new(deny_bin)
+                        .args(probe_args(manifest, cfg))
+                        .current_dir(root)
+                        .output()
+                        .expect("PMAT-2120: cannot run cargo deny");
+                    let combined = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&status.stdout),
+                        String::from_utf8_lossy(&status.stderr)
+                    );
+                    match classify_liveness_probe(&e.id, status.status.success(), &combined) {
+                        Ok(true) => None,
+                        Ok(false) => Some(format!("{} ({})", e.id, e.krate)),
+                        Err(msg) => panic!(
+                            "PMAT-2120: liveness probe failed for {} ({}): {msg}",
+                            e.id, e.krate
+                        ),
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("PMAT-2120: probe thread panicked"))
+            .collect()
+    });
+    let dead: Vec<String> = results.into_iter().flatten().collect();
     let _ = std::fs::remove_dir_all(&tmp);
 
     assert!(
