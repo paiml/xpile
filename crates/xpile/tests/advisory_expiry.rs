@@ -534,21 +534,43 @@ fn no_exemption_is_dated_beyond_the_window() {
 
 // ------------------------------------------------- liveness: the removal test
 
-/// A DEAD exemption — one whose removal changes nothing — is a scheduled
-/// obligation manufactured out of a removable line.
-///
-/// This is the checker the operator ruled for: **the removal test, never lock
-/// presence**. For each exemption, write a `deny.toml` with that one id deleted
-/// and nothing else changed, run `cargo deny check advisories` against it, and
-/// require the verdict to flip to non-zero. If it does not, the ignore was
-/// suppressing nothing and should be deleted rather than dated.
-///
-/// It runs one `cargo deny` per exemption — seven here, a few seconds each. The
-/// batched form is cheaper and does not answer the question: removing all seven
-/// at once and seeing `advisories FAILED` proves at least one is live, not that
-/// each one is. The reason is here, in the gate, and not only in the ledger,
-/// because this is the point at which someone with thirty exemptions will want
-/// to batch it.
+/// Verdict of one removal probe: `Ok(true)` live, `Ok(false)` dead, `Err` when
+/// cargo-deny failed without citing the removed id.
+fn classify_liveness_probe(id: &str, success: bool, output: &str) -> Result<bool, String> {
+    if success {
+        return Ok(false);
+    }
+    if output.contains(id) {
+        return Ok(true);
+    }
+    Err(format!(
+        "cargo-deny exited non-zero without citing {id} (malformed config, fetch error, or unrelated failure):\n{output}"
+    ))
+}
+
+#[test]
+fn liveness_probe_fails_closed_when_cargo_deny_errors_without_citing_id() {
+    let bad_toml = "error: failed to parse deny.toml: expected `]` at line 42\n";
+    let res = classify_liveness_probe("RUSTSEC-2024-0436", false, bad_toml);
+    assert!(
+        res.is_err(),
+        "a cargo-deny failure that does not cite the removed advisory id must fail closed (Err), not report the exemption as live: {res:?}"
+    );
+    assert_eq!(
+        classify_liveness_probe("RUSTSEC-2024-0436", true, "advisories ok\n"),
+        Ok(false)
+    );
+    assert_eq!(
+        classify_liveness_probe(
+            "RUSTSEC-2024-0436",
+            false,
+            "error[unmaintained]: RUSTSEC-2024-0436 paste is unmaintained\n"
+        ),
+        Ok(true)
+    );
+}
+
+/// Arguments of one removal probe; the database is fetched once beforehand.
 fn probe_args(manifest: &Path, cfg: &Path) -> Vec<std::ffi::OsString> {
     vec![
         "--manifest-path".into(),
@@ -570,6 +592,21 @@ fn per_exemption_probe_disables_redundant_db_fetches() {
     );
 }
 
+/// A DEAD exemption — one whose removal changes nothing — is a scheduled
+/// obligation manufactured out of a removable line.
+///
+/// This is the checker the operator ruled for: **the removal test, never lock
+/// presence**. For each exemption, write a `deny.toml` with that one id deleted
+/// and nothing else changed, run `cargo deny check advisories` against it, and
+/// require the verdict to flip to non-zero. If it does not, the ignore was
+/// suppressing nothing and should be deleted rather than dated.
+///
+/// It runs one `cargo deny` per exemption — seven here, a few seconds each. The
+/// batched form is cheaper and does not answer the question: removing all seven
+/// at once and seeing `advisories FAILED` proves at least one is live, not that
+/// each one is. The reason is here, in the gate, and not only in the ledger,
+/// because this is the point at which someone with thirty exemptions will want
+/// to batch it.
 #[test]
 fn no_exemption_is_dead() {
     let Some(deny_bin) = cargo_deny() else {
@@ -608,13 +645,15 @@ fn no_exemption_is_dead() {
 
     let ignores = ledger().ignores;
     let mut cfg_paths = Vec::with_capacity(ignores.len());
-    for e in &ignores {
+    for (n, e) in ignores.iter().enumerate() {
         let trimmed: String = deny_text
             .lines()
             .filter(|l| !l.contains(&e.id))
             .collect::<Vec<_>>()
             .join("\n");
-        let cfg = tmp.join(format!("deny-{}.toml", e.id));
+        // The name must not carry the id: cargo-deny prints the config path when it
+        // cannot load it, and that would read as the advisory being cited.
+        let cfg = tmp.join(format!("deny-probe-{n}.toml"));
         std::fs::write(&cfg, &trimmed).expect("PMAT-2120: cannot write the probe config");
         cfg_paths.push(cfg);
     }
@@ -633,10 +672,19 @@ fn no_exemption_is_dead() {
                         .current_dir(root)
                         .output()
                         .expect("PMAT-2120: cannot run cargo deny");
-                    status
-                        .status
-                        .success()
-                        .then(|| format!("{} ({})", e.id, e.krate))
+                    let combined = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&status.stdout),
+                        String::from_utf8_lossy(&status.stderr)
+                    );
+                    match classify_liveness_probe(&e.id, status.status.success(), &combined) {
+                        Ok(true) => None,
+                        Ok(false) => Some(format!("{} ({})", e.id, e.krate)),
+                        Err(msg) => panic!(
+                            "PMAT-2120: liveness probe failed for {} ({}): {msg}",
+                            e.id, e.krate
+                        ),
+                    }
                 })
             })
             .collect();
