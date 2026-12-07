@@ -14,6 +14,9 @@
 //! - `dtolnay/rust-toolchain@nightly`, `cargo +nightly`, `rustup toolchain install nightly`
 //! - `NIGHTLY-NNN` spec/ticket IDs (e.g. `NIGHTLY-001`)
 //! - Tagged release workflows (`v*`) and nightly CI/benchmark schedules.
+//!
+//! Scanned trees: `.github/workflows/*.{yml,yaml}`, every file under `.github/actions/`
+//! (composite actions), and every file under `scripts/`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,32 +48,29 @@ fn is_nightly_tag_name(low: &str) -> bool {
         return false;
     };
     let rest = low[pos + "tag_name:".len()..].trim_start();
-    let unquoted = rest
-        .strip_prefix('"')
-        .and_then(|s| s.strip_prefix("nightly\""))
-        .or_else(|| {
-            rest.strip_prefix('\'')
-                .and_then(|s| s.strip_prefix("nightly'"))
-        })
-        .or_else(|| rest.strip_prefix("nightly"));
-    matches!(
-        unquoted,
-        Some(tail) if tail.is_empty()
-            || tail.starts_with(' ')
-            || tail.starts_with('\t')
-            || tail.starts_with('#')
-    )
+    let rest = rest.strip_prefix(['"', '\'']).unwrap_or(rest);
+    // Any `nightly*` tag whose name continues with a non-alphanumeric char is banned
+    // (`nightly`, `nightly-xpile`, `nightly_x`, `nightly"`, `nightly #...`).
+    rest.strip_prefix("nightly")
+        .is_some_and(|tail| !tail.starts_with(|c: char| c.is_ascii_alphanumeric()))
 }
 
 fn is_gh_release_nightly(low: &str) -> bool {
     let tokens: Vec<&str> = low.split_whitespace().collect();
-    for i in 0..tokens.len().saturating_sub(2) {
-        if tokens[i] == "gh"
-            && tokens[i + 1] == "release"
-            && matches!(tokens[i + 2], "create" | "upload" | "edit" | "delete")
-            && tokens[i + 3..].iter().any(|t| t.contains("nightly"))
-        {
-            return true;
+    for (i, tok) in tokens.iter().enumerate() {
+        if *tok != "gh" {
+            continue;
+        }
+        // `gh -R "$REPO" release upload ...`: flags and their values may sit before `release`.
+        let window_end = (i + 9).min(tokens.len());
+        for j in i + 1..window_end {
+            if tokens[j] == "release"
+                && j + 1 < tokens.len()
+                && matches!(tokens[j + 1], "create" | "upload" | "edit" | "delete")
+                && tokens[j + 2..].iter().any(|t| t.contains("nightly"))
+            {
+                return true;
+            }
         }
     }
     false
@@ -217,6 +217,19 @@ fn scan_root(root: &Path) -> Result<ScanReport, ScanError> {
         violations.extend(scan_text(&rel, &content));
     }
 
+    // Composite actions run `gh` steps on behalf of workflows, so they are scanned too.
+    let actions_dir = root.join(".github/actions");
+    let mut action_files = Vec::new();
+    if actions_dir.is_dir() {
+        collect_files_recursive(&actions_dir, &mut action_files)?;
+        for af in &action_files {
+            let content = fs::read_to_string(af)
+                .map_err(|e| ScanError::Io(format!("read {}: {e}", af.display())))?;
+            let rel = af.strip_prefix(root).unwrap_or(af).display().to_string();
+            violations.extend(scan_text(&rel, &content));
+        }
+    }
+
     let scripts_dir = root.join("scripts");
     let mut script_files = Vec::new();
     if scripts_dir.is_dir() {
@@ -231,7 +244,7 @@ fn scan_root(root: &Path) -> Result<ScanReport, ScanError> {
 
     Ok(ScanReport {
         workflows_scanned: wf_files.len(),
-        scripts_scanned: script_files.len(),
+        scripts_scanned: script_files.len() + action_files.len(),
         violations,
     })
 }
@@ -351,15 +364,32 @@ fn self_test_known_bad_fixtures_fail_loudly() {
             "scripts/check.sh",
             "#!/usr/bin/env bash\n# nightly binary built is hard requirement\n",
         ),
+        (
+            "gh-flag-before-release-upload",
+            ".github/workflows/nightly.yml",
+            "jobs:\n  r:\n    steps:\n      - run: gh -R \"$REPO\" release upload nightly x.tar.gz\n",
+        ),
+        (
+            "composite-action-release-upload",
+            ".github/actions/publish/action.yml",
+            "name: publish\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: gh release upload nightly x.tar.gz\n",
+        ),
+        (
+            "tag-name-nightly-suffix",
+            ".github/workflows/release.yml",
+            "jobs:\n  r:\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: nightly-xpile\n",
+        ),
     ];
 
     for (name, rel_path, body) in cases {
         let dir = scratch(name);
         fs::create_dir_all(dir.join(".github/workflows")).expect("mkdir workflows");
-        if rel_path.starts_with("scripts/") {
+        if !rel_path.starts_with(".github/workflows/") {
             fs::write(dir.join(".github/workflows/ci.yml"), "name: CI\non: push\n")
                 .expect("write ci.yml");
-            fs::create_dir_all(dir.join("scripts")).expect("mkdir scripts");
+        }
+        if let Some(parent) = dir.join(rel_path).parent() {
+            fs::create_dir_all(parent).expect("mkdir fixture parent");
         }
         fs::write(dir.join(rel_path), body).expect("write fixture");
         let report = scan_root(&dir).expect("bad fixture scans");
