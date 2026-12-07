@@ -604,13 +604,15 @@ fn no_exemption_is_dead() {
     std::fs::create_dir_all(&tmp).expect("PMAT-2120: cannot create a temp dir");
 
     let mut dead = Vec::new();
-    for e in ledger().ignores {
+    for (n, e) in ledger().ignores.into_iter().enumerate() {
         let trimmed: String = deny_text
             .lines()
             .filter(|l| !l.contains(&e.id))
             .collect::<Vec<_>>()
             .join("\n");
-        let cfg = tmp.join(format!("deny-{}.toml", e.id));
+        // The name must not carry the id: cargo-deny prints the config path when it
+        // cannot load it, and that would read as the advisory being cited.
+        let cfg = tmp.join(format!("deny-probe-{n}.toml"));
         std::fs::write(&cfg, &trimmed).expect("PMAT-2120: cannot write the probe config");
         let status = Command::new(&deny_bin)
             .args(["--manifest-path"])
