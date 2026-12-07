@@ -62,9 +62,12 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn changelog() -> String {
-    let p = workspace_root().join("CHANGELOG.md");
-    std::fs::read_to_string(&p).expect("CHANGELOG.md is readable")
+fn changelog() -> &'static str {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        let p = workspace_root().join("CHANGELOG.md");
+        std::fs::read_to_string(&p).expect("CHANGELOG.md is readable")
+    })
 }
 
 fn git(args: &[&str]) -> Option<String> {
@@ -80,7 +83,7 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 /// `(heading name, section body)` in file order.
-fn sections(body: &str) -> Vec<(String, String)> {
+fn sections(body: &str) -> Vec<(String, &str)> {
     let marks: Vec<(usize, String)> = body
         .match_indices("\n## [")
         .filter_map(|(i, _)| {
@@ -91,7 +94,7 @@ fn sections(body: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (n, (start, name)) in marks.iter().enumerate() {
         let end = marks.get(n + 1).map(|(s, _)| *s).unwrap_or(body.len());
-        out.push((name.clone(), body[*start..end].to_string()));
+        out.push((name.clone(), &body[*start..end]));
     }
     assert!(
         out.len() > 20,
@@ -323,7 +326,7 @@ fn no_released_section_claims_an_arc_that_is_not_in_its_tag() {
     let mut checked_arcs = 0usize;
     let mut skipped: Vec<String> = Vec::new();
 
-    for (name, sec) in sections(&body) {
+    for (name, sec) in sections(body) {
         if name == "Unreleased" {
             continue;
         }
@@ -340,7 +343,7 @@ fn no_released_section_claims_an_arc_that_is_not_in_its_tag() {
             }
         };
         checked_sections += 1;
-        for id in arc_ids(&sec) {
+        for id in arc_ids(sec) {
             checked_arcs += 1;
             if !reach.contains(&id) {
                 offences.push(format!("[{name}] claims {id}, which is not in {tag}"));
@@ -406,7 +409,7 @@ fn an_unreleased_heading_exists_whenever_work_has_merged_since_the_newest_tag() 
 #[test]
 fn unreleased_is_the_leading_section_and_holds_only_post_tag_work() {
     let body = changelog();
-    let secs = sections(&body);
+    let secs = sections(body);
     let Some(pos) = secs.iter().position(|(n, _)| n == "Unreleased") else {
         return; // legitimately absent immediately after a roll
     };
@@ -427,7 +430,7 @@ fn unreleased_is_the_leading_section_and_holds_only_post_tag_work() {
     let Some(reach) = ids_in_tag(&newest) else {
         return;
     };
-    let leaked: Vec<String> = arc_ids(&secs[0].1)
+    let leaked: Vec<String> = arc_ids(secs[0].1)
         .into_iter()
         .filter(|id| reach.contains(id))
         .collect();
@@ -476,7 +479,7 @@ fn membership_scan_uses_o1_git_invocations() {
     let before = GIT_CALLS.load(Ordering::Relaxed);
     let body = changelog();
     let mut probed = 0usize;
-    for (name, _) in sections(&body).into_iter().take(15) {
+    for (name, _) in sections(body).into_iter().take(15) {
         if name == "Unreleased" {
             continue;
         }

@@ -101,6 +101,11 @@ fn read(rel: &str) -> String {
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
+fn changelog() -> &'static str {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| read("CHANGELOG.md"))
+}
+
 /// Every `## [label]` heading as `(line index, label)`, skipping any that sit
 /// inside a fenced code block — `CHANGELOG.md` carries ~100 fences and a
 /// documented example of a changelog heading would otherwise be read as a real
@@ -225,8 +230,8 @@ fn skip_history(reason: &str) {
 
 #[test]
 fn unreleased_section_is_never_an_empty_heading() {
-    let md = read("CHANGELOG.md");
-    let hs = headings(&md);
+    let md = changelog();
+    let hs = headings(md);
     assert!(
         hs.len() >= MIN_HEADINGS,
         "CHANGELOG.md parsed to only {} `## [...]` headings (floor {MIN_HEADINGS}) — \
@@ -245,7 +250,7 @@ fn unreleased_section_is_never_an_empty_heading() {
         return;
     };
 
-    let body = section_body(&md, &hs, idx);
+    let body = section_body(md, &hs, idx);
     let subheadings = body.lines().filter(|l| l.starts_with("### ")).count();
     let bullets = body.lines().filter(|l| l.starts_with("- ")).count();
     let citations = pmat_ids_in(&body).len();
@@ -268,8 +273,8 @@ fn unreleased_section_is_never_an_empty_heading() {
 
 #[test]
 fn leading_heading_tracks_the_workspace_version() {
-    let md = read("CHANGELOG.md");
-    let hs = headings(&md);
+    let md = changelog();
+    let hs = headings(md);
     assert!(
         hs.len() >= MIN_HEADINGS,
         "heading scanner blind ({})",
@@ -333,8 +338,8 @@ fn every_id_shipped_since_the_release_tag_is_described() {
     };
 
     let released = tag.strip_prefix('v').unwrap_or(&tag).to_string();
-    let md = read("CHANGELOG.md");
-    let hs = headings(&md);
+    let md = changelog();
+    let hs = headings(md);
     let Some(cut) = hs.iter().position(|(_, l)| *l == released) else {
         panic!(
             "the last release tag is `{tag}` but CHANGELOG.md has no \
