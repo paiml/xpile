@@ -534,6 +534,42 @@ fn no_exemption_is_dated_beyond_the_window() {
 
 // ------------------------------------------------- liveness: the removal test
 
+/// Verdict of one removal probe: `Ok(true)` live, `Ok(false)` dead, `Err` when
+/// cargo-deny failed without citing the removed id.
+fn classify_liveness_probe(id: &str, success: bool, output: &str) -> Result<bool, String> {
+    if success {
+        return Ok(false);
+    }
+    if output.contains(id) {
+        return Ok(true);
+    }
+    Err(format!(
+        "cargo-deny exited non-zero without citing {id} (malformed config, fetch error, or unrelated failure):\n{output}"
+    ))
+}
+
+#[test]
+fn liveness_probe_fails_closed_when_cargo_deny_errors_without_citing_id() {
+    let bad_toml = "error: failed to parse deny.toml: expected `]` at line 42\n";
+    let res = classify_liveness_probe("RUSTSEC-2024-0436", false, bad_toml);
+    assert!(
+        res.is_err(),
+        "a cargo-deny failure that does not cite the removed advisory id must fail closed (Err), not report the exemption as live: {res:?}"
+    );
+    assert_eq!(
+        classify_liveness_probe("RUSTSEC-2024-0436", true, "advisories ok\n"),
+        Ok(false)
+    );
+    assert_eq!(
+        classify_liveness_probe(
+            "RUSTSEC-2024-0436",
+            false,
+            "error[unmaintained]: RUSTSEC-2024-0436 paste is unmaintained\n"
+        ),
+        Ok(true)
+    );
+}
+
 /// A DEAD exemption — one whose removal changes nothing — is a scheduled
 /// obligation manufactured out of a removable line.
 ///
@@ -568,13 +604,15 @@ fn no_exemption_is_dead() {
     std::fs::create_dir_all(&tmp).expect("PMAT-2120: cannot create a temp dir");
 
     let mut dead = Vec::new();
-    for e in ledger().ignores {
+    for (n, e) in ledger().ignores.into_iter().enumerate() {
         let trimmed: String = deny_text
             .lines()
             .filter(|l| !l.contains(&e.id))
             .collect::<Vec<_>>()
             .join("\n");
-        let cfg = tmp.join(format!("deny-{}.toml", e.id));
+        // The name must not carry the id: cargo-deny prints the config path when it
+        // cannot load it, and that would read as the advisory being cited.
+        let cfg = tmp.join(format!("deny-probe-{n}.toml"));
         std::fs::write(&cfg, &trimmed).expect("PMAT-2120: cannot write the probe config");
         let status = Command::new(&deny_bin)
             .args(["--manifest-path"])
@@ -585,8 +623,18 @@ fn no_exemption_is_dead() {
             .current_dir(&root)
             .output()
             .expect("PMAT-2120: cannot run cargo deny");
-        if status.status.success() {
-            dead.push(format!("{} ({})", e.id, e.krate));
+        let combined = format!(
+            "{}{}",
+            String::from_utf8_lossy(&status.stdout),
+            String::from_utf8_lossy(&status.stderr)
+        );
+        match classify_liveness_probe(&e.id, status.status.success(), &combined) {
+            Ok(true) => {}
+            Ok(false) => dead.push(format!("{} ({})", e.id, e.krate)),
+            Err(msg) => panic!(
+                "PMAT-2120: liveness probe failed for {} ({}): {msg}",
+                e.id, e.krate
+            ),
         }
     }
     let _ = std::fs::remove_dir_all(&tmp);

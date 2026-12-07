@@ -43,6 +43,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::OnceLock;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -52,26 +53,8 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Build the workspace docs and return every rustdoc diagnostic line.
-///
-/// `Err` means the build could not be run at all, which is reported rather than
-/// treated as a pass.
-fn rustdoc_warnings() -> Result<Vec<String>, String> {
-    let root = repo_root();
-    let target = std::env::temp_dir().join("xpile-rustdoc-witness-target");
-    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["doc", "--workspace", "--no-deps"])
-        .current_dir(&root)
-        .env("CARGO_TARGET_DIR", &target)
-        .env("RUSTDOCFLAGS", "-W warnings")
-        .output()
-        .map_err(|e| format!("spawn cargo doc: {e}"))?;
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    if !out.status.success() && !text.contains("warning") {
+fn parse_rustdoc_output(success: bool, text: &str) -> Result<Vec<String>, String> {
+    if !success {
         return Err(format!("cargo doc failed to run:\n{text}"));
     }
     Ok(text
@@ -81,13 +64,46 @@ fn rustdoc_warnings() -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// Build the workspace docs ONCE per test binary and return `(warnings, target_dir)`.
+///
+/// Clears any stale `doc/xpile_core/index.html` first so `the_doc_build_actually_ran`
+/// proves THIS run produced documentation rather than reading a leftover file from an
+/// earlier run. Sharing via `OnceLock` also avoids two tests contending on the same
+/// `CARGO_TARGET_DIR` lock.
+///
+/// `Err` means the build failed or could not be run, which is reported rather than
+/// treated as a pass.
+fn run_rustdoc_once() -> &'static Result<(Vec<String>, PathBuf), String> {
+    static RUN: OnceLock<Result<(Vec<String>, PathBuf), String>> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let root = repo_root();
+        let target = std::env::temp_dir().join("xpile-rustdoc-witness-target");
+        let sentinel = target.join("doc").join("xpile_core").join("index.html");
+        let _ = std::fs::remove_file(&sentinel);
+        let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+            .args(["doc", "--workspace", "--no-deps"])
+            .current_dir(&root)
+            .env("CARGO_TARGET_DIR", &target)
+            .env("RUSTDOCFLAGS", "-W warnings")
+            .output()
+            .map_err(|e| format!("spawn cargo doc: {e}"))?;
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let warnings = parse_rustdoc_output(out.status.success(), &text)?;
+        Ok((warnings, target))
+    })
+}
+
 /// The published surface: crates that get a docs.rs page. A binary target does
 /// not, so its warnings are real but not reader-visible — they are held to the
 /// same standard here anyway, because a split standard is one nobody applies.
 #[test]
 fn the_published_pages_build_without_rustdoc_warnings() {
-    let warnings = match rustdoc_warnings() {
-        Ok(w) => w,
+    let (warnings, _) = match run_rustdoc_once() {
+        Ok(res) => res,
         Err(e) => panic!("{e}"),
     };
     assert!(
@@ -106,14 +122,24 @@ fn the_published_pages_build_without_rustdoc_warnings() {
 /// actually produced documentation.
 #[test]
 fn the_doc_build_actually_ran() {
-    let target = std::env::temp_dir().join("xpile-rustdoc-witness-target");
-    // Force the build (the other test may not have run yet under --test-threads).
-    let _ = rustdoc_warnings().expect("cargo doc must be runnable");
+    let (_, target) = run_rustdoc_once()
+        .as_ref()
+        .expect("cargo doc must be runnable");
     let index = target.join("doc").join("xpile_core").join("index.html");
     assert!(
         index.is_file(),
         "no rendered page at {} — `cargo doc` reported no warnings because it did not \
          produce documentation, not because the documentation is clean",
         index.display()
+    );
+}
+
+#[test]
+fn parse_rustdoc_output_fails_closed_on_nonzero_exit_with_warning_substring() {
+    let err_out = "error[E0433]: failed to resolve: could not find `warning_helper`\n";
+    let res = parse_rustdoc_output(false, err_out);
+    assert!(
+        res.is_err(),
+        "non-zero `cargo doc` exit must return Err even when output contains the substring `warning`, got: {res:?}"
     );
 }
