@@ -534,9 +534,8 @@ fn no_exemption_is_dated_beyond_the_window() {
 
 // ------------------------------------------------- liveness: the removal test
 
-/// A DEAD exemption — one whose removal changes nothing — is a scheduled
-/// obligation manufactured out of a removable line.
-///
+/// Verdict of one removal probe: `Ok(true)` live, `Ok(false)` dead, `Err` when
+/// cargo-deny failed without citing the removed id.
 fn classify_liveness_probe(id: &str, success: bool, output: &str) -> Result<bool, String> {
     if success {
         return Ok(false);
@@ -571,6 +570,9 @@ fn liveness_probe_fails_closed_when_cargo_deny_errors_without_citing_id() {
     );
 }
 
+/// A DEAD exemption — one whose removal changes nothing — is a scheduled
+/// obligation manufactured out of a removable line.
+///
 /// This is the checker the operator ruled for: **the removal test, never lock
 /// presence**. For each exemption, write a `deny.toml` with that one id deleted
 /// and nothing else changed, run `cargo deny check advisories` against it, and
