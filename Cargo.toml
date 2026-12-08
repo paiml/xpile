@@ -149,6 +149,16 @@ bashrs  = { version = "0.1.619", path = "crates/bashrs-frontend",  package = "ba
 lto = "thin"
 codegen-units = 1
 
+# Dev/test RAM diet (CB-2130..CB-2132): drop full DWARF (`debug = 2`) and
+# incremental caches on dev builds while keeping line-tables-only for
+# workspace crates and stripping dependency DWARF across the 31-crate workspace.
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = 0
+
 # `cargo test --workspace` is the required `workspace-test` check and its
 # slowest step. Measured on main (ci run 45261060816, 2026-11-23): 896 s for
 # the step, of which 85 s is compiling and about 810 s is running 323 test
@@ -162,5 +172,9 @@ codegen-units = 1
 # line in panic backtraces and drops the rest of the debug info, which 323
 # linked test binaries otherwise each carry.
 [profile.test]
-opt-level = 1
+opt-level = 1 # cb-2131-allow: 323 workspace test binaries run ~810s at opt-level=0 (ci run 45261060816)
 debug = "line-tables-only"
+incremental = false
+
+[profile.test.package."*"]
+debug = 0
