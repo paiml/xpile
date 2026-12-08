@@ -46,13 +46,15 @@
 //! 3. **`[Unreleased]`, when present, is the leading heading** and holds only
 //!    post-tag work — so the fix cannot be undone by filing tagged work there.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-static GIT_CALLS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    static GIT_CALLS: Cell<usize> = const { Cell::new(0) };
+}
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -71,7 +73,7 @@ fn changelog() -> &'static str {
 }
 
 fn git(args: &[&str]) -> Option<String> {
-    GIT_CALLS.fetch_add(1, Ordering::Relaxed);
+    GIT_CALLS.with(|c| c.set(c.get() + 1));
     let out = Command::new("git")
         .args(args)
         .current_dir(workspace_root())
@@ -476,7 +478,21 @@ fn the_rule_detects_a_constructed_violation() {
 
 #[test]
 fn membership_scan_uses_o1_git_invocations() {
-    let before = GIT_CALLS.load(Ordering::Relaxed);
+    let before_build = GIT_CALLS.with(Cell::get);
+    let Some(index) = TagIndex::build() else {
+        return;
+    };
+    let build_calls = GIT_CALLS.with(Cell::get) - before_build;
+    assert!(
+        (1..=2).contains(&build_calls),
+        "TagIndex::build invoked git {build_calls} time(s); expected 1..=2 O(1) calls"
+    );
+
+    // Warm the shared OnceLock index outside the probe window so test execution
+    // order cannot cause double-counting or mask per-tag git calls.
+    let _ = tag_exists("__warmup__");
+
+    let before_probe = GIT_CALLS.with(Cell::get);
     let body = changelog();
     let mut probed = 0usize;
     for (name, _) in sections(body).into_iter().take(15) {
@@ -485,17 +501,18 @@ fn membership_scan_uses_o1_git_invocations() {
         }
         let tag = format!("v{name}");
         if tag_exists(&tag) {
-            let _ = ids_in_tag(&tag);
+            let ids = ids_in_tag(&tag);
+            assert_eq!(ids, index.ids_for_tag(&tag));
             probed += 1;
         }
     }
-    let calls = GIT_CALLS.load(Ordering::Relaxed) - before;
+    let probe_calls = GIT_CALLS.with(Cell::get) - before_probe;
     if probed == 0 {
         return;
     }
-    assert!(
-        calls <= 4,
-        "probing {probed} release tags invoked git {calls} time(s); index the commit DAG once in O(1) git calls instead of O(tags)"
+    assert_eq!(
+        probe_calls, 0,
+        "probing {probed} release tags invoked git {probe_calls} time(s); expected 0 after index is built"
     );
 
     // Equivalence check: DAG-indexed ids_in_tag must match a direct single-tag
