@@ -40,15 +40,18 @@ allow = [
     "ISC",
     "Unicode-DFS-2016",
     "Unicode-3.0",
-    "Zlib",  # foldhash 0.1.5 / 0.2.0 (hashbrown, wgpu); OSI-approved permissive
 ]
 confidence-threshold = 0.93
-# tiny-keccak 2.0.2 (build-dep of rustpython-parser via depyler-frontend) and hexf-parse 0.2.1
-# (wgpu naga) are CC0-1.0, a public-domain dedication. Scoped per crate so CC0-1.0 is not
-# allowed workspace-wide. `license-scan` has been red on the nightly since 12-05 (#2215).
+# Per-crate, per-version license exceptions (a new version of any of these crates must be reviewed again):
+#   foldhash 0.1.5 and 0.2.0 are Zlib (hashbrown, wgpu); Zlib is OSI-approved permissive.
+#   tiny-keccak 2.0.2 (build-dep of rustpython-parser via depyler-frontend) and hexf-parse 0.2.1
+#   (wgpu naga) are CC0-1.0, a public-domain dedication.
+# Not allowed workspace-wide, so a future Zlib or CC0-1.0 crate still fails `license-scan` (#2215).
 exceptions = [
-    { allow = ["CC0-1.0"], crate = "tiny-keccak" },
-    { allow = ["CC0-1.0"], crate = "hexf-parse" },
+    { allow = ["Zlib"], crate = "foldhash@0.1.5" },
+    { allow = ["Zlib"], crate = "foldhash@0.2.0" },
+    { allow = ["CC0-1.0"], crate = "tiny-keccak@2.0.2" },
+    { allow = ["CC0-1.0"], crate = "hexf-parse@0.2.1" },
 ]
 
 [bans]
