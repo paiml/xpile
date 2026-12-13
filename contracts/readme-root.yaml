@@ -12,7 +12,7 @@
 #
 # KIND: pattern. One shape over one focus node. The README rewrite that satisfies this shape is xpile#2195;
 # the falsifier (crates/xpile/tests/readme_shape_falsifier.rs) and its nightly advisory workflow
-# (readme-shape-nightly.yml) are xpile#2196. The nightly job runs this shape; it stays red until the README rewrite lands.
+# (the nightly workflow) are xpile#2196. The nightly job runs this shape; it stays red until the README rewrite lands.
 name: readme-root
 version: "1.0.0"
 scope: >
