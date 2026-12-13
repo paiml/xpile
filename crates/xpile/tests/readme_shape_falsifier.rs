@@ -1,11 +1,11 @@
 //! readme-root falsifier (xpile#2196): `pv-readme --check` must REFUSE each planted
-//! README defect, or the readme-root shape is never shown able to fail. Case 0
-//! grades the committed README and must pass; cases 1, 3, 4, 5 plant one defect
-//! each and must exit 1 naming it; case 2 plants the unrun command in a `text`
-//! fence and must pass.
+//! README defect, or the readme-root shape is never shown able to fail. Four
+//! refusal cases each plant one defect and must exit 1 naming it. Two pass controls
+//! must pass: the committed README, and the unrun command in a `text` fence.
+//! Refusals must also name the defect, so a checker that refuses everything fails.
 //!
 //! Each test is `#[ignore]`d: it needs `pv-readme` (aprender-contracts-cli 0.72.3)
-//! on PATH, which the default run does not install. The readme-shape-lab workflow
+//! on PATH, which the default run does not install. The readme-shape-nightly workflow
 //! installs it and runs these with `--ignored`. Without the tool, or with a README
 //! that does not conform, a case panics `NOT MEASURED`; it never reports a pass.
 
@@ -88,14 +88,14 @@ fn plant(prefix: &str, replacement: &str) -> String {
 }
 
 #[test]
-#[ignore = "needs pv-readme on PATH; readme-shape-lab runs it with --ignored"]
+#[ignore = "needs pv-readme on PATH; readme-shape-nightly runs it with --ignored"]
 fn base_readme_conforms() {
     let (got, out) = check(&repo_root().join("README.md"));
     assert_eq!(got, 0, "README.md does not conform:\n{out}");
 }
 
 #[test]
-#[ignore = "needs pv-readme on PATH; readme-shape-lab runs it with --ignored"]
+#[ignore = "needs pv-readme on PATH; readme-shape-nightly runs it with --ignored"]
 fn unrun_bash_claim_is_refused_by_name() {
     let text = format!("{}\n```bash\n{UNRUN}\n```\n", base_readme());
     let file = scratch("unrun.md", &text);
@@ -107,7 +107,7 @@ fn unrun_bash_claim_is_refused_by_name() {
 }
 
 #[test]
-#[ignore = "needs pv-readme on PATH; readme-shape-lab runs it with --ignored"]
+#[ignore = "needs pv-readme on PATH; readme-shape-nightly runs it with --ignored"]
 fn same_command_in_text_fence_passes() {
     let text = format!("{}\n```text\n{UNRUN}\n```\n", base_readme());
     let file = scratch("text.md", &text);
@@ -115,14 +115,14 @@ fn same_command_in_text_fence_passes() {
 }
 
 #[test]
-#[ignore = "needs pv-readme on PATH; readme-shape-lab runs it with --ignored"]
+#[ignore = "needs pv-readme on PATH; readme-shape-nightly runs it with --ignored"]
 fn missing_kind_is_refused() {
     let file = scratch("no-kind.md", &plant("kind:", ""));
     expect_exit(1, "readme:kind", &file);
 }
 
 #[test]
-#[ignore = "needs pv-readme on PATH; readme-shape-lab runs it with --ignored"]
+#[ignore = "needs pv-readme on PATH; readme-shape-nightly runs it with --ignored"]
 fn absent_entrypoint_is_refused() {
     let text = plant("entrypoints:", "entrypoints: [readme-falsifier-absent.rs]");
     let file = scratch("no-entry.md", &text);
@@ -130,7 +130,7 @@ fn absent_entrypoint_is_refused() {
 }
 
 #[test]
-#[ignore = "needs pv-readme on PATH; readme-shape-lab runs it with --ignored"]
+#[ignore = "needs pv-readme on PATH; readme-shape-nightly runs it with --ignored"]
 fn malformed_schema_version_is_refused() {
     let file = scratch(
         "bad-schema.md",

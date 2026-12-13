@@ -11,8 +11,8 @@
 # Same shape and checker as paiml/forjar#1017, paiml/bashrs#512 and paiml/paiml-mcp-agent-toolkit#1757.
 #
 # KIND: pattern. One shape over one focus node. The README rewrite that satisfies this shape is xpile#2195;
-# the falsifier (crates/xpile/tests/readme_shape_falsifier.rs) and its LAB-only workflow (readme-shape-lab.yml) are
-# xpile#2196. The LAB job runs this shape nightly and stays red until the README rewrite lands.
+# the falsifier (crates/xpile/tests/readme_shape_falsifier.rs) and its nightly advisory workflow
+# (readme-shape-nightly.yml) are xpile#2196. The nightly job runs this shape; it stays red until the README rewrite lands.
 name: readme-root
 version: "1.0.0"
 scope: >
@@ -71,7 +71,7 @@ invariants:
     formal: '∀ c ∈ claims(README.md): normalise(c) ∈ run_lines(W_merge)'
     prose: false
 
-# Needs pv-readme on PATH, so the tests are #[ignore]d in workspace-test; the LAB job runs them with --ignored.
+# Needs pv-readme on PATH, so the tests are #[ignore]d in workspace-test; the nightly job runs them with --ignored.
 falsification_tests:
   - id: FALSIFY-RDM-001
     rule: an unrun claim is refused

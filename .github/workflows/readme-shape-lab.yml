@@ -1,6 +1,6 @@
-name: readme-shape-lab
+name: readme-shape-nightly
 
-# Scheduled check only, not a required check: it never runs on pull_request
+# Nightly advisory check, not a required check: it never runs on pull_request
 # or merge_group. It proves pv-readme can refuse a bad README (xpile#2196).
 
 on:
@@ -12,8 +12,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  readme-shape-lab:
-    name: readme-shape-lab
+  readme-shape-nightly:
+    name: readme-shape-nightly
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
@@ -26,7 +26,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: "readme-shape-lab-v0"
+          prefix-key: "readme-shape-nightly-v0"
 
       # Pinned, as every tool in ci.yml is. 0.72.3 is the release whose
       # pv-readme the readme-root contract was written against.
@@ -36,7 +36,7 @@ jobs:
           cargo install aprender-contracts-cli --locked --version 0.72.3
           pv-readme --version
 
-      - name: readme-shape falsifier (case 0 grades README.md, cases 1-5 plant defects)
+      - name: readme-shape falsifier (2 pass controls, 4 planted refusals)
         run: |
           set -eo pipefail
           cargo test -p xpile --test readme_shape_falsifier -- --ignored 2>&1 | tee "$RUNNER_TEMP/falsifier.log"
@@ -48,4 +48,4 @@ jobs:
         if: failure() && github.event_name == 'schedule'
         uses: ./.github/actions/night-issue
         with:
-          check: readme-shape-lab
+          check: readme-shape-nightly
