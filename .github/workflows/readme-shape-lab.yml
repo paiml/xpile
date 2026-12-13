@@ -40,7 +40,7 @@ jobs:
           pv-readme --version
 
       - name: readme-shape falsifier (case 0 grades README.md, cases 1-5 plant defects)
-        run: sh tests/readme-shape-falsifier.sh
+        run: cargo test -p xpile --test readme_shape_falsifier -- --ignored
 
       # PMAT-2174: the one issue a red night opens or updates. LAST step, so
       # failure() covers the step above; schedule only, so a manual dispatch
