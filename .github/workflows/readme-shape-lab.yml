@@ -1,10 +1,7 @@
 name: readme-shape-lab
 
-# LAB, not GATE (C324): this job is night-only and is not in ci.yml's
-# REQUIRED-CONTEXTS. It never runs on pull_request or merge_group, so a red
-# here cannot block a merge or a release. It proves that pv-readme can refuse
-# a bad README (xpile#2196, master xpile#2193); its one output is the night
-# issue below.
+# Scheduled check only, not a required check: it never runs on pull_request
+# or merge_group. It proves pv-readme can refuse a bad README (xpile#2196).
 
 on:
   schedule:
@@ -40,11 +37,13 @@ jobs:
           pv-readme --version
 
       - name: readme-shape falsifier (case 0 grades README.md, cases 1-5 plant defects)
-        run: cargo test -p xpile --test readme_shape_falsifier -- --ignored
+        run: |
+          set -eo pipefail
+          cargo test -p xpile --test readme_shape_falsifier -- --ignored 2>&1 | tee "$RUNNER_TEMP/falsifier.log"
+          grep -Eq 'test result: ok\. 6 passed; 0 failed' "$RUNNER_TEMP/falsifier.log"
 
-      # PMAT-2174: the one issue a red night opens or updates. LAST step, so
-      # failure() covers the step above; schedule only, so a manual dispatch
-      # files nothing.
+      # Opens or updates one issue when a scheduled run fails. LAST step, so
+      # failure() covers the step above; schedule only, so dispatch files nothing.
       - name: night issue — open or update the one issue for this check
         if: failure() && github.event_name == 'schedule'
         uses: ./.github/actions/night-issue
