@@ -1,0 +1,17 @@
+theorem-pairing baseline (issue #2119, item 3)
+
+Measured at origin/main c3cdd8118e2ac50e2a0b63ade050b532f9eca9b3 (2026-12-13).
+
+Rule: a contract YAML and a .lean file are paired when their basenames match
+exactly after lowercasing (case-insensitive, extension stripped). Only files
+tracked by git are counted; YAML files are counted under contracts/ only.
+
+yaml_stems=36
+lean_stems=42 (distinct basenames; 43 .lean files tracked)
+exact_matches=0
+
+Reproduce:
+git ls-files | awk '/\.ya?ml$/ && /^contracts\//{n=$0; sub(/.*\//,"",n); sub(/\.ya?ml$/,"",n); y[tolower(n)]=1} /\.lean$/{n=$0; sub(/.*\//,"",n); sub(/\.lean$/,"",n); l[tolower(n)]=1} END{for(k in y)ny++; for(k in l)nl++; for(k in y) if(k in l) m++; print "yaml_stems="ny, "lean_stems="nl, "exact_matches="m+0}'
+
+This file is a record only. No CI job reads it and it gates nothing.
+Adopting it as a gate belongs to the theorem-pairing gate work (PVL-11).
