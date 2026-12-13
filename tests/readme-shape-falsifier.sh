@@ -25,7 +25,8 @@ command -v pv-readme >/dev/null 2>&1 || {
 work="${TMPDIR:-/tmp}/readme-shape-falsifier.$$"
 rm -rf "$work"
 mkdir -p "$work" || exit 2
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work"; exit 2' INT TERM
 failed=0
 cases=0
 
@@ -80,6 +81,10 @@ changed() {
 
 # 0. The committed README passes. Without this, the refusals prove nothing.
 expect 0 "" "the README conforms to readme-root" "$readme"
+[ "$failed" -eq 0 ] || {
+    echo "NO-GO readme-shape-falsifier: the README does not conform; the refusals prove nothing" >&2
+    exit 2
+}
 
 # 1. A bash fence whose command no merge-path workflow runs.
 cp "$readme" "$work/unrun.md"
@@ -93,9 +98,9 @@ printf '\n```text\nxpile-readme-falsifier-never-run --planted\n```\n' >>"$work/t
 expect 0 "" "the same command in a text fence passes" "$work/text.md"
 
 # 3. Frontmatter without `kind:`.
-plant "$readme" "$work/nokind.md" "kind:" ""
-changed "$readme" "$work/nokind.md"
-expect 1 "kind" "a README without kind: is refused" "$work/nokind.md"
+plant "$readme" "$work/planted-3.md" "kind:" ""
+changed "$readme" "$work/planted-3.md"
+expect 1 "readme:kind" "a README without kind: is refused" "$work/planted-3.md"
 
 # 4. An entrypoint that does not exist.
 plant "$readme" "$work/noentry.md" "entrypoints:" "entrypoints: [crates/xpile/src/readme-falsifier-absent.rs]"

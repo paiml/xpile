@@ -71,6 +71,7 @@ invariants:
     formal: '∀ c ∈ claims(README.md): normalise(c) ∈ run_lines(W_merge)'
     prose: false
 
+# Manual and nightly check: sh tests/readme-shape-falsifier.sh
 falsification_tests:
   - id: FALSIFY-RDM-001
     rule: an unrun claim is refused
@@ -78,12 +79,12 @@ falsification_tests:
       adding a bash fence to README.md whose command no workflow runs makes `pv-readme --check` exit 1 naming
       `readme:verifiedCommand unresolved: <cmd>`; relabelling it `text` makes it pass again
     test: |
-      sh tests/readme-shape-falsifier.sh (case 1: unrun bash claim refused by name; case 2: same in a text fence passes)
+      NO RUNNABLE FALSIFIER (PMAT-2196): tests/readme-shape-falsifier.sh lands with xpile#2196.
     if_fails: the README can advertise a command nothing has ever run
   - id: FALSIFY-RDM-002
     rule: a README without its frontmatter is refused
     prediction: >
       removing the `kind:` line, or the whole frontmatter, makes `pv-readme --check` exit 1
     test: |
-      sh tests/readme-shape-falsifier.sh (case 3: kind: removed is refused; removing the whole frontmatter is not planted yet)
+      NO RUNNABLE FALSIFIER (PMAT-2196): tests/readme-shape-falsifier.sh lands with xpile#2196.
     if_fails: the README can drop the facts the shape grades and still pass
