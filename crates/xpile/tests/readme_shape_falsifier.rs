@@ -91,7 +91,7 @@ fn plant(prefix: &str, replacement: &str) -> String {
 #[ignore = "needs pv-readme on PATH; readme-shape-nightly runs it with --ignored"]
 fn base_readme_conforms() {
     let (got, out) = check(&repo_root().join("README.md"));
-    assert_eq!(got, 0, "README.md does not conform:\n{out}");
+    assert_eq!(got, 0, "NOT MEASURED: README.md does not conform:\n{out}");
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn same_command_in_text_fence_passes() {
 #[ignore = "needs pv-readme on PATH; readme-shape-nightly runs it with --ignored"]
 fn missing_kind_is_refused() {
     let file = scratch("no-kind.md", &plant("kind:", ""));
-    expect_exit(1, "readme:kind", &file);
+    expect_exit(1, "readme/kind", &file);
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn missing_kind_is_refused() {
 fn absent_entrypoint_is_refused() {
     let text = plant("entrypoints:", "entrypoints: [readme-falsifier-absent.rs]");
     let file = scratch("no-entry.md", &text);
-    expect_exit(1, "readme-falsifier-absent", &file);
+    expect_exit(1, "readme/entrypoint", &file);
 }
 
 #[test]

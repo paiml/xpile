@@ -1,7 +1,9 @@
 name: readme-shape-nightly
 
 # Nightly advisory check, not a required check: it never runs on pull_request
-# or merge_group. It proves pv-readme can refuse a bad README (xpile#2196).
+# or merge_group. It runs the readme-shape falsifier (xpile#2196). It stays red
+# until the README rewrite lands: the falsifier panics NOT MEASURED while the
+# committed README does not conform.
 
 on:
   schedule:
