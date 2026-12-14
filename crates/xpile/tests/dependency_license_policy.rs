@@ -126,7 +126,10 @@ fn executed_check_kinds() -> BTreeMap<String, Vec<String>> {
 /// `[licenses] allow = [...]` — the SPDX ids that are policy-clean, so a
 /// disclosure row naming one of them would be noise.
 fn allowed_licenses() -> BTreeSet<String> {
-    let text = read(DENY);
+    allowed_licenses_from(&read(DENY))
+}
+
+fn allowed_licenses_from(text: &str) -> BTreeSet<String> {
     let after = text
         .split_once("[licenses]")
         .map(|(_, rest)| rest)
@@ -141,6 +144,196 @@ fn allowed_licenses() -> BTreeSet<String> {
         .filter(|s| !s.is_empty() && !s.starts_with('#'))
         .map(str::to_string)
         .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LicenseException {
+    krate: String,
+    allow: Vec<String>,
+    reason: String,
+}
+
+fn unquote_toml_str(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let inner = trimmed.strip_prefix('"')?.split_once('"')?.0;
+    Some(inner.to_string())
+}
+
+fn split_code_and_comment(line: &str) -> (&str, Option<&str>) {
+    let mut in_str = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_str {
+            if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_str = true;
+        } else if ch == '#' {
+            return (&line[..idx], Some(line[idx + 1..].trim()));
+        }
+    }
+    (line, None)
+}
+
+fn push_reason(dst: &mut String, note: &str) {
+    let note = note.trim();
+    if note.is_empty() {
+        return;
+    }
+    if !dst.is_empty() {
+        dst.push(' ');
+    }
+    dst.push_str(note);
+}
+
+fn parse_allow_items(inner: &str) -> Vec<String> {
+    inner
+        .split(',')
+        .filter_map(unquote_toml_str)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn apply_exception_field(
+    ex: &mut LicenseException,
+    key: &str,
+    val: &str,
+    allow_buf: &mut Option<String>,
+) {
+    match key {
+        "crate" | "name" => {
+            if let Some(k) = unquote_toml_str(val) {
+                ex.krate = k;
+            }
+        }
+        "reason" => {
+            if let Some(r) = unquote_toml_str(val) {
+                push_reason(&mut ex.reason, &r);
+            }
+        }
+        "allow" => {
+            let Some(after_open) = val.strip_prefix('[') else {
+                return;
+            };
+            if let Some((inner, _)) = after_open.split_once(']') {
+                ex.allow.extend(parse_allow_items(inner));
+            } else {
+                *allow_buf = Some(after_open.to_string());
+            }
+        }
+        _ => {}
+    }
+}
+
+#[derive(Default)]
+struct ExceptionParser {
+    out: Vec<LicenseException>,
+    pending_comments: String,
+    current: Option<LicenseException>,
+    allow_buf: Option<String>,
+}
+
+impl ExceptionParser {
+    fn feed(&mut self, raw_line: &str) {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            if self.allow_buf.is_none() {
+                self.out.extend(self.current.take());
+                self.pending_comments.clear();
+            }
+            return;
+        }
+        if let Some(comment) = trimmed.strip_prefix('#') {
+            self.feed_comment(comment);
+            return;
+        }
+        if trimmed == "[[licenses.exceptions]]" {
+            self.start_entry();
+            return;
+        }
+        if trimmed.starts_with('[') {
+            self.reset_section();
+            return;
+        }
+        self.feed_body(trimmed);
+    }
+
+    fn feed_comment(&mut self, comment: &str) {
+        if let Some(ex) = self.current.as_mut() {
+            push_reason(&mut ex.reason, comment);
+        } else {
+            push_reason(&mut self.pending_comments, comment);
+        }
+    }
+
+    fn start_entry(&mut self) {
+        self.out.extend(self.current.take());
+        self.allow_buf = None;
+        self.current = Some(LicenseException {
+            krate: String::new(),
+            allow: Vec::new(),
+            reason: std::mem::take(&mut self.pending_comments),
+        });
+    }
+
+    fn reset_section(&mut self) {
+        self.out.extend(self.current.take());
+        self.allow_buf = None;
+        self.pending_comments.clear();
+    }
+
+    fn feed_body(&mut self, trimmed: &str) {
+        self.pending_comments.clear();
+        let Some(ex) = self.current.as_mut() else {
+            return;
+        };
+        let (code, inline_comment) = split_code_and_comment(trimmed);
+        if let Some(note) = inline_comment {
+            push_reason(&mut ex.reason, note);
+        }
+        let code = code.trim();
+        if code.is_empty() {
+            return;
+        }
+        if let Some(buf) = self.allow_buf.as_mut() {
+            buf.push(' ');
+            buf.push_str(code);
+            if let Some((inner, _)) = buf.split_once(']') {
+                ex.allow.extend(parse_allow_items(inner));
+                self.allow_buf = None;
+            }
+            return;
+        }
+        if let Some((key, val)) = code.split_once('=') {
+            apply_exception_field(ex, key.trim(), val.trim(), &mut self.allow_buf);
+        }
+    }
+
+    fn finish(mut self) -> Vec<LicenseException> {
+        self.out.extend(self.current.take());
+        self.out
+    }
+}
+
+/// Parse `[[licenses.exceptions]]` tables from `deny.toml`, capturing each
+/// entry's crate name, allowed SPDX list, and attached reason (either a
+/// `reason = "..."` field or a contiguous `#` comment on/immediately above the
+/// entry).
+fn license_exceptions(text: &str) -> Vec<LicenseException> {
+    let mut parser = ExceptionParser::default();
+    for line in text.lines() {
+        parser.feed(line);
+    }
+    parser.finish()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -438,6 +631,44 @@ fn live_blocked() -> Option<String> {
     None
 }
 
+/// Strip `[[licenses.exceptions]]` tables from `deny.toml` so we can verify
+/// that `NOTICE.md` still enumerates every dependency outside `[licenses].allow`.
+fn strip_license_exceptions(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut skipping = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "[[licenses.exceptions]]" {
+            skipping = true;
+            continue;
+        }
+        if skipping && trimmed.starts_with('[') && !trimmed.starts_with("[[") {
+            skipping = false;
+        }
+        if !skipping {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// True when `cargo-deny` puts `--config` on the top-level CLI (0.20+) rather
+/// than under `check` (0.19.x).
+fn cargo_deny_config_before_check() -> bool {
+    let out = Command::new("cargo-deny")
+        .arg("--version")
+        .output()
+        .expect("run cargo-deny --version");
+    let ver = String::from_utf8_lossy(&out.stdout);
+    let Some(nums) = ver.split_whitespace().nth(1) else {
+        return false;
+    };
+    let mut parts = nums.split('.').filter_map(|p| p.parse::<u32>().ok());
+    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    (major, minor) >= (0, 20)
+}
+
 /// Every `(crate, version, licence)` cargo-deny rejects, from the JSON output.
 ///
 /// Shape (verified against cargo-deny's `--format json`): one diagnostic per
@@ -446,13 +677,25 @@ fn live_blocked() -> Option<String> {
 /// because the human output prints `rejected` twice per diagnostic — once in
 /// the headline and once in the label — which is how the queue entry that
 /// scheduled this slice came to claim double the real number of rejections.
-fn live_rejections() -> BTreeSet<(String, String, String)> {
-    let out = Command::new("cargo")
-        .args(["deny", "--format", "json", "check", "licenses"])
+fn live_rejections(config: Option<&std::path::Path>) -> BTreeSet<(String, String, String)> {
+    let mut cmd = Command::new("cargo-deny");
+    cmd.arg("--format").arg("json");
+    match config {
+        Some(cfg) if cargo_deny_config_before_check() => {
+            cmd.arg("--config").arg(cfg).args(["check", "licenses"]);
+        }
+        Some(cfg) => {
+            cmd.args(["check", "--config"]).arg(cfg).arg("licenses");
+        }
+        None => {
+            cmd.args(["check", "licenses"]);
+        }
+    }
+    let out = cmd
         .current_dir(workspace_root())
         .env("CARGO_TERM_COLOR", "never")
         .output()
-        .expect("run cargo deny");
+        .expect("run cargo-deny");
     let text = String::from_utf8_lossy(&out.stderr);
 
     let mut set = BTreeSet::new();
@@ -484,20 +727,40 @@ fn the_notice_enumerates_exactly_the_live_rejections() {
         return;
     }
 
-    let live = live_rejections();
+    // 1. Live `deny.toml` (with per-crate `[[licenses.exceptions]]`) must pass
+    //    `cargo-deny check licenses` with zero un-excepted rejections.
+    let live = live_rejections(None);
     assert!(
-        !live.is_empty(),
-        "cargo-deny reported NO licence rejection. Either the dependency graph \
-         got dramatically cleaner (delete the {NOTICE} rows in the same commit \
-         that proves it) or the JSON parser above is silently matching nothing \
-         — check by running `cargo deny check licenses` by hand."
+        live.is_empty(),
+        "cargo-deny rejects {live:?} even with {DENY}'s per-crate exceptions. \
+         A new dependency outside `[licenses].allow` and `[[licenses.exceptions]]` \
+         entered the graph."
+    );
+
+    // 2. Stripping `[[licenses.exceptions]]` must still yield the exact set
+    //    `NOTICE.md` discloses — ensuring `NOTICE.md` cannot rot in either direction.
+    let stripped_cfg = std::env::temp_dir().join(format!(
+        "xpile-deny-no-exceptions-{}.toml",
+        std::process::id()
+    ));
+    fs::write(&stripped_cfg, strip_license_exceptions(&read(DENY)))
+        .expect("write stripped deny.toml probe");
+    let unexcepted = live_rejections(Some(&stripped_cfg));
+    let _ = fs::remove_file(&stripped_cfg);
+
+    assert!(
+        !unexcepted.is_empty(),
+        "cargo-deny reported NO licence rejection even with exceptions stripped. \
+         Either the dependency graph got dramatically cleaner (delete the {NOTICE} \
+         rows in the same commit that proves it) or the JSON parser above is \
+         silently matching nothing — check by running `cargo deny check licenses` by hand."
     );
 
     let documented: BTreeSet<(String, String, String)> =
         disclosure_rows().iter().map(Row::triple).collect();
 
-    let undisclosed: Vec<_> = live.difference(&documented).collect();
-    let stale: Vec<_> = documented.difference(&live).collect();
+    let undisclosed: Vec<_> = unexcepted.difference(&documented).collect();
+    let stale: Vec<_> = documented.difference(&unexcepted).collect();
 
     assert!(
         undisclosed.is_empty(),
@@ -669,4 +932,62 @@ fn the_tree_matcher_reads_coloured_and_plain_output_alike() {
         !reaches_the_xpile_binary("\u{1b}[2m└──\u{1b}[0m xpile-wgsl-codegen v0.1.617\n"),
         "a coloured LIBRARY line must not match either"
     );
+}
+
+fn check_night_red_exceptions(deny_text: &str) -> Result<(), String> {
+    let allowed_global = allowed_licenses_from(deny_text);
+    for forbidden in ["Zlib", "CC0-1.0"] {
+        if allowed_global.contains(forbidden) {
+            return Err(format!(
+                "{DENY} [licenses].allow must not blanket-allow {forbidden:?}; use per-crate [[licenses.exceptions]]"
+            ));
+        }
+    }
+
+    let exceptions = license_exceptions(deny_text);
+    for (krate, license) in [
+        ("foldhash", "Zlib"),
+        ("hexf-parse", "CC0-1.0"),
+        ("tiny-keccak", "CC0-1.0"),
+    ] {
+        let matched = exceptions.iter().find(|ex| {
+            let base = ex.krate.split('@').next().unwrap_or("");
+            base == krate && ex.allow.iter().any(|l| l == license)
+        });
+        let Some(ex) = matched else {
+            return Err(format!(
+                "{DENY} has no [[licenses.exceptions]] entry for `{krate}` allowing `{license}`"
+            ));
+        };
+        if ex.reason.trim().is_empty() {
+            return Err(format!(
+                "{DENY} [[licenses.exceptions]] entry for `{krate}` lacks a non-empty reason"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Issue #2233: `deny.toml` must carry per-crate `[[licenses.exceptions]]`
+/// entries for `foldhash` (`Zlib`), `hexf-parse` (`CC0-1.0`), and `tiny-keccak`
+/// (`CC0-1.0`), each with a non-empty reason, rather than blanket-allowing
+/// `Zlib` or `CC0-1.0` in `[licenses].allow`.
+#[test]
+fn license_exceptions_name_the_night_red_crates() {
+    let text = read(DENY);
+    if let Err(msg) = check_night_red_exceptions(&text) {
+        panic!("{msg}");
+    }
+}
+
+#[test]
+fn license_exception_parser_refuses_missing_reason_and_blanket_allow() {
+    let missing = "[licenses]\nallow = [\"MIT\"]\n";
+    assert!(check_night_red_exceptions(missing).is_err());
+
+    let blanket = "[licenses]\nallow = [\"MIT\", \"Zlib\"]\n";
+    assert!(check_night_red_exceptions(blanket).is_err());
+
+    let no_reason = "[licenses]\nallow = [\"MIT\"]\n\n[[licenses.exceptions]]\ncrate = \"foldhash\"\nallow = [\"Zlib\"]\n\n# ok\n[[licenses.exceptions]]\ncrate = \"hexf-parse\"\nallow = [\"CC0-1.0\"]\n\n# ok\n[[licenses.exceptions]]\ncrate = \"tiny-keccak\"\nallow = [\"CC0-1.0\"]\n";
+    assert!(check_night_red_exceptions(no_reason).is_err());
 }
