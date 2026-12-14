@@ -340,10 +340,11 @@ fn read_env(node: Option<&Value>, vars: &mut Vars, outputs: &Outputs) {
     }
 }
 
-/// Scope-aware pass over one workflow. Only these are expanded, in each step's `run` and `with`
-/// text: `env` at workflow, job and step level; `$X`, `${X}` and `${{ env.X }}`; shell `X=v` and
-/// `export X=v`; `${{ steps.<id>.outputs.X }}`; and `echo "k=v" >> FILE` writes to `GITHUB_ENV`
-/// or `GITHUB_OUTPUT`. Everything else stays as written. Unparseable YAML fails closed.
+/// Scope-aware pass over one workflow. It expands, in each step's `run` and `with` text, `env`
+/// (workflow, job, step), `$X`, `${X}`, `${{ env.X }}` and `${{ steps.<id>.outputs.X }}`. Names
+/// come only from `env` maps and from a command split on `;`, `&&` or `||` that starts with
+/// `X=v` or `export X=v` (`v` is the first bare word or quoted string), or `echo "k=v" >> FILE`
+/// to `GITHUB_ENV` or `GITHUB_OUTPUT`. Other text is not expanded. Unparseable YAML fails closed.
 fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
     let doc: Value = match serde_yaml::from_str(content) {
         Ok(doc) => doc,
@@ -357,12 +358,8 @@ fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
         let mut job_vars = wf_env.clone();
         read_env(job.get("env"), &mut job_vars, &Outputs::new());
         let mut outputs = Outputs::new();
-        let steps = job
-            .get("steps")
-            .and_then(Value::as_sequence)
-            .into_iter()
-            .flatten();
-        for (idx, step) in steps.enumerate() {
+        let steps = job.get("steps").and_then(Value::as_sequence);
+        for (idx, step) in steps.into_iter().flatten().enumerate() {
             let at = format!("{display}:{job_name}/step{}", idx + 1);
             let mut vars = job_vars.clone();
             read_env(step.get("env"), &mut vars, &outputs);
@@ -389,9 +386,9 @@ fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
 
 fn expand_run(run: &str, vars: Vars, outputs: &Outputs, job_vars: &mut Vars) -> (String, Vars) {
     let (mut local, mut written, mut script) = (vars, Vars::new(), String::new());
-    for line in run.lines() {
+    for line in run.replace("&&", ";").replace("||", ";").lines() {
         let expanded = expand_line(line, &mut local, outputs);
-        for seg in expanded.replace("&&", ";").replace("||", ";").split(';') {
+        for seg in expanded.split(';') {
             if let Some((k, v)) = file_write(seg, "GITHUB_OUTPUT") {
                 written.insert(k, v);
             }
@@ -589,7 +586,7 @@ fn scope_scan_expands_names_the_line_scanner_cannot_see() {
         "jobs:\n  r:\n    env: {T: nightly}\n    steps:\n      - with: {tag_name: \"${{ env.T }}\"}\n",
         "jobs:\n  r:\n    steps:\n      - id: t\n        run: echo \"a=x\" >> \"$GITHUB_OUTPUT\"; echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - run: gh release create \"${{ steps.t.outputs.tag }}\"\n",
         "jobs:\n  r:\n    steps:\n      - run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n      - run: gh release create \"$T\"\n",
-        "jobs:\n  r:\n    steps:\n      - run: |\n          V=nightly\n          gh release upload t \"$V\"\n",
+        "jobs:\n  r:\n    steps:\n      - run: |\n          true && V=nightly\n          gh release upload t \"$V\"\n",
     ];
     for yaml in bad {
         assert!(scan_text("wf.yml", yaml).is_empty(), "miss: {yaml}");
