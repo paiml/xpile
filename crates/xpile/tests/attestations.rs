@@ -130,12 +130,10 @@ fn attestations_text_output_runs_cleanly() {
     }
 }
 
-/// Regression: a roadmap row for a longer id must not attest a contract
-/// whose id it only starts with (`C-PY-INT-ARITH` vs `C-PY-INT-ARITH-2`,
-/// `C-PY-INT-ARITH-V2`). The reader used to match by substring.
-#[test]
-fn attestations_does_not_attest_a_contract_through_a_longer_id() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("attestations-prefix");
+/// Runs `xpile attestations` over one contract `C-PY-INT-ARITH` and a roadmap
+/// with the given body, returning stdout.
+fn attest_py_int_arith(tag: &str, roadmap_body: &str) -> String {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("attestations-{tag}"));
     let contracts = dir.join("contracts");
     std::fs::create_dir_all(&contracts).expect("create contracts dir");
     std::fs::write(
@@ -144,11 +142,7 @@ fn attestations_does_not_attest_a_contract_through_a_longer_id() {
     )
     .expect("write contract");
     let roadmap = dir.join("roadmap.yaml");
-    std::fs::write(
-        &roadmap,
-        "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH-2\n- id: PMAT-2\n  c: C-PY-INT-ARITH-V2\n",
-    )
-    .expect("write roadmap");
+    std::fs::write(&roadmap, roadmap_body).expect("write roadmap");
 
     let out = Command::new(xpile_bin())
         .args([
@@ -160,10 +154,33 @@ fn attestations_does_not_attest_a_contract_through_a_longer_id() {
         ])
         .output()
         .expect("run xpile attestations");
-    let stdout = String::from_utf8_lossy(&out.stdout);
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+/// Regression: a roadmap row for a longer id must not attest a contract
+/// whose id it only starts with (`C-PY-INT-ARITH` vs `C-PY-INT-ARITH-2`,
+/// `C-PY-INT-ARITH-queued`). The reader used to match by substring.
+#[test]
+fn attestations_does_not_attest_a_contract_through_a_longer_id() {
+    let stdout = attest_py_int_arith(
+        "prefix",
+        "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH-2\n- id: PMAT-2\n  c: C-PY-INT-ARITH-queued\n",
+    );
     assert!(
         stdout.contains("totals: 0/1 contracts attested"),
-        "rows for C-PY-INT-ARITH-2 and -V2 must not attest C-PY-INT-ARITH:\n{stdout}\nstderr: {}",
-        String::from_utf8_lossy(&out.stderr)
+        "rows for C-PY-INT-ARITH-2 and -queued must not attest C-PY-INT-ARITH:\n{stdout}"
+    );
+}
+
+/// A `-V<digits>` row names the same contract: `C-PY-INT-ARITH-V2` attests it.
+#[test]
+fn attestations_counts_a_version_row_as_the_same_contract() {
+    let stdout = attest_py_int_arith(
+        "version",
+        "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH-V2\n",
+    );
+    assert!(
+        stdout.contains("totals: 1/1 contracts attested"),
+        "a C-PY-INT-ARITH-V2 row must attest C-PY-INT-ARITH:\n{stdout}"
     );
 }
