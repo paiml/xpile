@@ -16,7 +16,8 @@
 //! - Tagged release workflows (`v*`) and nightly CI/benchmark schedules.
 //!
 //! Scanned trees: `.github/workflows/*.{yml,yaml}`, every file under `.github/actions/`
-//! (composite actions), and every file under `scripts/`. Workflows also get `scan_workflow_scopes`.
+//! (composite actions), and every file under `scripts/`. Workflows and composite
+//! `action.{yml,yaml}` files also get scope-aware expansion.
 
 use serde_yaml::Value;
 use std::collections::BTreeMap;
@@ -230,6 +231,12 @@ fn scan_root(root: &Path) -> Result<ScanReport, ScanError> {
                 .map_err(|e| ScanError::Io(format!("read {}: {e}", af.display())))?;
             let rel = af.strip_prefix(root).unwrap_or(af).display().to_string();
             violations.extend(scan_text(&rel, &content));
+            if matches!(
+                af.file_name().and_then(|n| n.to_str()),
+                Some("action.yml" | "action.yaml")
+            ) {
+                violations.extend(scan_composite_scopes(&rel, &content));
+            }
         }
     }
 
@@ -255,16 +262,23 @@ fn scan_root(root: &Path) -> Result<ScanReport, ScanError> {
 type Vars = BTreeMap<String, String>;
 type Outputs = BTreeMap<String, Vars>;
 
-fn lookup_at(tail: &str, vars: &Vars, outputs: &Outputs) -> Option<(String, usize)> {
+#[derive(Default)]
+struct ScopeContext {
+    inputs: Vars,
+    outputs: Outputs,
+}
+
+fn lookup_at(tail: &str, vars: &Vars, ctx: &ScopeContext) -> Option<(String, usize)> {
     if let Some(inner) = tail.strip_prefix("${{") {
         let end = inner.find("}}")?;
         let expr = inner[..end].trim();
-        let value = match expr.strip_prefix("env.") {
-            Some(name) => vars.get(name)?,
-            None => {
-                let (id, name) = expr.strip_prefix("steps.")?.split_once(".outputs.")?;
-                outputs.get(id)?.get(name)?
-            }
+        let value = if let Some(name) = expr.strip_prefix("env.") {
+            vars.get(name)?
+        } else if let Some(name) = expr.strip_prefix("inputs.") {
+            ctx.inputs.get(name)?
+        } else {
+            let (id, name) = expr.strip_prefix("steps.")?.split_once(".outputs.")?;
+            ctx.outputs.get(id)?.get(name)?
         };
         return Some((value.clone(), end + 5));
     }
@@ -278,12 +292,12 @@ fn lookup_at(tail: &str, vars: &Vars, outputs: &Outputs) -> Option<(String, usiz
     Some((vars.get(&body[..n])?.clone(), n + 1))
 }
 
-fn expand(text: &str, vars: &Vars, outputs: &Outputs) -> String {
+fn expand(text: &str, vars: &Vars, ctx: &ScopeContext) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(pos) = rest.find('$') {
         out.push_str(&rest[..pos]);
-        let hit = lookup_at(&rest[pos..], vars, outputs);
+        let hit = lookup_at(&rest[pos..], vars, ctx);
         let (value, used) = hit.unwrap_or(("$".to_string(), 1));
         out.push_str(&value);
         rest = &rest[pos + used..];
@@ -315,14 +329,14 @@ fn file_write(line: &str, sink: &str) -> Option<(String, String)> {
     Some((name.trim().to_string(), value.trim().to_string()))
 }
 
-fn expand_line(line: &str, local: &mut Vars, outputs: &Outputs) -> String {
+fn expand_line(line: &str, local: &mut Vars, ctx: &ScopeContext) -> String {
     let mut out = Vec::new();
     for seg in line.split(';') {
         if let Some((name, raw)) = assignment(seg) {
-            let value = expand(&raw, local, outputs);
+            let value = expand(&raw, local, ctx);
             local.insert(name, value);
         }
-        out.push(expand(seg, local, outputs));
+        out.push(expand(seg, local, ctx));
     }
     out.join(";")
 }
@@ -331,13 +345,25 @@ fn entries(node: Option<&Value>) -> impl Iterator<Item = (&Value, &Value)> {
     node.and_then(Value::as_mapping).into_iter().flatten()
 }
 
-fn read_env(node: Option<&Value>, vars: &mut Vars, outputs: &Outputs) {
+fn read_env(node: Option<&Value>, vars: &mut Vars, ctx: &ScopeContext) {
     for (k, v) in entries(node) {
         if let (Some(name), Some(raw)) = (k.as_str(), v.as_str()) {
-            let value = expand(raw, vars, outputs);
+            let value = expand(raw, vars, ctx);
             vars.insert(name.to_string(), value);
         }
     }
+}
+
+/// Extract `inputs.<name>.default` string literals from a composite action's `inputs` mapping.
+fn read_input_defaults(node: Option<&Value>) -> Vars {
+    let mut inputs = Vars::new();
+    for (k, v) in entries(node) {
+        if let (Some(name), Some(default)) = (k.as_str(), v.get("default").and_then(Value::as_str))
+        {
+            inputs.insert(name.to_string(), default.to_string());
+        }
+    }
+    inputs
 }
 
 /// Scope-aware pass over one workflow. It expands, in each step's `run` and `with` text, `env`
@@ -350,44 +376,81 @@ fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
         Ok(doc) => doc,
         Err(e) => return vec![format!("{display}: unparseable YAML: {e}")],
     };
+    let empty_ctx = ScopeContext::default();
     let mut wf_env = Vars::new();
-    read_env(doc.get("env"), &mut wf_env, &Outputs::new());
+    read_env(doc.get("env"), &mut wf_env, &empty_ctx);
     let mut hits = Vec::new();
     for (job_key, job) in entries(doc.get("jobs")) {
         let job_name = job_key.as_str().unwrap_or("?");
         let mut job_vars = wf_env.clone();
-        read_env(job.get("env"), &mut job_vars, &Outputs::new());
-        let mut outputs = Outputs::new();
+        read_env(job.get("env"), &mut job_vars, &empty_ctx);
         let steps = job.get("steps").and_then(Value::as_sequence);
-        for (idx, step) in steps.into_iter().flatten().enumerate() {
-            let at = format!("{display}:{job_name}/step{}", idx + 1);
-            let mut vars = job_vars.clone();
-            read_env(step.get("env"), &mut vars, &outputs);
-            let pairs = entries(step.get("with"));
-            let with: String = pairs
-                .filter_map(|(k, v)| {
-                    let val = expand(v.as_str()?, &vars, &outputs);
-                    Some(format!("{}: {val}\n", k.as_str()?))
-                })
-                .collect();
-            hits.extend(scan_text(&format!("{at}/with"), &with));
-            let Some(run) = step.get("run").and_then(Value::as_str) else {
-                continue;
-            };
-            let (script, written) = expand_run(run, vars, &outputs, &mut job_vars);
-            hits.extend(scan_text(&format!("{at}/run"), &script));
-            if let Some(id) = step.get("id").and_then(Value::as_str) {
-                outputs.insert(id.to_string(), written);
-            }
+        hits.extend(scan_steps(
+            &format!("{display}:{job_name}"),
+            &mut job_vars,
+            Vars::new(),
+            steps.map_or(&[], Vec::as_slice),
+        ));
+    }
+    hits
+}
+
+/// Scope-aware pass over one composite action (`runs.steps`). Expands `inputs.<name>` from
+/// `inputs.<name>.default` and carries `GITHUB_ENV` writes across steps in a shared `Vars`.
+fn scan_composite_scopes(display: &str, content: &str) -> Vec<String> {
+    let doc: Value = match serde_yaml::from_str(content) {
+        Ok(doc) => doc,
+        Err(e) => return vec![format!("{display}: unparseable YAML: {e}")],
+    };
+    let inputs = read_input_defaults(doc.get("inputs"));
+    let mut vars = Vars::new();
+    let ctx = ScopeContext {
+        inputs: inputs.clone(),
+        outputs: Outputs::new(),
+    };
+    read_env(doc.get("env"), &mut vars, &ctx);
+    let steps = doc
+        .get("runs")
+        .and_then(|runs| runs.get("steps"))
+        .and_then(Value::as_sequence);
+    scan_steps(display, &mut vars, inputs, steps.map_or(&[], Vec::as_slice))
+}
+
+/// Scope-aware pass over a sequence of workflow job steps or composite action steps.
+fn scan_steps(at: &str, job_vars: &mut Vars, inputs: Vars, steps: &[Value]) -> Vec<String> {
+    let mut hits = Vec::new();
+    let mut ctx = ScopeContext {
+        inputs,
+        outputs: Outputs::new(),
+    };
+    for (idx, step) in steps.iter().enumerate() {
+        let at = format!("{at}/step{}", idx + 1);
+        let mut vars = job_vars.clone();
+        read_env(step.get("env"), &mut vars, &ctx);
+        let pairs = entries(step.get("with"));
+        let with: String = pairs
+            .filter_map(|(k, v)| {
+                let val = expand(v.as_str()?, &vars, &ctx);
+                Some(format!("{}: {val}\n", k.as_str()?))
+            })
+            .collect();
+        hits.extend(scan_text(&format!("{at}/with"), &with));
+        let Some(run) = step.get("run").and_then(Value::as_str) else {
+            continue;
+        };
+        let (script, written) = expand_run(run, vars, &ctx, job_vars);
+        hits.extend(scan_text(&format!("{at}/run"), &script));
+        if let Some(id) = step.get("id").and_then(Value::as_str) {
+            ctx.outputs.insert(id.to_string(), written);
         }
     }
     hits
 }
 
-fn expand_run(run: &str, vars: Vars, outputs: &Outputs, job_vars: &mut Vars) -> (String, Vars) {
+fn expand_run(run: &str, vars: Vars, ctx: &ScopeContext, job_vars: &mut Vars) -> (String, Vars) {
     let (mut local, mut written, mut script) = (vars, Vars::new(), String::new());
     for line in run.replace("&&", ";").replace("||", ";").lines() {
-        let expanded = expand_line(line, &mut local, outputs);
+        let expanded = expand_line(line, &mut local, ctx);
         for seg in expanded.split(';') {
             if let Some((k, v)) = file_write(seg, "GITHUB_OUTPUT") {
                 written.insert(k, v);
@@ -537,6 +600,16 @@ fn self_test_known_bad_fixtures_fail_loudly() {
             ".github/workflows/nightly.yml",
             "jobs:\n  r:\n    steps:\n      - run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n      - run: gh release create \"$T\"\n",
         ),
+        (
+            "composite-action-env-write-then-release",
+            ".github/actions/rel/action.yml",
+            "name: rel\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n    - shell: bash\n      run: gh release create \"$T\"\n",
+        ),
+        (
+            "composite-action-input-default-release",
+            ".github/actions/rel/action.yml",
+            "name: rel\ninputs:\n  tag:\n    default: nightly\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: gh release create \"${{ inputs.tag }}\"\n",
+        ),
     ];
 
     for (name, rel_path, body) in cases {
@@ -615,4 +688,21 @@ fn scope_scan_clean_control_passes_and_bad_yaml_fails_closed() {
     let clean = "env:\n  TAG: v1.2.3\njobs:\n  r:\n    steps:\n      - run: echo \"done — ok\"\n      - run: gh release upload \"$TAG\" dist/x\n";
     assert!(scan_workflow_scopes("wf.yml", clean).is_empty());
     assert!(!scan_workflow_scopes("wf.yml", "jobs: [\n").is_empty());
+}
+
+#[test]
+fn composite_scope_scan_handles_input_defaults_and_isolation() {
+    let via_env = "inputs:\n  tag:\n    default: nightly\nruns:\n  using: composite\n  steps:\n    - env:\n        T: ${{ inputs.tag }}\n      run: gh release create \"$T\"\n";
+    assert!(scan_text("action.yml", via_env).is_empty());
+    assert!(!scan_composite_scopes("action.yml", via_env).is_empty());
+
+    let no_default = "inputs:\n  tag:\n    required: true\nruns:\n  using: composite\n  steps:\n    - run: gh release create \"${{ inputs.tag }}\"\n";
+    assert!(scan_composite_scopes("action.yml", no_default).is_empty());
+
+    let clean_default = "inputs:\n  tag:\n    default: v1.2.3\nruns:\n  using: composite\n  steps:\n    - run: gh release create \"${{ inputs.tag }}\"\n";
+    assert!(scan_composite_scopes("action.yml", clean_default).is_empty());
+
+    let workflow_inputs = "on:\n  workflow_dispatch:\n    inputs:\n      tag:\n        default: nightly\njobs:\n  r:\n    steps:\n      - run: gh release create \"${{ inputs.tag }}\"\n";
+    assert!(scan_workflow_scopes("wf.yml", workflow_inputs).is_empty());
+    assert!(!scan_composite_scopes("action.yml", "runs: [\n").is_empty());
 }
