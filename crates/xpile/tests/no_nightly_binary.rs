@@ -16,8 +16,10 @@
 //! - Tagged release workflows (`v*`) and nightly CI/benchmark schedules.
 //!
 //! Scanned trees: `.github/workflows/*.{yml,yaml}`, every file under `.github/actions/`
-//! (composite actions), and every file under `scripts/`.
+//! (composite actions), and every file under `scripts/`. Workflows also get `scan_workflow_scopes`.
 
+use serde_yaml::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -215,6 +217,7 @@ fn scan_root(root: &Path) -> Result<ScanReport, ScanError> {
             .map_err(|e| ScanError::Io(format!("read {}: {e}", wf.display())))?;
         let rel = wf.strip_prefix(root).unwrap_or(wf).display().to_string();
         violations.extend(scan_text(&rel, &content));
+        violations.extend(scan_workflow_scopes(&rel, &content));
     }
 
     // Composite actions run `gh` steps on behalf of workflows, so they are scanned too.
@@ -247,6 +250,156 @@ fn scan_root(root: &Path) -> Result<ScanReport, ScanError> {
         scripts_scanned: script_files.len() + action_files.len(),
         violations,
     })
+}
+
+type Vars = BTreeMap<String, String>;
+type Outputs = BTreeMap<String, Vars>;
+
+fn lookup_at(tail: &str, vars: &Vars, outputs: &Outputs) -> Option<(String, usize)> {
+    if let Some(inner) = tail.strip_prefix("${{") {
+        let end = inner.find("}}")?;
+        let expr = inner[..end].trim();
+        let value = match expr.strip_prefix("env.") {
+            Some(name) => vars.get(name)?,
+            None => {
+                let (id, name) = expr.strip_prefix("steps.")?.split_once(".outputs.")?;
+                outputs.get(id)?.get(name)?
+            }
+        };
+        return Some((value.clone(), end + 5));
+    }
+    if let Some(inner) = tail.strip_prefix("${") {
+        let end = inner.find('}')?;
+        return Some((vars.get(&inner[..end])?.clone(), end + 3));
+    }
+    let body = &tail[1..];
+    let n = body.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+    let n = n.unwrap_or(body.len());
+    Some((vars.get(&body[..n])?.clone(), n + 1))
+}
+
+fn expand(text: &str, vars: &Vars, outputs: &Outputs) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = rest.find('$') {
+        out.push_str(&rest[..pos]);
+        let hit = lookup_at(&rest[pos..], vars, outputs);
+        let (value, used) = hit.unwrap_or(("$".to_string(), 1));
+        out.push_str(&value);
+        rest = &rest[pos + used..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn assignment(seg: &str) -> Option<(String, String)> {
+    let seg = seg.trim_start();
+    let seg = seg.strip_prefix("export ").unwrap_or(seg).trim_start();
+    let (name, raw) = seg.split_once('=')?;
+    let ident = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    if !(ident && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+        return None;
+    }
+    let value = match raw.chars().next() {
+        Some(q @ ('"' | '\'')) => raw[1..].split(q).next().unwrap_or_default(),
+        _ => raw.split_whitespace().next().unwrap_or_default(),
+    };
+    Some((name.to_string(), value.to_string()))
+}
+
+/// `echo "k=v" >> "$GITHUB_OUTPUT"` (or `GITHUB_ENV`): the `(name, value)` the line writes.
+fn file_write(line: &str, sink: &str) -> Option<(String, String)> {
+    let (head, _) = line.split_once(">>").filter(|(_, t)| t.contains(sink))?;
+    let head = head.trim().trim_start_matches("echo ").trim();
+    let (name, value) = head.trim_matches(['"', '\'']).split_once('=')?;
+    Some((name.trim().to_string(), value.trim().to_string()))
+}
+
+fn expand_line(line: &str, local: &mut Vars, outputs: &Outputs) -> String {
+    let mut out = Vec::new();
+    for seg in line.split(';') {
+        if let Some((name, raw)) = assignment(seg) {
+            let value = expand(&raw, local, outputs);
+            local.insert(name, value);
+        }
+        out.push(expand(seg, local, outputs));
+    }
+    out.join(";")
+}
+
+fn entries(node: Option<&Value>) -> impl Iterator<Item = (&Value, &Value)> {
+    node.and_then(Value::as_mapping).into_iter().flatten()
+}
+
+fn read_env(node: Option<&Value>, vars: &mut Vars, outputs: &Outputs) {
+    for (k, v) in entries(node) {
+        if let (Some(name), Some(raw)) = (k.as_str(), v.as_str()) {
+            let value = expand(raw, vars, outputs);
+            vars.insert(name.to_string(), value);
+        }
+    }
+}
+
+/// Scope-aware pass over one workflow. It expands, in each step's `run` and `with` text, `env`
+/// (workflow, job, step), `$X`, `${X}`, `${{ env.X }}` and `${{ steps.<id>.outputs.X }}`. Names
+/// come only from `env` maps and from a command split on `;`, `&&` or `||` that starts with
+/// `X=v` or `export X=v` (`v` is the first bare word or quoted string), or `echo "k=v" >> FILE`
+/// to `GITHUB_ENV` or `GITHUB_OUTPUT`. Other text is not expanded. Unparseable YAML fails closed.
+fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
+    let doc: Value = match serde_yaml::from_str(content) {
+        Ok(doc) => doc,
+        Err(e) => return vec![format!("{display}: unparseable YAML: {e}")],
+    };
+    let mut wf_env = Vars::new();
+    read_env(doc.get("env"), &mut wf_env, &Outputs::new());
+    let mut hits = Vec::new();
+    for (job_key, job) in entries(doc.get("jobs")) {
+        let job_name = job_key.as_str().unwrap_or("?");
+        let mut job_vars = wf_env.clone();
+        read_env(job.get("env"), &mut job_vars, &Outputs::new());
+        let mut outputs = Outputs::new();
+        let steps = job.get("steps").and_then(Value::as_sequence);
+        for (idx, step) in steps.into_iter().flatten().enumerate() {
+            let at = format!("{display}:{job_name}/step{}", idx + 1);
+            let mut vars = job_vars.clone();
+            read_env(step.get("env"), &mut vars, &outputs);
+            let pairs = entries(step.get("with"));
+            let with: String = pairs
+                .filter_map(|(k, v)| {
+                    let val = expand(v.as_str()?, &vars, &outputs);
+                    Some(format!("{}: {val}\n", k.as_str()?))
+                })
+                .collect();
+            hits.extend(scan_text(&format!("{at}/with"), &with));
+            let Some(run) = step.get("run").and_then(Value::as_str) else {
+                continue;
+            };
+            let (script, written) = expand_run(run, vars, &outputs, &mut job_vars);
+            hits.extend(scan_text(&format!("{at}/run"), &script));
+            if let Some(id) = step.get("id").and_then(Value::as_str) {
+                outputs.insert(id.to_string(), written);
+            }
+        }
+    }
+    hits
+}
+
+fn expand_run(run: &str, vars: Vars, outputs: &Outputs, job_vars: &mut Vars) -> (String, Vars) {
+    let (mut local, mut written, mut script) = (vars, Vars::new(), String::new());
+    for line in run.replace("&&", ";").replace("||", ";").lines() {
+        let expanded = expand_line(line, &mut local, outputs);
+        for seg in expanded.split(';') {
+            if let Some((k, v)) = file_write(seg, "GITHUB_OUTPUT") {
+                written.insert(k, v);
+            }
+            if let Some((k, v)) = file_write(seg, "GITHUB_ENV") {
+                job_vars.insert(k, v);
+            }
+        }
+        script.push_str(&expanded);
+        script.push('\n');
+    }
+    (script, written)
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -379,6 +532,11 @@ fn self_test_known_bad_fixtures_fail_loudly() {
             ".github/workflows/release.yml",
             "jobs:\n  r:\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: nightly-xpile\n",
         ),
+        (
+            "scope-env-write-then-release",
+            ".github/workflows/nightly.yml",
+            "jobs:\n  r:\n    steps:\n      - run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n      - run: gh release create \"$T\"\n",
+        ),
     ];
 
     for (name, rel_path, body) in cases {
@@ -419,4 +577,42 @@ fn self_test_anti_vacuity_rejects_empty_and_missing_workflows() {
         matches!(res, Err(ScanError::MissingWorkflowsDir(_))),
         "expected MissingWorkflowsDir, got {res:?}"
     );
+}
+
+#[test]
+fn scope_scan_expands_names_the_line_scanner_cannot_see() {
+    let bad = [
+        "jobs:\n  r:\n    steps:\n      - env: {V: nightly}\n        run: gh release upload t \"${V}\"\n",
+        "jobs:\n  r:\n    env: {T: nightly}\n    steps:\n      - with: {tag_name: \"${{ env.T }}\"}\n",
+        "jobs:\n  r:\n    steps:\n      - id: t\n        run: echo \"a=x\" >> \"$GITHUB_OUTPUT\"; echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - run: gh release create \"${{ steps.t.outputs.tag }}\"\n",
+        "jobs:\n  r:\n    steps:\n      - run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n      - run: gh release create \"$T\"\n",
+        "jobs:\n  r:\n    steps:\n      - run: |\n          true && V=nightly\n          gh release upload t \"$V\"\n",
+    ];
+    for yaml in bad {
+        assert!(scan_text("wf.yml", yaml).is_empty(), "miss: {yaml}");
+        assert!(
+            !scan_workflow_scopes("wf.yml", yaml).is_empty(),
+            "hit: {yaml}"
+        );
+    }
+}
+
+#[test]
+fn scope_scan_keeps_names_inside_their_job_and_step() {
+    let other_job = "jobs:\n  a:\n    env: {V: nightly}\n    steps: []\n  b:\n    steps:\n      - run: gh release upload t \"$V\"\n";
+    let earlier = "jobs:\n  r:\n    steps:\n      - env: {V: nightly}\n        run: true\n      - run: gh release upload t \"$V\"\n";
+    let shell = "jobs:\n  r:\n    steps:\n      - run: V=nightly; true\n      - run: gh release upload t \"$V\"\n";
+    for yaml in [other_job, earlier, shell] {
+        assert!(
+            scan_workflow_scopes("wf.yml", yaml).is_empty(),
+            "leak: {yaml}"
+        );
+    }
+}
+
+#[test]
+fn scope_scan_clean_control_passes_and_bad_yaml_fails_closed() {
+    let clean = "env:\n  TAG: v1.2.3\njobs:\n  r:\n    steps:\n      - run: echo \"done — ok\"\n      - run: gh release upload \"$TAG\" dist/x\n";
+    assert!(scan_workflow_scopes("wf.yml", clean).is_empty());
+    assert!(!scan_workflow_scopes("wf.yml", "jobs: [\n").is_empty());
 }
