@@ -55,7 +55,7 @@ expect() {
 expect baseline 0 "$SRC"
 
 # Case 1: an unrun claim is refused by name, and passes once relabelled `text`.
-cp "$SRC" "$WORK/unrun.md"
+sed '' "$SRC" > "$WORK/unrun.md"
 printf '\n%s\n%s\n%s\n' "${TICK}bash" "$UNRUN" "$TICK" >> "$WORK/unrun.md"
 expect unrun-claim-refused 1 "$WORK/unrun.md"
 if ! grep -q 'readme:verifiedCommand unresolved' "$WORK/out"; then
@@ -63,7 +63,7 @@ if ! grep -q 'readme:verifiedCommand unresolved' "$WORK/out"; then
   FAILED=1
 fi
 
-cp "$SRC" "$WORK/text.md"
+sed '' "$SRC" > "$WORK/text.md"
 printf '\n%s\n%s\n%s\n' "${TICK}text" "$UNRUN" "$TICK" >> "$WORK/text.md"
 expect text-fence-passes 0 "$WORK/text.md"
 
