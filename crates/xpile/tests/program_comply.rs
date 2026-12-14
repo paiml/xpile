@@ -643,7 +643,7 @@ fn target_under_regular_file_exits_two_as_on_main() {
 
 #[test]
 fn hidden_file_is_skipped_as_on_main() {
-    // Pins main's behaviour: `walk_dir` on main skips every entry whose name starts
+    // Pins main's behaviour: `collect_source_files` on main skips every entry whose name starts
     // with `.`, files included. This passes on head and must keep passing.
     let s = Scratch::new("hidden");
     s.write(
@@ -661,4 +661,140 @@ fn hidden_file_is_skipped_as_on_main() {
     );
     let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
     assert_eq!(doc["files_checked"], 1);
+}
+
+const INT_CONTRACT: &str = "metadata:\n  id: C-PY-INT-ARITH\nequations:\n  add:\n    lean_theorem: \"X.add\"\n    lean_file: \"contracts/lean/P.lean\"\n";
+const ADD_PY: &str = "def add(a: int, b: int) -> int:\n    return a + b\n";
+
+/// `(rule, subject)` of every violation in a `paiml-comply/v1` document, in output order.
+fn violations(out: &Output) -> Vec<(String, String)> {
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    doc["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            (
+                v["rule"].as_str().unwrap().to_owned(),
+                v["subject"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Three planted faults in one project (a parse error, a contract with no lean binding, a
+/// contract with no roadmap row) are all reported in one pass, and two runs give the same bytes.
+#[test]
+fn contract_rules_report_three_planted_faults_in_one_pass() {
+    let s = Scratch::new("three-faults");
+    s.write("contracts/c-int.yaml", INT_CONTRACT);
+    s.write(
+        "contracts/c-nobind.yaml",
+        "metadata:\n  id: C-NOBIND\nequations:\n  f:\n    lean_file: \"contracts/lean/P.lean\"\n",
+    );
+    s.write(
+        "contracts/c-norow.yaml",
+        "metadata:\n  id: C-NOROW\nequations:\n  g:\n    lean_theorem: \"X.g\"\n",
+    );
+    s.write(
+        "docs/roadmaps/roadmap.yaml",
+        "roadmap:\n- id: PMAT-1\n  contracts: [C-PY-INT-ARITH, C-NOBIND]\n",
+    );
+    s.write("add.py", ADD_PY);
+    s.write("bad.py", "def broken(:\n    return 1\n");
+    let path = s.0.to_str().unwrap();
+
+    let out = run_xpile(&["program", "comply", path, "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let got = violations(&out);
+    let rules: Vec<&str> = got.iter().map(|(r, _)| r.as_str()).collect();
+    assert_eq!(rules, ["ledger_rows", "parse", "proof_bindings"], "{got:?}");
+    assert_eq!(got[0].1, "C-NOROW");
+    assert_eq!(got[2].1, "C-NOBIND");
+
+    let again = run_xpile(&["program", "comply", path, "--json"]);
+    assert_eq!(
+        out.stdout, again.stdout,
+        "two runs must give the same bytes"
+    );
+}
+
+/// A project with a contracts directory and no roadmap ledger is not a pass: exit 2.
+#[test]
+fn missing_roadmap_ledger_is_no_verdict_not_a_pass() {
+    let s = Scratch::new("no-ledger");
+    s.write("contracts/c-int.yaml", INT_CONTRACT);
+    s.write("add.py", ADD_PY);
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "no_verdict");
+    let msg = doc["violations"][0]["message"].as_str().unwrap();
+    assert!(msg.contains("missing roadmap"), "{msg}");
+}
+
+/// A roadmap ledger that exists but cannot be read is a broken tool (exit 3), and names its path.
+#[test]
+fn unreadable_roadmap_ledger_exits_three_and_names_it() {
+    let s = Scratch::new("bad-ledger");
+    s.write("contracts/c-int.yaml", INT_CONTRACT);
+    s.write("add.py", ADD_PY);
+    // A directory where the ledger file should be: present, but it cannot be read as one.
+    fs::create_dir_all(s.0.join("docs/roadmaps/roadmap.yaml")).expect("create ledger dir");
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    let msg = doc["violations"][0]["message"].as_str().unwrap();
+    assert!(msg.contains("roadmap.yaml"), "{msg}");
+}
+
+/// A contract that DECLARES `layer: architectural` needs no roadmap row; the same contract
+/// without that declaration is missing one. The scoping is by declared property, not by name.
+#[test]
+fn architectural_declaration_scopes_out_the_ledger_row() {
+    let s = Scratch::new("architectural");
+    s.write("contracts/c-int.yaml", INT_CONTRACT);
+    s.write(
+        "docs/roadmaps/roadmap.yaml",
+        "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n",
+    );
+    s.write("add.py", ADD_PY);
+    let shape = |layer: &str| {
+        format!("metadata:\n  id: C-SHAPE-X\nxpile:\n{layer}equations:\n  h:\n    lean_theorem: \"X.h\"\n")
+    };
+    let path = s.0.to_str().unwrap();
+
+    s.write("contracts/c-shape.yaml", &shape("  layer: architectural\n"));
+    let scoped = run_xpile(&["program", "comply", path, "--json"]);
+    assert_eq!(
+        scoped.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&scoped.stdout)
+    );
+
+    s.write("contracts/c-shape.yaml", &shape(""));
+    let unscoped = run_xpile(&["program", "comply", path, "--json"]);
+    assert_eq!(unscoped.status.code(), Some(1));
+    assert_eq!(
+        violations(&unscoped),
+        [("ledger_rows".to_owned(), "C-SHAPE-X".to_owned())]
+    );
 }

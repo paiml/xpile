@@ -265,7 +265,9 @@ xpile program comply [OPTIONS] [TARGET]
 | `--format <human\|json>` | `human` | output format |
 | `--json` | — | emit JSON (`paiml-comply/v1`, alias for `--format json`) |
 
-Exit codes: `0` pass, `1` fail (violations found), `2` no verdict (empty/missing target or bad usage), `3` contract or tool broken.
+Exit codes: `0` pass, `1` fail (violations found), `2` no verdict (empty/missing target, bad usage, or a contract corpus on disk with no `docs/roadmaps/roadmap.yaml`), `3` contract or tool broken.
+
+Violation rules: `parse` and `supported_constructs` check the sources. `proof_bindings` reports a required contract that is missing from the corpus or declares no `lean_theorem:` binding. `ledger_rows` reports a required contract with no row in the roadmap ledger. A target with its own `contracts/` directory requires every contract in it, except one that declares `layer: architectural`.
 
 ## `xpile help`
 

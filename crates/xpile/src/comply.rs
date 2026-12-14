@@ -1,7 +1,15 @@
 //! Single-pass pre-act compliance check (`xpile program comply`, `UG-S2a`).
-use crate::{escape_json, lowering_profile_for, parse_hardware, parse_target};
+use crate::{
+    escape_json, extract_metadata_id, load_contract_corpus, lowering_profile_for, parse_hardware,
+    parse_target, scan_roadmap_for_id,
+};
 use std::path::{Path, PathBuf};
-use std::{collections::BTreeSet, fmt::Write as _, fs, io::ErrorKind};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+    fs,
+    io::ErrorKind,
+};
 use xpile_backend::{Backend, BackendConfig, Profile::RustOut, Target};
 use xpile_core::TranspileSession;
 use xpile_frontend::{Frontend, FrontendError};
@@ -55,6 +63,7 @@ pub(crate) fn run(session: &TranspileSession, args: Args) -> i32 {
         for (fe, src, body) in &sources {
             check_one((*fe, be, &cfg), src, body, &mut st)?;
         }
+        check_contracts(path, &st.0, &mut st.1)?;
         st.1.sort();
         st.1.dedup();
         Ok((sources.len(), st.0.into_iter().collect(), st.1))
@@ -204,6 +213,98 @@ fn check_one(ctx: Ctx<'_>, src: &Path, body: &str, st: &mut State) -> Result<(),
     }
     Ok(())
 }
+/// The `contracts/` directory of `start`'s own project: the nearest ancestor (itself included)
+/// holding one, searched no further than the repository root (`.git`). Never the working
+/// directory, so the verdict does not depend on where xpile is run.
+fn find_contracts(start: &Path) -> Option<PathBuf> {
+    let abs = fs::canonicalize(start).ok()?;
+    for a in abs.ancestors() {
+        let c = a.join("contracts");
+        if c.is_dir() {
+            return Some(c);
+        }
+        if a.join(".git").exists() {
+            break;
+        }
+    }
+    None
+}
+
+/// A contract that DECLARES `layer: architectural` has no roadmap row by design.
+fn architectural(yaml: &str) -> bool {
+    yaml.lines().any(|l| l.trim() == "layer: architectural")
+}
+
+/// The corpus rules of UG-S2. `proof_bindings`: every needed contract is in the corpus and
+/// declares a `lean_theorem:` binding. `ledger_rows`: when the corpus is read from disk, its
+/// roadmap ledger must exist (exit 2) and be readable (exit 3), and hold a row for every needed
+/// contract. A target with a `contracts/` directory of its own is a project: every contract
+/// there is needed, except those that declare `layer: architectural`.
+fn check_contracts(path: &Path, req: &BTreeSet<String>, vios: &mut Vec<Vio>) -> Result<(), ErrRes> {
+    let local = path.is_dir() && path.join("contracts").is_dir();
+    let found = find_contracts(path);
+    let corpus: Vec<(String, String)> = match &found {
+        Some(cp) => {
+            load_contract_corpus(cp)
+                .map_err(|_| (3, "failed to load contracts".to_owned()))?
+                .1
+        }
+        None => crate::embedded::EMBEDDED_CONTRACTS
+            .iter()
+            .map(|(n, c)| ((*n).to_string(), (*c).to_string()))
+            .collect(),
+    };
+    if corpus.is_empty() {
+        return Err((3, "empty contract corpus".to_owned()));
+    }
+    let cmap: BTreeMap<String, String> = corpus
+        .into_iter()
+        .filter_map(|(_, y)| extract_metadata_id(&y).map(|id| (id, y)))
+        .collect();
+    let mut need = req.clone();
+    if local {
+        need.extend(
+            cmap.iter()
+                .filter(|(_, y)| !architectural(y))
+                .map(|(id, _)| id.clone()),
+        );
+    }
+    for id in &need {
+        match cmap.get(id) {
+            None => vios.push(("proof_bindings", id.clone(), "missing contract".into())),
+            Some(y)
+                if !y
+                    .lines()
+                    .any(|l| l.trim_start().starts_with("lean_theorem:")) =>
+            {
+                vios.push((
+                    "proof_bindings",
+                    id.clone(),
+                    "no lean_theorem binding".into(),
+                ))
+            }
+            Some(_) => {}
+        }
+    }
+    if let Some(cp) = &found {
+        let rp = cp
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join("docs/roadmaps/roadmap.yaml");
+        if !rp.exists() {
+            return Err((2, format!("missing roadmap: {}", rp.display())));
+        }
+        let rt = fs::read_to_string(&rp)
+            .map_err(|_| (3, format!("failed to read roadmap: {}", rp.display())))?;
+        for id in &need {
+            if scan_roadmap_for_id(&rt, id).is_empty() {
+                vios.push(("ledger_rows", id.clone(), "missing attestation".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn render(res: (i32, usize, &[String], &[Vio]), tp: (&str, &str), json: bool) -> String {
     let (c, f, req, vios) = res;
     let v = ["pass", "fail", "no_verdict", "error"][c.clamp(0, 3) as usize];
