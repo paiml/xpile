@@ -306,9 +306,14 @@ fn expand(text: &str, vars: &Vars, ctx: &ScopeContext) -> String {
     out
 }
 
+fn strip_keyword<'a>(s: &'a str, kw: &str) -> &'a str {
+    s.strip_prefix(kw)
+        .filter(|rest| rest.starts_with([' ', '\t']))
+        .map_or(s, str::trim_start)
+}
+
 fn assignment(seg: &str) -> Option<(String, String)> {
-    let seg = seg.trim_start();
-    let seg = seg.strip_prefix("export ").unwrap_or(seg).trim_start();
+    let seg = strip_keyword(seg.trim_start(), "export");
     let (name, raw) = seg.split_once('=')?;
     let ident = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
     if !(ident && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
@@ -324,7 +329,7 @@ fn assignment(seg: &str) -> Option<(String, String)> {
 /// `echo "k=v" >> "$GITHUB_OUTPUT"` (or `GITHUB_ENV`): the `(name, value)` the line writes.
 fn file_write(line: &str, sink: &str) -> Option<(String, String)> {
     let (head, _) = line.split_once(">>").filter(|(_, t)| t.contains(sink))?;
-    let head = head.trim().trim_start_matches("echo ").trim();
+    let head = strip_keyword(head.trim(), "echo");
     let (name, value) = head.trim_matches(['"', '\'']).split_once('=')?;
     Some((name.trim().to_string(), value.trim().to_string()))
 }
@@ -705,4 +710,29 @@ fn composite_scope_scan_handles_input_defaults_and_isolation() {
     let workflow_inputs = "on:\n  workflow_dispatch:\n    inputs:\n      tag:\n        default: nightly\njobs:\n  r:\n    steps:\n      - run: gh release create \"${{ inputs.tag }}\"\n";
     assert!(scan_workflow_scopes("wf.yml", workflow_inputs).is_empty());
     assert!(!scan_composite_scopes("action.yml", "runs: [\n").is_empty());
+}
+
+#[test]
+fn scope_scan_accepts_tab_after_export_and_echo() {
+    let bad = [
+        "jobs:\n  r:\n    steps:\n      - run: |\n          export\tV=nightly\n          gh release upload t \"$V\"\n",
+        "jobs:\n  r:\n    steps:\n      - run: echo\t\"T=nightly\" >> \"$GITHUB_ENV\"\n      - run: gh release create \"$T\"\n",
+    ];
+    for yaml in bad {
+        assert!(scan_text("wf.yml", yaml).is_empty(), "miss: {yaml}");
+        assert!(
+            !scan_workflow_scopes("wf.yml", yaml).is_empty(),
+            "hit: {yaml}"
+        );
+    }
+    let non_keyword = [
+        "jobs:\n  r:\n    steps:\n      - run: |\n          exportfoo=nightly\n          gh release upload t \"$foo\"\n",
+        "jobs:\n  r:\n    steps:\n      - run: echofoo=nightly >> \"$GITHUB_ENV\"\n      - run: gh release create \"$foo\"\n",
+    ];
+    for yaml in non_keyword {
+        assert!(
+            scan_workflow_scopes("wf.yml", yaml).is_empty(),
+            "false hit: {yaml}"
+        );
+    }
 }
