@@ -309,10 +309,7 @@ fn assignment(seg: &str) -> Option<(String, String)> {
 
 /// `echo "k=v" >> "$GITHUB_OUTPUT"` (or `GITHUB_ENV`): the `(name, value)` the line writes.
 fn file_write(line: &str, sink: &str) -> Option<(String, String)> {
-    let (head, tail) = line.split_once(">>")?;
-    if !tail.contains(sink) {
-        return None;
-    }
+    let (head, _) = line.split_once(">>").filter(|(_, t)| t.contains(sink))?;
     let head = head.trim().trim_start_matches("echo ").trim();
     let (name, value) = head.trim_matches(['"', '\'']).split_once('=')?;
     Some((name.trim().to_string(), value.trim().to_string()))
@@ -330,9 +327,12 @@ fn expand_line(line: &str, local: &mut Vars, outputs: &Outputs) -> String {
     out.join(";")
 }
 
+fn entries(node: Option<&Value>) -> impl Iterator<Item = (&Value, &Value)> {
+    node.and_then(Value::as_mapping).into_iter().flatten()
+}
+
 fn read_env(node: Option<&Value>, vars: &mut Vars, outputs: &Outputs) {
-    let map = node.and_then(Value::as_mapping).into_iter().flatten();
-    for (k, v) in map {
+    for (k, v) in entries(node) {
         if let (Some(name), Some(raw)) = (k.as_str(), v.as_str()) {
             let value = expand(raw, vars, outputs);
             vars.insert(name.to_string(), value);
@@ -340,10 +340,10 @@ fn read_env(node: Option<&Value>, vars: &mut Vars, outputs: &Outputs) {
     }
 }
 
-/// Scope-aware pass over one workflow. In each step's `run` and `with` text it expands `env.*`,
-/// shell variables, `steps.<id>.outputs.*`, and names written with `>>` to `GITHUB_ENV`, then sends
-/// the text through `scan_text`. It does not expand `inputs.*`, `needs.*`, `matrix.*`, literal
-/// expressions or command substitution. Unparseable YAML fails closed.
+/// Scope-aware pass over one workflow. Only these are expanded, in each step's `run` and `with`
+/// text: `env` at workflow, job and step level; `$X`, `${X}` and `${{ env.X }}`; shell `X=v` and
+/// `export X=v`; `${{ steps.<id>.outputs.X }}`; and `echo "k=v" >> FILE` writes to `GITHUB_ENV`
+/// or `GITHUB_OUTPUT`. Everything else stays as written. Unparseable YAML fails closed.
 fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
     let doc: Value = match serde_yaml::from_str(content) {
         Ok(doc) => doc,
@@ -352,12 +352,7 @@ fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
     let mut wf_env = Vars::new();
     read_env(doc.get("env"), &mut wf_env, &Outputs::new());
     let mut hits = Vec::new();
-    for (job_key, job) in doc
-        .get("jobs")
-        .and_then(Value::as_mapping)
-        .into_iter()
-        .flatten()
-    {
+    for (job_key, job) in entries(doc.get("jobs")) {
         let job_name = job_key.as_str().unwrap_or("?");
         let mut job_vars = wf_env.clone();
         read_env(job.get("env"), &mut job_vars, &Outputs::new());
@@ -371,11 +366,7 @@ fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
             let at = format!("{display}:{job_name}/step{}", idx + 1);
             let mut vars = job_vars.clone();
             read_env(step.get("env"), &mut vars, &outputs);
-            let pairs = step
-                .get("with")
-                .and_then(Value::as_mapping)
-                .into_iter()
-                .flatten();
+            let pairs = entries(step.get("with"));
             let with: String = pairs
                 .filter_map(|(k, v)| {
                     let val = expand(v.as_str()?, &vars, &outputs);
@@ -400,11 +391,13 @@ fn expand_run(run: &str, vars: Vars, outputs: &Outputs, job_vars: &mut Vars) -> 
     let (mut local, mut written, mut script) = (vars, Vars::new(), String::new());
     for line in run.lines() {
         let expanded = expand_line(line, &mut local, outputs);
-        if let Some((k, v)) = file_write(&expanded, "GITHUB_OUTPUT") {
-            written.insert(k, v);
-        }
-        if let Some((k, v)) = file_write(&expanded, "GITHUB_ENV") {
-            job_vars.insert(k, v);
+        for seg in expanded.replace("&&", ";").replace("||", ";").split(';') {
+            if let Some((k, v)) = file_write(seg, "GITHUB_OUTPUT") {
+                written.insert(k, v);
+            }
+            if let Some((k, v)) = file_write(seg, "GITHUB_ENV") {
+                job_vars.insert(k, v);
+            }
         }
         script.push_str(&expanded);
         script.push('\n');
@@ -542,6 +535,11 @@ fn self_test_known_bad_fixtures_fail_loudly() {
             ".github/workflows/release.yml",
             "jobs:\n  r:\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: nightly-xpile\n",
         ),
+        (
+            "scope-env-write-then-release",
+            ".github/workflows/nightly.yml",
+            "jobs:\n  r:\n    steps:\n      - run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n      - run: gh release create \"$T\"\n",
+        ),
     ];
 
     for (name, rel_path, body) in cases {
@@ -587,9 +585,9 @@ fn self_test_anti_vacuity_rejects_empty_and_missing_workflows() {
 #[test]
 fn scope_scan_expands_names_the_line_scanner_cannot_see() {
     let bad = [
-        "jobs:\n  r:\n    steps:\n      - env: {V: nightly}\n        run: gh release upload t \"$V\"\n",
+        "jobs:\n  r:\n    steps:\n      - env: {V: nightly}\n        run: gh release upload t \"${V}\"\n",
         "jobs:\n  r:\n    env: {T: nightly}\n    steps:\n      - with: {tag_name: \"${{ env.T }}\"}\n",
-        "jobs:\n  r:\n    steps:\n      - id: t\n        run: echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - run: gh release create \"${{ steps.t.outputs.tag }}\"\n",
+        "jobs:\n  r:\n    steps:\n      - id: t\n        run: echo \"a=x\" >> \"$GITHUB_OUTPUT\"; echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n      - run: gh release create \"${{ steps.t.outputs.tag }}\"\n",
         "jobs:\n  r:\n    steps:\n      - run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n      - run: gh release create \"$T\"\n",
         "jobs:\n  r:\n    steps:\n      - run: |\n          V=nightly\n          gh release upload t \"$V\"\n",
     ];
