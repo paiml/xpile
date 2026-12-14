@@ -500,3 +500,52 @@ fn the_wasm_source_language_guard_has_no_wildcard_arm() {
          wildcard arm in:\n{body}"
     );
 }
+
+#[test]
+fn a_top_level_binder_in_the_runtime_namespace_refuses() {
+    // PMAT-1378: top-level names inside the WASM runtime's reserved namespace
+    // (`__heap_ptr`, `__alloc`, `__wasm_*`) must refuse at emit time rather
+    // than colliding with runtime-emitted WAT identifiers.
+    for (tag, body) in [
+        ("global", "__heap_ptr = 5\n"),
+        (
+            "fn",
+            "def __wasm_floordiv_i64(a: int, b: int) -> int:\n    return a\n",
+        ),
+    ] {
+        let dir = probe_dir(&format!("reserved-namespace-{tag}"));
+        let src = dir.join("m.py");
+        std::fs::write(&src, body).expect("write py");
+        let run = transpile(&src, "wasm");
+        assert!(
+            !run.ok,
+            "top-level `{}` collides with the WASM runtime's reserved namespace \
+             and must refuse, not emit:\n{}",
+            body.trim(),
+            run.stdout
+        );
+        let msg = format!("{}{}", run.stdout, run.stderr);
+        assert!(
+            msg.contains("RESERVED"),
+            "expected refusal naming `RESERVED` for `{tag}` (`{}`), got:\n{msg}",
+            body.trim()
+        );
+    }
+
+    // Vacuity guard: a parameter of the same name lives in WAT's local index
+    // space (separate from globals and functions) and must still emit.
+    let dir = probe_dir("reserved-namespace-param-control");
+    let src = dir.join("m.py");
+    std::fs::write(
+        &src,
+        "def f(__heap_ptr: int) -> int:\n    return __heap_ptr\n",
+    )
+    .expect("write py");
+    let run = transpile(&src, "wasm");
+    assert!(
+        run.ok,
+        "parameter `__heap_ptr` is in a separate WAT local index space and must \
+         still emit without over-refusal; got:\n{}",
+        run.stderr
+    );
+}
