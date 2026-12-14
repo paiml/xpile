@@ -245,13 +245,9 @@ Semantic (Lean), Symbolic (Kani), and Runtime (diff_exec).
 
 ## `xpile surface`
 
-Emits the registered CLI commands, flags, and declared intents (`paiml-surface/v1`).
-
 ```bash
 xpile surface [--format <human|json>] [--json]
 ```
-
-Use `--format json` (or `--json`) for machine-readable output.
 
 ## `xpile help`
 

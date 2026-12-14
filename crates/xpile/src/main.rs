@@ -23,7 +23,6 @@
 //! real binary tracked in this workspace.
 
 mod surface;
-
 use anyhow::{bail, Context, Result};
 use clap::{CommandFactory, Parser, Subcommand};
 use std::path::{Path, PathBuf};
@@ -245,12 +244,10 @@ enum Cmd {
         #[arg(long, requires = "verify")]
         repair: bool,
     },
-    /// Emit the CLI command, flag, and declared intent surface (`paiml-surface/v1`).
+    /// Emit the CLI command, flag, and intent surface (`paiml-surface/v1`).
     Surface {
-        /// Output format: human | json.
         #[arg(long, default_value = "human", value_parser = ["human", "json"])]
         format: String,
-        /// Emit JSON (alias for `--format json`).
         #[arg(long)]
         json: bool,
     },

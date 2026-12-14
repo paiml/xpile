@@ -1,6 +1,6 @@
 //! Machine-readable CLI surface and declared command intents (`UG-S1`).
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail};
 use clap::{Arg, Command};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,14 +20,7 @@ pub enum Intent {
 impl Intent {
     /// Lowercase canonical intent name emitted in `paiml-surface/v1`.
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Ask => "ask",
-            Self::Observe => "observe",
-            Self::Plan => "plan",
-            Self::Act => "act",
-            Self::Change => "change",
-            Self::Repair => "repair",
-        }
+        ["ask", "observe", "plan", "act", "change", "repair"][self as usize]
     }
 }
 
@@ -43,80 +36,51 @@ pub const INTENTS: &[(&str, Intent)] = &[
     ("transpile", Intent::Act),
 ];
 
-/// Described argument or flag on a subcommand.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArgSurface {
-    pub name: String,
-    pub long: Option<String>,
-    pub short: Option<String>,
-    pub required: bool,
-    pub default: Option<String>,
-    pub value_names: Vec<String>,
-}
-
-/// Described subcommand with its declared intent and arguments.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandSurface {
-    pub name: String,
-    pub intent: Intent,
-    pub about: String,
-    pub args: Vec<ArgSurface>,
-}
+type OptStr = Option<String>;
+/// Described argument `(name, --long, -short, required, default, value_names)`.
+pub type ArgSurface = (String, OptStr, OptStr, bool, OptStr, Vec<String>);
+/// Described subcommand `(name, intent, about, args)`.
+pub type CommandSurface = (String, Intent, String, Vec<ArgSurface>);
 
 fn collect_arg(a: &Arg) -> ArgSurface {
-    let dv = a.get_default_values();
-    let default = (!dv.is_empty()).then(|| {
-        dv.iter()
-            .map(|v| v.to_string_lossy())
-            .collect::<Vec<_>>()
-            .join(",")
-    });
-    let value_names = a
-        .get_value_names()
-        .map_or_else(Vec::new, |v| v.iter().map(|s| s.as_str().into()).collect());
-    ArgSurface {
-        name: a.get_id().as_str().into(),
-        long: a.get_long().map(|l| format!("--{l}")),
-        short: a.get_short().map(|s| format!("-{s}")),
-        required: a.is_required_set(),
-        default,
-        value_names,
+    let mut dv = Vec::new();
+    for v in a.get_default_values() {
+        dv.push(v.to_string_lossy());
     }
+    let mut vns = Vec::new();
+    for s in a.get_value_names().into_iter().flatten() {
+        vns.push(s.as_str().into());
+    }
+    let (id, req) = (a.get_id().as_str().into(), a.is_required_set());
+    let l = a.get_long().map(|x| format!("--{x}"));
+    let s = a.get_short().map(|x| format!("-{x}"));
+    let def = (!dv.is_empty()).then(|| dv.join(","));
+    (id, l, s, req, def, vns)
 }
 
 /// Build and validate the CLI surface against `intents`, failing on any drift.
-pub fn build_surface(
-    cmd: &Command,
-    intents: &[(&str, Intent)],
-) -> std::result::Result<Vec<CommandSurface>, String> {
-    let mut map = BTreeMap::new();
-    for &(name, intent) in intents {
-        if map.insert(name, intent).is_some() {
+pub fn build_surface(cmd: &Command, map: &[(&str, Intent)]) -> Result<Vec<CommandSurface>, String> {
+    let mut seen = BTreeMap::new();
+    for &(name, intent) in map {
+        if seen.insert(name, intent).is_some() {
             return Err(format!("duplicate intent entry for `{name}`"));
         }
     }
-    let mut subs: Vec<_> = cmd
-        .get_subcommands()
-        .filter(|s| s.get_name() != "help")
-        .collect();
+    let mut subs: Vec<_> = cmd.get_subcommands().collect();
+    subs.retain(|s| s.get_name() != "help");
     subs.sort_by_key(|s| s.get_name());
     let mut out = Vec::with_capacity(subs.len());
     for sub in subs {
         let name = sub.get_name();
-        let intent = map
+        let intent = seen
             .remove(name)
-            .ok_or_else(|| format!("subcommand `{name}` has no declared intent"))?;
+            .ok_or_else(|| format!("missing `{name}`"))?;
         let about = sub.get_about().map(ToString::to_string).unwrap_or_default();
-        out.push(CommandSurface {
-            name: name.into(),
-            intent,
-            about,
-            args: sub.get_arguments().map(collect_arg).collect(),
-        });
+        let args = sub.get_arguments().map(collect_arg).collect();
+        out.push((name.into(), intent, about, args));
     }
-    if !map.is_empty() {
-        let orphan: Vec<_> = map.keys().copied().collect();
-        return Err(format!("unknown command(s) in intent table: {orphan:?}"));
+    if !seen.is_empty() {
+        return Err(format!("unknown: {:?}", seen.keys().collect::<Vec<_>>()));
     }
     Ok(out)
 }
@@ -131,9 +95,7 @@ fn json_escape(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
+            c if (c as u32) < 0x20 => _ = write!(out, "\\u{:04x}", c as u32),
             c => out.push(c),
         }
     }
@@ -143,23 +105,21 @@ fn json_escape(s: &str) -> String {
 
 fn format_json(commands: &[CommandSurface]) -> String {
     let jopt = |v: Option<&str>| v.map_or_else(|| "null".into(), json_escape);
-    let ver = json_escape(env!("CARGO_PKG_VERSION"));
-    let mut out = format!("{{\n  \"schema\": \"paiml-surface/v1\",\n  \"tool\": \"xpile\",\n  \"version\": {ver},\n  \"commands\": [\n");
-    for (ci, c) in commands.iter().enumerate() {
+    let mut out = format!("{{\n  \"schema\": \"paiml-surface/v1\",\n  \"tool\": \"xpile\",\n  \"version\": {},\n  \"commands\": [\n", json_escape(env!("CARGO_PKG_VERSION")));
+    for (ci, (cname, intent, about, args)) in commands.iter().enumerate() {
         let cc = if ci + 1 < commands.len() { "," } else { "" };
-        let _ = writeln!(
+        let j = json_escape;
+        let (cn, ci_s, ca) = (j(cname), j(intent.as_str()), j(about));
+        _ = writeln!(
             out,
-            "    {{\"name\": {}, \"intent\": {}, \"about\": {}, \"args\": [",
-            json_escape(&c.name),
-            json_escape(c.intent.as_str()),
-            json_escape(&c.about)
+            "    {{\"name\": {cn}, \"intent\": {ci_s}, \"about\": {ca}, \"args\": ["
         );
-        for (ai, a) in c.args.iter().enumerate() {
-            let ac = if ai + 1 < c.args.len() { "," } else { "" };
-            let vn: Vec<_> = a.value_names.iter().map(|v| json_escape(v)).collect();
-            let _ = writeln!(out, "      {{\"name\": {}, \"long\": {}, \"short\": {}, \"required\": {}, \"default\": {}, \"value_names\": [{}]}}{ac}", json_escape(&a.name), jopt(a.long.as_deref()), jopt(a.short.as_deref()), a.required, jopt(a.default.as_deref()), vn.join(", "));
+        for (ai, (n, l, s, req, d, vns)) in args.iter().enumerate() {
+            let ac = if ai + 1 < args.len() { "," } else { "" };
+            let vn: Vec<_> = vns.iter().map(|v| json_escape(v)).collect();
+            _ = writeln!(out, "      {{\"name\": {}, \"long\": {}, \"short\": {}, \"required\": {req}, \"default\": {}, \"value_names\": [{}]}}{ac}", json_escape(n), jopt(l.as_deref()), jopt(s.as_deref()), jopt(d.as_deref()), vn.join(", "));
         }
-        let _ = writeln!(out, "    ]}}{cc}");
+        _ = writeln!(out, "    ]}}{cc}");
     }
     out.push_str("  ]\n}\n");
     out
@@ -167,23 +127,21 @@ fn format_json(commands: &[CommandSurface]) -> String {
 
 fn format_human(commands: &[CommandSurface]) -> String {
     let mut out = format!("xpile {} (paiml-surface/v1)\n", env!("CARGO_PKG_VERSION"));
-    for c in commands {
-        let _ = writeln!(out, "  {:<14} [{}]  {}", c.name, c.intent.as_str(), c.about);
-        for a in &c.args {
-            let flag = a.long.as_deref().or(a.short.as_deref()).unwrap_or(&a.name);
-            let req = if a.required { " (required)" } else { "" };
-            let def = a
-                .default
-                .as_deref()
-                .map_or(String::new(), |d| format!(" [default: {d}]"));
-            let _ = writeln!(out, "    - {flag}{req}{def}");
+    for (cname, intent, about, args) in commands {
+        _ = writeln!(out, "  {cname:<14} [{}]  {about}", intent.as_str());
+        for (n, l, s, req, d, _) in args {
+            let flag = l.as_deref().or(s.as_deref()).unwrap_or(n);
+            let rq = if *req { " (required)" } else { "" };
+            _ = write!(out, "    - {flag}{rq}");
+            let _ = d.as_deref().map(|v| write!(out, " [default: {v}]"));
+            out.push('\n');
         }
     }
     out
 }
 
 /// Execute `xpile surface`.
-pub fn run(format: &str, json: bool, cmd: &Command) -> Result<()> {
+pub fn run(format: &str, json: bool, cmd: &Command) -> anyhow::Result<()> {
     let commands = build_surface(cmd, INTENTS).map_err(|e| anyhow!("{e}"))?;
     let rendered = match if json { "json" } else { format } {
         "json" => format_json(&commands),
@@ -198,41 +156,15 @@ pub fn run(format: &str, json: bool, cmd: &Command) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn synthetic_cli() -> Command {
-        Command::new("xpile")
-            .subcommand(Command::new("alpha").about("first"))
-            .subcommand(Command::new("beta").about("second"))
-    }
-
     #[test]
-    fn unlisted_subcommand_is_rejected() {
-        let err = build_surface(&synthetic_cli(), &[("alpha", Intent::Ask)]).unwrap_err();
-        assert!(err.contains("beta"), "expected missing `beta`, got: {err}");
-    }
-
-    #[test]
-    fn orphan_intent_is_rejected() {
-        let intents = [
-            ("alpha", Intent::Ask),
-            ("beta", Intent::Observe),
-            ("ghost", Intent::Plan),
-        ];
-        let err = build_surface(&synthetic_cli(), &intents).unwrap_err();
-        assert!(err.contains("ghost"), "expected orphan `ghost`, got: {err}");
-    }
-
-    #[test]
-    fn duplicate_intent_is_rejected() {
-        let err = build_surface(
-            &synthetic_cli(),
-            &[("alpha", Intent::Ask), ("alpha", Intent::Act)],
-        )
-        .unwrap_err();
-        assert!(err.contains("duplicate"), "expected duplicate error: {err}");
-    }
-
-    #[test]
-    fn json_escape_handles_quotes_backslashes_and_controls() {
+    fn drift_and_escaping_checks() {
+        let cli = Command::new("x").subcommand(Command::new("a"));
+        let cli = cli.subcommand(Command::new("b"));
+        let (a, b) = (("a", Intent::Ask), ("b", Intent::Observe));
+        let r1 = build_surface(&cli, &[a]).unwrap_err();
+        let r2 = build_surface(&cli, &[a, b, ("ghost", Intent::Plan)]).unwrap_err();
+        let r3 = build_surface(&cli, &[a, ("a", Intent::Act)]).unwrap_err();
+        assert!(r1.contains("b") && r2.contains("ghost") && r3.contains("duplicate"));
         assert_eq!(json_escape("a\"b\\c\n\x07"), "\"a\\\"b\\\\c\\n\\u0007\"");
     }
 }
