@@ -11,7 +11,7 @@
 # Same shape and checker as paiml/forjar#1017, paiml/bashrs#512 and paiml/paiml-mcp-agent-toolkit#1757.
 #
 # KIND: pattern. One shape over one focus node. The README rewrite that satisfies this shape is xpile#2195;
-# the falsifier script and its LAB-only workflow are xpile#2196. Until those land, nothing runs this shape.
+# the falsifier script and its non-blocking workflow are xpile#2196. Until those land, nothing runs this shape.
 name: readme-root
 version: "1.0.0"
 scope: >

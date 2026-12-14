@@ -1,14 +1,15 @@
 #!/bin/sh
-# readme-shape-falsifier.sh: FALSIFY-RDM-001 and FALSIFY-RDM-002 from contracts/readme-root.yaml (xpile#2196).
+# readme-shape-falsifier.sh: the two readme-root falsification cases from contracts/readme-root.yaml (xpile#2196).
 #
 # Usage: readme-shape-falsifier.sh PV_README CONTRACTS_DIR README
 #
 # Case 0 (baseline): the README as given must pass `pv-readme --check`. A red baseline
 #   means the falsifier has nothing to falsify and the run fails.
-# FALSIFY-RDM-001: appending a bash fence whose command no merge-path workflow runs must make
-#   the check exit non-zero, naming `readme:verifiedCommand unresolved`. The same command in a
-#   `text` fence must pass.
-# FALSIFY-RDM-002: removing the `kind:` frontmatter line must make the check exit non-zero.
+# Case 1 (unrun claim refused): appending a bash fence whose command no merge-path workflow runs
+#   must make the check exit non-zero, naming `readme:verifiedCommand unresolved`. The same command
+#   in a `text` fence must pass.
+# Case 2 (missing frontmatter refused): removing the `kind:` frontmatter line must make the check
+#   exit non-zero.
 #
 # Works on scratch copies only; the README argument is never written to.
 # Exit 0 only when every case gives its predicted result.
@@ -53,22 +54,22 @@ expect() {
 # Case 0: baseline.
 expect baseline 0 "$SRC"
 
-# FALSIFY-RDM-001: an unrun claim is refused by name, and passes once relabelled `text`.
+# Case 1: an unrun claim is refused by name, and passes once relabelled `text`.
 cp "$SRC" "$WORK/unrun.md"
 printf '\n%s\n%s\n%s\n' "${TICK}bash" "$UNRUN" "$TICK" >> "$WORK/unrun.md"
-expect RDM-001-unrun-refused 1 "$WORK/unrun.md"
+expect unrun-claim-refused 1 "$WORK/unrun.md"
 if ! grep -q 'readme:verifiedCommand unresolved' "$WORK/out"; then
-  echo "FAIL RDM-001-unrun-refused: refusal does not name readme:verifiedCommand unresolved"
+  echo "FAIL unrun-claim-refused: refusal does not name readme:verifiedCommand unresolved"
   FAILED=1
 fi
 
 cp "$SRC" "$WORK/text.md"
 printf '\n%s\n%s\n%s\n' "${TICK}text" "$UNRUN" "$TICK" >> "$WORK/text.md"
-expect RDM-001-text-fence-passes 0 "$WORK/text.md"
+expect text-fence-passes 0 "$WORK/text.md"
 
-# FALSIFY-RDM-002: a README without its `kind:` frontmatter line is refused.
+# Case 2: a README without its `kind:` frontmatter line is refused.
 grep -v '^kind:' "$SRC" > "$WORK/nokind.md" || true
-expect RDM-002-no-kind-refused 1 "$WORK/nokind.md"
+expect no-kind-refused 1 "$WORK/nokind.md"
 
 if [ "$FAILED" -ne 0 ]; then
   echo "readme-shape-falsifier: RED"

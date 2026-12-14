@@ -1,11 +1,11 @@
-name: readme-shape-lab
+name: readme-shape
 
-# LAB only (xpile#2196). This workflow cannot block anything: it is not a required
-# context, it has no `pull_request` or `push` trigger, and it is not a merge-path
-# workflow for `contracts/readme-root.yaml`. It runs the FALSIFY-RDM-001/002 falsifier
-# against README.md on demand and weekly. A red run here is information, not a gate.
+# Non-blocking check (xpile#2196). This workflow cannot block anything: it is not a required
+# status check, it has no `pull_request` or `push` trigger, and it is not wired into the merge
+# path for `contracts/readme-root.yaml`. It runs the readme-shape falsifier against README.md on
+# demand and weekly. A red run is information for the maintainers, not a merge gate.
 #
-# Expected red until xpile#2195 (the README rewrite) lands: the baseline is stale.
+# Expected to fail until the README rewrite (xpile#2195) lands: the baseline is stale.
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   readme-shape:
-    name: readme-shape-lab
+    name: readme-shape
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
