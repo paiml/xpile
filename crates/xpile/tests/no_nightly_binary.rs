@@ -230,6 +230,12 @@ fn scan_root(root: &Path) -> Result<ScanReport, ScanError> {
                 .map_err(|e| ScanError::Io(format!("read {}: {e}", af.display())))?;
             let rel = af.strip_prefix(root).unwrap_or(af).display().to_string();
             violations.extend(scan_text(&rel, &content));
+            if matches!(
+                af.file_name().and_then(|n| n.to_str()),
+                Some("action.yml" | "action.yaml")
+            ) {
+                violations.extend(scan_composite_scopes(&rel, &content));
+            }
         }
     }
 
@@ -357,28 +363,56 @@ fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
         let job_name = job_key.as_str().unwrap_or("?");
         let mut job_vars = wf_env.clone();
         read_env(job.get("env"), &mut job_vars, &Outputs::new());
-        let mut outputs = Outputs::new();
         let steps = job.get("steps").and_then(Value::as_sequence);
-        for (idx, step) in steps.into_iter().flatten().enumerate() {
-            let at = format!("{display}:{job_name}/step{}", idx + 1);
-            let mut vars = job_vars.clone();
-            read_env(step.get("env"), &mut vars, &outputs);
-            let pairs = entries(step.get("with"));
-            let with: String = pairs
-                .filter_map(|(k, v)| {
-                    let val = expand(v.as_str()?, &vars, &outputs);
-                    Some(format!("{}: {val}\n", k.as_str()?))
-                })
-                .collect();
-            hits.extend(scan_text(&format!("{at}/with"), &with));
-            let Some(run) = step.get("run").and_then(Value::as_str) else {
-                continue;
-            };
-            let (script, written) = expand_run(run, vars, &outputs, &mut job_vars);
-            hits.extend(scan_text(&format!("{at}/run"), &script));
-            if let Some(id) = step.get("id").and_then(Value::as_str) {
-                outputs.insert(id.to_string(), written);
-            }
+        hits.extend(scan_steps(
+            &format!("{display}:{job_name}"),
+            &mut job_vars,
+            steps.map_or(&[], Vec::as_slice),
+        ));
+    }
+    hits
+}
+
+/// A composite action (`runs: { using: composite, steps: [...] }`) runs its steps on behalf of
+/// the calling workflow, so its steps get the same scope pass as a workflow job's steps.
+fn scan_composite_scopes(display: &str, content: &str) -> Vec<String> {
+    let doc: Value = match serde_yaml::from_str(content) {
+        Ok(doc) => doc,
+        Err(e) => return vec![format!("{display}: unparseable YAML: {e}")],
+    };
+    let mut vars = Vars::new();
+    read_env(doc.get("env"), &mut vars, &Outputs::new());
+    let steps = doc
+        .get("runs")
+        .and_then(|runs| runs.get("steps"))
+        .and_then(Value::as_sequence);
+    scan_steps(display, &mut vars, steps.map_or(&[], Vec::as_slice))
+}
+
+/// Scope pass over one job's (or one composite action's) steps. `vars` carries the scope the
+/// steps inherit, and a `GITHUB_ENV` write in one step is visible to the steps after it.
+fn scan_steps(at: &str, job_vars: &mut Vars, steps: &[Value]) -> Vec<String> {
+    let mut hits = Vec::new();
+    let mut outputs = Outputs::new();
+    for (idx, step) in steps.iter().enumerate() {
+        let at = format!("{at}/step{}", idx + 1);
+        let mut vars = job_vars.clone();
+        read_env(step.get("env"), &mut vars, &outputs);
+        let pairs = entries(step.get("with"));
+        let with: String = pairs
+            .filter_map(|(k, v)| {
+                let val = expand(v.as_str()?, &vars, &outputs);
+                Some(format!("{}: {val}\n", k.as_str()?))
+            })
+            .collect();
+        hits.extend(scan_text(&format!("{at}/with"), &with));
+        let Some(run) = step.get("run").and_then(Value::as_str) else {
+            continue;
+        };
+        let (script, written) = expand_run(run, vars, &outputs, job_vars);
+        hits.extend(scan_text(&format!("{at}/run"), &script));
+        if let Some(id) = step.get("id").and_then(Value::as_str) {
+            outputs.insert(id.to_string(), written);
         }
     }
     hits
@@ -536,6 +570,11 @@ fn self_test_known_bad_fixtures_fail_loudly() {
             "scope-env-write-then-release",
             ".github/workflows/nightly.yml",
             "jobs:\n  r:\n    steps:\n      - run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n      - run: gh release create \"$T\"\n",
+        ),
+        (
+            "composite-action-env-write-then-release",
+            ".github/actions/rel/action.yml",
+            "name: rel\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo \"T=nightly\" >> \"$GITHUB_ENV\"\n    - shell: bash\n      run: gh release create \"$T\"\n",
         ),
     ];
 
