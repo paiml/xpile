@@ -46,20 +46,26 @@ pub(crate) fn run(session: &TranspileSession, args: Args) -> i32 {
     c
 }
 
-fn sources_for(s: &TranspileSession, p: &Path) -> Result<Vec<PathBuf>, ErrRes> {
+fn sources_for(s: &TranspileSession, p: &Path) -> Result<Vec<(PathBuf, String)>, ErrRes> {
     if !p.exists() {
-        return Err((2, "target path does not exist"));
+        return Err(match fs::symlink_metadata(p) {
+            Ok(_) => (3, "failed to read source"),
+            Err(_) => (2, "target path does not exist"),
+        });
     }
     let mut out = collect_source_files(s, p);
     if out.is_empty() && p.is_file() && s.frontends.iter().any(|f| f.matches_path(p)) {
         out.push(p.into());
     }
     out.sort();
-    let has = |x: &PathBuf| fs::read_to_string(x).is_ok_and(|t| !t.trim().is_empty());
-    if !out.iter().any(has) {
-        return Err((2, "empty target"));
-    }
-    Ok(out)
+    let files = out.into_iter().try_fold(Vec::new(), |mut acc, x| {
+        let body = fs::read_to_string(&x).map_err(|_| (3, "failed to read source"))?;
+        (!body.trim().is_empty()).then(|| acc.push((x, body)));
+        Ok(acc)
+    })?;
+    (!files.is_empty())
+        .then_some(files)
+        .ok_or((2, "empty target"))
 }
 
 fn evaluate(s: &TranspileSession, path: &Path, target: Target) -> EvalRes {
@@ -74,8 +80,8 @@ fn evaluate(s: &TranspileSession, path: &Path, target: Target) -> EvalRes {
         hardware: None,
         emit_contracts: true,
     };
-    for src in &sources {
-        check_one((s, be.as_ref(), &cfg), src, &mut st)?;
+    for (src, body) in &sources {
+        check_one((s, be.as_ref(), &cfg), src, body, &mut st)?;
     }
     st.1.sort();
     st.1.dedup();
@@ -86,12 +92,10 @@ fn collect_req(m: &Module, req: &mut BTreeSet<String>) {
     let mut add = |v: Vec<&'static str>| req.extend(v.into_iter().map(String::from));
     for i in &m.items {
         add(i.applicable_contracts());
-        match i {
-            Item::Function(f) => add(f.applicable_contracts()),
-            Item::Struct { methods, .. } => {
-                methods.iter().for_each(|x| add(x.applicable_contracts()))
-            }
-            _ => {}
+        if let Item::Function(f) = i {
+            add(f.applicable_contracts());
+        } else if let Item::Struct { methods, .. } = i {
+            methods.iter().for_each(|x| add(x.applicable_contracts()));
         }
     }
 }
@@ -101,15 +105,14 @@ fn fail(st: &mut State, r: &'static str, sub: String, m: String) -> Result<(), E
     Ok(())
 }
 
-fn check_one(ctx: Ctx<'_>, src: &Path, st: &mut State) -> Result<(), ErrRes> {
+fn check_one(ctx: Ctx<'_>, src: &Path, body: &str, st: &mut State) -> Result<(), ErrRes> {
     let (s, be, cfg) = ctx;
     let sub = src.display().to_string();
-    let body = fs::read_to_string(src).map_err(|_| (3, "failed to read source"))?;
     let Some(fe) = s.frontends.iter().find(|f| f.matches_path(src)) else {
         return Ok(());
     };
     let prof = lowering_profile_for(cfg.target);
-    let m = match fe.parse_and_lower_profiled(src, &body, prof) {
+    let m = match fe.parse_and_lower_profiled(src, body, prof) {
         Err(FrontendError::Parse(m)) => return fail(st, "parse", sub, m),
         Err(FrontendError::Lower(m) | FrontendError::Unimplemented(m)) => {
             return fail(st, "supported_constructs", sub, m);
@@ -123,11 +126,13 @@ fn check_one(ctx: Ctx<'_>, src: &Path, st: &mut State) -> Result<(), ErrRes> {
         Err(e) => return fail(st, "supported_constructs", sub, e.to_string()),
     };
     st.0.extend(art.citations.iter().map(ToString::to_string));
-    for l in art.primary.lines() {
-        if let Some(r) = l.split("xpile-contract:").nth(1) {
-            let ids = r.trim_end_matches("-/").split(',').map(str::trim);
-            st.0.extend(ids.filter(|c| c.starts_with("C-")).map(String::from));
-        }
+    for r in art
+        .primary
+        .lines()
+        .filter_map(|l| l.split("xpile-contract:").nth(1))
+    {
+        let ids = r.trim().trim_end_matches("-/").split(',').map(str::trim);
+        st.0.extend(ids.filter(|c| c.starts_with("C-")).map(String::from));
     }
     Ok(())
 }
@@ -146,13 +151,11 @@ fn render(res: (i32, usize, &[String], &[Vio]), tp: (&str, &str), json: bool) ->
     }
     let j = escape_json;
     let rj: Vec<_> = req.iter().map(|x| format!("\"{}\"", j(x))).collect();
-    let mut vj = Vec::with_capacity(vios.len());
-    for (r, s, m) in vios {
+    let obj = |(r, s, m): &Vio| {
         let (js, jm) = (j(s), j(m));
-        vj.push(format!(
-            "{{\"rule\":\"{r}\",\"subject\":\"{js}\",\"message\":\"{jm}\"}}"
-        ));
-    }
+        format!("{{\"rule\":\"{r}\",\"subject\":\"{js}\",\"message\":\"{jm}\"}}")
+    };
+    let vj: Vec<_> = vios.iter().map(obj).collect();
     let (ver, tg, pa) = (env!("CARGO_PKG_VERSION"), j(t), j(tp.1));
     format!("{{\"schema\":\"paiml-comply/v1\",\"tool\":\"xpile\",\"version\":\"{ver}\",\"target\":\"{tg}\",\"path\":\"{pa}\",\"verdict\":\"{v}\",\"exit_code\":{c},\"files_checked\":{files},\"required_contracts\":[{}],\"violations\":[{}]}}\n", rj.join(","), vj.join(","))
 }

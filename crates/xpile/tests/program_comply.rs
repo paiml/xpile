@@ -220,3 +220,61 @@ fn program_noun_registered_in_surface_and_help() {
         .expect("`program` in surface");
     assert_eq!(prog["intent"], "ask");
 }
+
+#[test]
+fn non_utf8_file_and_mixed_dir_exit_three() {
+    let s = Scratch::new("non-utf8");
+    let bad = s.0.join("bad.py");
+    fs::write(&bad, [0xff, 0xfe]).expect("write non-utf8 file");
+
+    let single = run_xpile(&["program", "comply", bad.to_str().unwrap(), "--json"]);
+    assert_eq!(single.status.code(), Some(3));
+    let doc: Value = serde_json::from_slice(&single.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "error");
+    assert_eq!(doc["exit_code"], 3);
+    assert_eq!(doc["violations"][0]["rule"], "error");
+
+    for (tag, bad_name, ok_name) in [
+        ("ok-first", "z_bad.py", "a_ok.py"),
+        ("bad-first", "a_bad.py", "z_ok.py"),
+    ] {
+        let d = Scratch::new(tag);
+        fs::write(d.0.join(bad_name), [0xff, 0xfe]).expect("write bad file");
+        d.write(
+            ok_name,
+            "def add(a: int, b: int) -> int:\n    return a + b\n",
+        );
+        let out = run_xpile(&["program", "comply", d.0.to_str().unwrap(), "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "dir {tag} must exit 3, got {:?}",
+            out.status.code()
+        );
+        let ddoc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+        assert_eq!(ddoc["verdict"], "error");
+        assert_eq!(ddoc["exit_code"], 3);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn broken_symlink_target_exits_three() {
+    let s = Scratch::new("broken-link");
+    let link = s.0.join("broken.py");
+    std::os::unix::fs::symlink(s.0.join("does_not_exist.py"), &link).expect("create symlink");
+
+    let single = run_xpile(&["program", "comply", link.to_str().unwrap(), "--json"]);
+    assert_eq!(single.status.code(), Some(3));
+    let doc: Value = serde_json::from_slice(&single.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "error");
+    assert_eq!(doc["exit_code"], 3);
+    assert_eq!(doc["violations"][0]["rule"], "error");
+
+    s.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let dir_out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(dir_out.status.code(), Some(3));
+}
