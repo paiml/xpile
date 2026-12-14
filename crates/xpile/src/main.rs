@@ -2648,9 +2648,9 @@ fn load_contract_corpus(contracts_dir: &Path) -> Result<(CorpusSource, Vec<(Stri
     bail!("{} is not a directory", contracts_dir.display());
 }
 
-/// Every readable `*.yaml` file directly under `dir`, as `(file name,
-/// contents)`, sorted by name. Unreadable files and non-UTF-8 names are
-/// skipped; a directory-level I/O error propagates.
+/// Every `*.yaml` file directly under `dir`, as `(file name, contents)`,
+/// sorted by name. Directory-level I/O errors, unreadable or non-UTF-8
+/// files, and non-UTF-8 file names return an error naming the path.
 fn read_yaml_dir(dir: &Path) -> Result<Vec<(String, String)>> {
     let mut out: Vec<(String, String)> = Vec::new();
     for entry in std::fs::read_dir(dir)? {
@@ -2658,13 +2658,14 @@ fn read_yaml_dir(dir: &Path) -> Result<Vec<(String, String)>> {
         if !path.is_file() || path.extension().and_then(|s| s.to_str()) != Some("yaml") {
             continue;
         }
-        let (Ok(contents), Some(name)) = (
-            std::fs::read_to_string(&path),
-            path.file_name().and_then(|s| s.to_str()),
-        ) else {
-            continue;
-        };
-        out.push((name.to_string(), contents));
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| anyhow::anyhow!("non-UTF-8 contract file name: {}", path.display()))?
+            .to_string();
+        let contents = std::fs::read_to_string(&path)
+            .with_context(|| format!("read contract {}", path.display()))?;
+        out.push((name, contents));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
@@ -3149,6 +3150,37 @@ roadmap:
         assert_eq!(c["mentions"][1]["work_item"], "P");
         assert_eq!(v["roadmap_path"], "/tmp/we\"ird\\path.yaml");
         assert_eq!(v["unattested"], serde_json::json!(["C-QUO\"TE"]));
+    }
+
+    #[test]
+    fn read_yaml_dir_refuses_non_utf8_yaml() {
+        let dir = std::env::temp_dir().join(format!(
+            "xpile-read-yaml-dir-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create scratch dir");
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(dir.clone());
+
+        std::fs::write(dir.join("ok.yaml"), "metadata:\n  id: C-OK\n").expect("write ok.yaml");
+        std::fs::write(dir.join("bad.yaml"), [0xff, 0xfe, 0x00]).expect("write bad.yaml");
+
+        let err = read_yaml_dir(&dir).expect_err("non-UTF-8 YAML file must return Err");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("bad.yaml"),
+            "error should name bad.yaml, got: {msg}"
+        );
     }
 }
 
