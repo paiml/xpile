@@ -3304,7 +3304,7 @@ fn quorum(
     // actually NAMING the fixture. Derived ONCE for the whole corpus — the
     // scan is over Rust sources, not contracts, so it does not vary by row.
     let loaded_fixtures =
-        referenced_fixture_names(fixtures_dir, &derived_loader_dirs, witness_dirs);
+        referenced_fixture_names(fixtures_dir, &derived_loader_dirs, witness_dirs)?;
     let mut rows: Vec<QuorumRow> = Vec::new();
     for (_, contents) in &corpus {
         let Some(id) = extract_metadata_id(contents) else {
@@ -3322,7 +3322,7 @@ fn quorum(
             ),
             shipped_bound,
             symbolic: count_field_occurrences(contents, "kani_harness:"),
-            runtime: count_runtime_witnesses(&id, fixtures_dir, &loaded_fixtures, witness_dirs),
+            runtime: count_runtime_witnesses(&id, fixtures_dir, &loaded_fixtures, witness_dirs)?,
             extrinsic: 0, // filled below
             id,
         });
@@ -3476,13 +3476,34 @@ fn count_runtime_witnesses(
     fixtures_dir: &Path,
     loaded_fixtures: &std::collections::BTreeSet<String>,
     witness_dirs: &[PathBuf],
-) -> usize {
+) -> Result<usize> {
     let mut voters: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
-    collect_fixture_voters(contract_id, fixtures_dir, loaded_fixtures, &mut voters);
+    collect_fixture_voters(contract_id, fixtures_dir, loaded_fixtures, &mut voters)?;
     for dir in witness_dirs {
-        collect_witness_voters(contract_id, dir, &mut voters);
+        collect_witness_voters(contract_id, dir, &mut voters)?;
     }
-    voters.len()
+    Ok(voters.len())
+}
+
+/// List the entry paths directly under `dir`. Returns an empty `Vec` when
+/// `dir` is absent (`NotFound`) so missing optional `--fixtures-dir` /
+/// `--witness-dir` / `--fixture-loader-dir` inputs stay non-fatal, and returns
+/// `Err` naming `dir` for any other failure (e.g. a regular file or unreadable
+/// directory).
+fn read_optional_dir(dir: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => {
+            return Err(err).with_context(|| format!("read directory {}", dir.display()));
+        }
+    };
+    let mut paths = Vec::new();
+    for entry in entries {
+        let entry = entry.with_context(|| format!("read directory entry in {}", dir.display()))?;
+        paths.push(entry.path());
+    }
+    Ok(paths)
 }
 
 /// The fixture file names that some Rust source OUTSIDE the fixture corpus
@@ -3509,19 +3530,15 @@ fn referenced_fixture_names(
     fixtures_dir: &Path,
     loader_dirs: &[PathBuf],
     witness_dirs: &[PathBuf],
-) -> std::collections::BTreeSet<String> {
+) -> Result<std::collections::BTreeSet<String>> {
     let excluded = vote_key(fixtures_dir);
     let mut sources = String::new();
     for root in loader_dirs.iter().chain(witness_dirs.iter()) {
-        collect_rust_sources(root, &excluded, &mut sources);
+        collect_rust_sources(root, &excluded, &mut sources)?;
     }
 
     let mut named = std::collections::BTreeSet::new();
-    let Ok(entries) = std::fs::read_dir(fixtures_dir) else {
-        return named;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    for path in read_optional_dir(fixtures_dir)? {
         if !path.is_file() {
             continue;
         }
@@ -3532,31 +3549,28 @@ fn referenced_fixture_names(
             named.insert(name.to_string());
         }
     }
-    named
+    Ok(named)
 }
 
 /// Append every `*.rs` file's text under `dir`, skipping the `excluded`
-/// subtree. Unreadable entries are skipped: a directory the reporter cannot
-/// walk contributes no reference, which can only ever REMOVE a vote — the
-/// direction this counter must err in.
-fn collect_rust_sources(dir: &Path, excluded: &Path, out: &mut String) {
+/// subtree. Absent (`NotFound`) directories contribute nothing; unreadable
+/// directories, directory entry errors, and unreadable or non-UTF-8 `*.rs`
+/// files return an error naming the failing path.
+fn collect_rust_sources(dir: &Path, excluded: &Path, out: &mut String) -> Result<()> {
     if vote_key(dir) == *excluded {
-        return;
+        return Ok(());
     }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    for path in read_optional_dir(dir)? {
         if path.is_dir() {
-            collect_rust_sources(&path, excluded, out);
+            collect_rust_sources(&path, excluded, out)?;
         } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                out.push_str(&text);
-                out.push('\n');
-            }
+            let text = std::fs::read_to_string(&path)
+                .with_context(|| format!("read Rust source {}", path.display()))?;
+            out.push_str(&text);
+            out.push('\n');
         }
     }
+    Ok(())
 }
 
 /// Canonicalize for set identity, falling back to the literal path when the
@@ -3573,15 +3587,8 @@ fn collect_fixture_voters(
     fixtures_dir: &Path,
     loaded_fixtures: &std::collections::BTreeSet<String>,
     voters: &mut std::collections::BTreeSet<PathBuf>,
-) {
-    if !fixtures_dir.is_dir() {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(fixtures_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
+) -> Result<()> {
+    for path in read_optional_dir(fixtures_dir)? {
         if !path.is_file() {
             continue;
         }
@@ -3591,13 +3598,13 @@ fn collect_fixture_voters(
         if !loaded_fixtures.contains(name) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("read fixture {}", path.display()))?;
         if text.contains(contract_id) {
             voters.insert(vote_key(&path));
         }
     }
+    Ok(())
 }
 
 /// Pass B — top-level `*.rs` witness files that name the ID *and* gate on a
@@ -3606,21 +3613,13 @@ fn collect_witness_voters(
     contract_id: &str,
     witness_dir: &Path,
     voters: &mut std::collections::BTreeSet<PathBuf>,
-) {
-    if !witness_dir.is_dir() {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(witness_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
+) -> Result<()> {
+    for path in read_optional_dir(witness_dir)? {
         if !path.is_file() || path.extension().and_then(|s| s.to_str()) != Some("rs") {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("read witness {}", path.display()))?;
         if !text.contains(contract_id) {
             continue;
         }
@@ -3632,6 +3631,7 @@ fn collect_witness_voters(
             voters.insert(vote_key(&path));
         }
     }
+    Ok(())
 }
 
 fn print_quorum_text(rows: &[QuorumRow]) {
@@ -3846,16 +3846,19 @@ bar:
     /// witness dir happens to name the fixture — which is exactly the
     /// PMAT-1432 posture these cases predate and must survive.
     fn count_runtime(id: &str, fixtures_dir: &Path, witness_dirs: &[PathBuf]) -> usize {
-        let loaded = referenced_fixture_names(fixtures_dir, &[], witness_dirs);
+        let loaded =
+            referenced_fixture_names(fixtures_dir, &[], witness_dirs).expect("referenced fixtures");
         count_runtime_witnesses(id, fixtures_dir, &loaded, witness_dirs)
+            .expect("count runtime witnesses")
     }
 
     /// Same composition, with an explicit loader root — the shape the CLI runs
     /// with (`--fixture-loader-dir crates/xpile/tests`).
     fn count_runtime_with_loader(id: &str, fixtures_dir: &Path, loader_dir: &Path) -> usize {
         let loaders = [loader_dir.to_path_buf()];
-        let loaded = referenced_fixture_names(fixtures_dir, &loaders, &[]);
-        count_runtime_witnesses(id, fixtures_dir, &loaded, &[])
+        let loaded =
+            referenced_fixture_names(fixtures_dir, &loaders, &[]).expect("referenced fixtures");
+        count_runtime_witnesses(id, fixtures_dir, &loaded, &[]).expect("count runtime witnesses")
     }
 
     /// Build `<scratch>/tests/fixtures/<fixture>` carrying `body`, and return
@@ -4064,6 +4067,34 @@ bar:
                 &[PathBuf::from("/nonexistent-witness-dir")],
             ),
             0
+        );
+    }
+
+    #[test]
+    fn referenced_fixture_names_errors_on_non_directory_root() {
+        let s = Scratch::new("non-dir-fixtures");
+        let file = s.write("not_a_dir.txt", "fixture.py\n");
+        let err = referenced_fixture_names(&file, &[], &[])
+            .expect_err("a regular file passed as fixtures_dir must return Err");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("not_a_dir.txt"),
+            "error should name the failing path, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn collect_rust_sources_errors_on_non_utf8_rs() {
+        let s = Scratch::new("non-utf8-rs");
+        let bad = s.path().join("bad.rs");
+        std::fs::write(&bad, [0xff, 0xfe]).expect("write non-utf8 bad.rs");
+        let mut out = String::new();
+        let err = collect_rust_sources(s.path(), Path::new("/nonexistent-excluded"), &mut out)
+            .expect_err("non-UTF-8 .rs file must return Err");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("bad.rs"),
+            "error should name bad.rs, got: {msg}"
         );
     }
 }
