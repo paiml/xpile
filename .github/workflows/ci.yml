@@ -48,7 +48,7 @@ jobs:
         run: pv lint contracts/
 
       - name: Install cargo-deny
-        run: cargo install cargo-deny --locked --version 0.20.2
+        run: cargo install cargo-deny --locked --version 0.19.0
 
       # NOTE (PMAT-1409): `advisories` is the only check kind this REQUIRED job
       # runs. `licenses`, `bans` and `sources` are configured in deny.toml and
@@ -659,7 +659,7 @@ jobs:
           cache-on-failure: "true"
 
       - name: Install cargo-deny
-        run: cargo install cargo-deny --locked --version 0.20.2
+        run: cargo install cargo-deny --locked --version 0.19.0
 
       - name: drift tripwire — NOTICE.md equals the live rejection set
         run: cargo test -p xpile --test dependency_license_policy -- --nocapture
