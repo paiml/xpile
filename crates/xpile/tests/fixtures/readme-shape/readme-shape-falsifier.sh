@@ -31,7 +31,7 @@ TICK=$(printf '\140\140\140')
 
 # check FILE: runs pv-readme --check, leaves its output in $WORK/out, sets RC.
 check() {
-  if "$PV" --check --readme "$1" --contracts "$CONTRACTS" >"$WORK/out" 2>&1; then
+  if "$PV" --check --readme "$1" --contracts "$CONTRACTS" > "$WORK/out" 2>&1; then
     RC=0
   else
     RC=$?
@@ -54,20 +54,20 @@ expect() {
 expect baseline 0 "$SRC"
 
 # FALSIFY-RDM-001: an unrun claim is refused by name, and passes once relabelled `text`.
-cat "$SRC" >"$WORK/unrun.md"
-printf '\n%s\n%s\n%s\n' "${TICK}bash" "$UNRUN" "$TICK" >>"$WORK/unrun.md"
+cp "$SRC" "$WORK/unrun.md"
+printf '\n%s\n%s\n%s\n' "${TICK}bash" "$UNRUN" "$TICK" >> "$WORK/unrun.md"
 expect RDM-001-unrun-refused 1 "$WORK/unrun.md"
 if ! grep -q 'readme:verifiedCommand unresolved' "$WORK/out"; then
   echo "FAIL RDM-001-unrun-refused: refusal does not name readme:verifiedCommand unresolved"
   FAILED=1
 fi
 
-cat "$SRC" >"$WORK/text.md"
-printf '\n%s\n%s\n%s\n' "${TICK}text" "$UNRUN" "$TICK" >>"$WORK/text.md"
+cp "$SRC" "$WORK/text.md"
+printf '\n%s\n%s\n%s\n' "${TICK}text" "$UNRUN" "$TICK" >> "$WORK/text.md"
 expect RDM-001-text-fence-passes 0 "$WORK/text.md"
 
 # FALSIFY-RDM-002: a README without its `kind:` frontmatter line is refused.
-grep -v '^kind:' "$SRC" >"$WORK/nokind.md" || true
+grep -v '^kind:' "$SRC" > "$WORK/nokind.md" || true
 expect RDM-002-no-kind-refused 1 "$WORK/nokind.md"
 
 if [ "$FAILED" -ne 0 ]; then
