@@ -420,3 +420,146 @@ fn hardware_flag_supports_ptx_and_rejects_non_ptx_or_invalid() {
     let fdoc: Value = serde_json::from_slice(&fail.stdout).expect("valid JSON");
     assert_eq!(fdoc["violations"][0]["rule"], "supported_constructs");
 }
+
+#[cfg(unix)]
+#[test]
+fn directory_symlink_is_followed_as_on_main() {
+    let s = Scratch::new("dir-link");
+    s.write(
+        "proj/a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    s.write(
+        "shared/b_ok.py",
+        "def sub(a: int, b: int) -> int:\n    return a - b\n",
+    );
+    std::os::unix::fs::symlink(s.0.join("shared"), s.0.join("proj/link")).expect("create link");
+
+    let out = run_xpile(&[
+        "program",
+        "comply",
+        s.0.join("proj").to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "a directory symlink to a readable tree must be followed, got {:?}: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "pass");
+    assert_eq!(doc["files_checked"], 2);
+}
+
+#[test]
+fn extensionless_files_are_not_selected_as_on_main() {
+    let s = Scratch::new("extless");
+    s.write(
+        "a.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    s.write("Makefile", "all:\n\techo hi\n");
+
+    let dir = s.0.to_str().unwrap();
+    let out = run_xpile(&["program", "comply", dir, "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "an extensionless Makefile must not be parsed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["files_checked"], 1);
+
+    // A root file with no source extension is checked when a frontend claims it, as on
+    // main's root fallback: the Makefile is parsed and its syntax violation is reported.
+    let root = s.0.join("Makefile");
+    let root_out = run_xpile(&["program", "comply", root.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        root_out.status.code(),
+        Some(1),
+        "a root Makefile claimed by a frontend must be checked, got {:?}: {}",
+        root_out.status.code(),
+        String::from_utf8_lossy(&root_out.stdout)
+    );
+    let root_doc: Value = serde_json::from_slice(&root_out.stdout).expect("valid JSON");
+    assert_eq!(root_doc["files_checked"], 1);
+    assert_eq!(root_doc["violations"][0]["rule"], "parse");
+}
+
+#[test]
+fn whitespace_only_source_is_selected_then_dropped_as_on_main() {
+    // Main's `collect_source_files` selects `ws.py`, then its content filter drops any
+    // file whose body is blank, so it is not counted and not checked. Pinned to main.
+    let s = Scratch::new("whitespace");
+    s.write(
+        "a.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    s.write("ws.py", "   \n\t\n");
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "a blank source must not fail the run: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["files_checked"], 1);
+    assert_eq!(doc["violations"].as_array().unwrap().len(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn fifo_with_source_extension_exits_three_and_is_not_opened() {
+    let s = Scratch::new("fifo");
+    s.write(
+        "a.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let fifo = s.0.join("fifo.py");
+    let made = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("run mkfifo");
+    assert!(made.success(), "mkfifo failed");
+
+    let dir_out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        dir_out.status.code(),
+        Some(3),
+        "a FIFO with a source extension must exit 3, got {:?}: {}",
+        dir_out.status.code(),
+        String::from_utf8_lossy(&dir_out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&dir_out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "error");
+
+    let root_out = run_xpile(&["program", "comply", fifo.to_str().unwrap(), "--json"]);
+    assert_eq!(root_out.status.code(), Some(3));
+}
+
+#[test]
+fn hidden_file_is_skipped_as_on_main() {
+    // Pins main's behaviour: `walk_dir` on main skips every entry whose name starts
+    // with `.`, files included. This passes on head and must keep passing.
+    let s = Scratch::new("hidden");
+    s.write(
+        "a.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    s.write(".bad.py", "def broken(:\n    return 1\n");
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["files_checked"], 1);
+}

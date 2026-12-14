@@ -65,46 +65,91 @@ pub(crate) fn run(session: &TranspileSession, args: Args) -> i32 {
     print!("{}", render((c, f, &r, &v), (&args.target, &label), json));
     c
 }
-fn walk(d: &Path, out: &mut Vec<PathBuf>) -> Result<(), ErrRes> {
+/// Walk one directory with the selection of `collect_source_files` on main
+/// (`crates/xpile/src/main.rs`): hidden entries and `target/` are skipped,
+/// directory symlinks are followed, and a file is selected by its source
+/// extension alone. Unlike main, nothing is skipped silently: an unreadable
+/// directory, a real symlink loop (a directory reached again through one of
+/// its own ancestors) or an unreadable source is an error (exit 3).
+fn walk(
+    d: &Path,
+    ex: &[&str],
+    stack: &mut Vec<PathBuf>,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), ErrRes> {
+    let canon = fs::canonicalize(d).map_err(|_| E)?;
+    if stack.contains(&canon) {
+        return Err(E);
+    }
+    stack.push(canon);
     for e in fs::read_dir(d).map_err(|_| E)? {
         let e = e.map_err(|_| E)?;
         if skipped(&e.file_name()) {
             continue;
         }
-        visit(e.path(), e.file_type().map_err(|_| E)?, out)?;
+        visit(e.path(), ex, stack, out)?;
     }
+    stack.pop();
     Ok(())
 }
 fn skipped(name: &std::ffi::OsStr) -> bool {
     matches!(name.to_str(), Some(x) if x.starts_with('.') || x == "target")
 }
-fn visit(q: PathBuf, ft: fs::FileType, out: &mut Vec<PathBuf>) -> Result<(), ErrRes> {
-    if ft.is_dir() {
-        return walk(&q, out);
+fn visit(
+    q: PathBuf,
+    ex: &[&str],
+    stack: &mut Vec<PathBuf>,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), ErrRes> {
+    // `metadata` follows symlinks, as main's `is_dir()` does.
+    if fs::metadata(&q).is_ok_and(|m| m.is_dir()) {
+        return walk(&q, ex, stack, out);
     }
-    if ft.is_symlink() && fs::metadata(&q).is_ok_and(|m| m.is_dir()) {
-        return Err(E);
+    // Not a source extension: main never selects it, so it is neither read nor checked.
+    if !q
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ex.contains(&e))
+    {
+        return Ok(());
     }
-    if ft.is_file() || fs::metadata(&q).map_or(true, |m| m.is_file()) {
+    // A source-named entry that is not a regular file (FIFO, socket, device, dangling
+    // link) is refused here; it is never opened.
+    if fs::metadata(&q).is_ok_and(|m| m.is_file()) {
         out.push(q);
+        return Ok(());
     }
-    Ok(())
+    Err(E)
 }
 fn sources_for<'a>(s: &'a TranspileSession, p: &Path) -> Srcs<'a> {
     if fs::symlink_metadata(p).is_err_and(|e| e.kind() == ErrorKind::NotFound) {
         return Err((2, "target path does not exist"));
     }
-    let meta = fs::metadata(p).map_err(|_| E)?;
+    // An unreadable target is an error, never an empty selection.
+    fs::metadata(p).map_err(|_| E)?;
+    let ex: Vec<&str> = s
+        .frontends
+        .iter()
+        .flat_map(|f| f.extensions().iter().copied())
+        .collect();
     let mut out = Vec::new();
-    meta.is_dir().then(|| walk(p, &mut out)).transpose()?;
-    meta.is_file().then(|| out.push(p.into()));
+    visit(p.to_path_buf(), &ex, &mut Vec::new(), &mut out)?;
+    // Main's root fallback (`sources_for` in comply.rs on main): a regular root file
+    // with no source extension is checked when a frontend claims it.
+    if out.is_empty()
+        && fs::metadata(p).is_ok_and(|m| m.is_file())
+        && s.frontends.iter().any(|f| f.matches_path(p))
+    {
+        out.push(p.to_path_buf());
+    }
     out.sort();
     let mut f = Vec::new();
     for x in out {
-        if let Some(fe) = s.frontends.iter().find(|e| e.matches_path(&x)) {
-            let b = fs::read_to_string(&x).map_err(|_| E)?;
-            (!b.trim().is_empty()).then(|| f.push((fe.as_ref(), x, b)));
-        }
+        let Some(fe) = s.frontends.iter().find(|e| e.matches_path(&x)) else {
+            return Err(E);
+        };
+        let b = fs::read_to_string(&x).map_err(|_| E)?;
+        (!b.trim().is_empty()).then(|| f.push((fe.as_ref(), x, b)));
     }
     (!f.is_empty()).then_some(f).ok_or((2, "empty target"))
 }
