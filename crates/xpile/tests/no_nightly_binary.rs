@@ -18,6 +18,7 @@
 //! Scanned trees: `.github/workflows/*.{yml,yaml}`, every file under `.github/actions/`
 //! (composite actions), and every file under `scripts/`.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,8 +52,99 @@ fn is_nightly_tag_name(low: &str) -> bool {
     let rest = rest.strip_prefix(['"', '\'']).unwrap_or(rest);
     // Any `nightly*` tag whose name continues with a non-alphanumeric char is banned
     // (`nightly`, `nightly-xpile`, `nightly_x`, `nightly"`, `nightly #...`).
-    rest.strip_prefix("nightly")
+    is_nightly_word(rest)
+}
+
+/// `nightly`, or `nightly` then a non-alphanumeric char: the one test for tags and bindings.
+fn is_nightly_word(s: &str) -> bool {
+    s.strip_prefix("nightly")
         .is_some_and(|tail| !tail.starts_with(|c: char| c.is_ascii_alphanumeric()))
+}
+
+fn is_ident(s: &str) -> bool {
+    let ok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+    !s.is_empty() && s.chars().all(ok)
+}
+
+/// Records a line's binding (`NAME=v`, YAML `NAME: v`, or a GITHUB_OUTPUT/ENV write).
+/// A non-nightly rebinding forgets the name.
+fn note_binding(low: &str, vars: &mut HashMap<String, String>) {
+    let binding = if low.contains("github_output") || low.contains("github_env") {
+        let head = low.split(">>").next().unwrap_or("");
+        head.split_once('=').and_then(|(lhs, rhs)| {
+            let name = lhs
+                .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .next()?;
+            Some((name, rhs))
+        })
+    } else {
+        let line = low.trim_start().trim_start_matches("export ").trim_start();
+        match line.split_once('=') {
+            Some((lhs, rhs)) if is_ident(lhs) => Some((lhs, rhs)),
+            _ => line.split_once(':').filter(|(k, _)| is_ident(k)),
+        }
+    };
+    let Some((name, rhs)) = binding.filter(|(n, _)| is_ident(n)) else {
+        return;
+    };
+    let value = rhs.trim().trim_matches(['"', '\'']);
+    let value = value.split_whitespace().next().unwrap_or("");
+    if is_nightly_word(value) {
+        vars.insert(name.to_string(), value.to_string());
+    } else {
+        vars.remove(name);
+    }
+}
+
+/// Substitutes nightly-bound names: `${{ a.b.X }}` by last segment, then shell `$X` / `${X}`.
+/// Identifier boundaries, so `$TAGS` never reads as `$TAG`.
+fn expand_nightly_refs(line: &str, vars: &HashMap<String, String>) -> String {
+    if vars.is_empty() {
+        return line.to_string();
+    }
+    let mut actions = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = rest.find("${{") {
+        let Some(len) = rest[at..].find("}}") else {
+            break;
+        };
+        actions.push_str(&rest[..at]);
+        let inner = rest[at + 3..at + len].trim();
+        match vars.get(inner.rsplit('.').next().unwrap_or("")) {
+            Some(v) => actions.push_str(v),
+            None => actions.push_str(&rest[at..at + len + 2]),
+        }
+        rest = &rest[at + len + 2..];
+    }
+    actions.push_str(rest);
+
+    let mut out = String::with_capacity(actions.len());
+    let mut rest = actions.as_str();
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let braced = after.starts_with('{');
+        let body = if braced { &after[1..] } else { after };
+        let name_len = body
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .count();
+        let name = &body[..name_len];
+        let closed = braced && body[name_len..].starts_with('}');
+        let skip = at + 1 + usize::from(braced) + name_len + usize::from(closed);
+        match vars.get(name) {
+            Some(v) if name_len > 0 && (!braced || closed) => {
+                out.push_str(v);
+                rest = &rest[skip..];
+            }
+            _ => {
+                out.push('$');
+                rest = &rest[at + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn is_gh_release_nightly(low: &str) -> bool {
@@ -119,6 +211,8 @@ fn has_nightly_artifact_name(low: &str) -> bool {
 
 fn scan_text(display_path: &str, content: &str) -> Vec<String> {
     let mut hits = Vec::new();
+    // Variables bound to a nightly tag so far, in file order (name -> value).
+    let mut vars: HashMap<String, String> = HashMap::new();
     for (idx, raw) in content.lines().enumerate() {
         let lineno = idx + 1;
         let low = raw.to_ascii_lowercase();
@@ -130,32 +224,35 @@ fn scan_text(display_path: &str, content: &str) -> Vec<String> {
         if low.trim_start().starts_with('#') {
             continue;
         }
-        if is_nightly_tag_name(&low) {
+        // The sink checks read the line with nightly-bound variables substituted in.
+        let sink = expand_nightly_refs(&low, &vars);
+        note_binding(&low, &mut vars);
+        if is_nightly_tag_name(&sink) {
             hits.push(format!(
                 "{display_path}:{lineno}: nightly release tag_name is banned (R297)"
             ));
         }
-        if is_gh_release_nightly(&low) {
+        if is_gh_release_nightly(&sink) {
             hits.push(format!(
                 "{display_path}:{lineno}: nightly binary gh release command is banned (R297)"
             ));
         }
-        if has_delimited_path(&low, "releases/tags/nightly", false)
-            || has_delimited_path(&low, "releases/download/nightly", false)
+        if has_delimited_path(&sink, "releases/tags/nightly", false)
+            || has_delimited_path(&sink, "releases/download/nightly", false)
         {
             hits.push(format!(
                 "{display_path}:{lineno}: nightly release URL/API path is banned (R297)"
             ));
         }
-        if has_delimited_path(&low, "refs/tags/nightly", true)
-            || has_delimited_path(&low, "git/ref/tags/nightly", true)
-            || has_delimited_path(&low, "git/refs/tags/nightly", true)
+        if has_delimited_path(&sink, "refs/tags/nightly", true)
+            || has_delimited_path(&sink, "git/ref/tags/nightly", true)
+            || has_delimited_path(&sink, "git/refs/tags/nightly", true)
         {
             hits.push(format!(
                 "{display_path}:{lineno}: nightly git tag ref manipulation is banned (R297)"
             ));
         }
-        if has_nightly_artifact_name(&low) {
+        if has_nightly_artifact_name(&sink) {
             hits.push(format!(
                 "{display_path}:{lineno}: nightly binary artifact naming is banned (R297)"
             ));
@@ -379,6 +476,21 @@ fn self_test_known_bad_fixtures_fail_loudly() {
             ".github/workflows/release.yml",
             "jobs:\n  r:\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: nightly-xpile\n",
         ),
+        (
+            "shell-var-gh-release-upload",
+            ".github/workflows/release.yml",
+            "jobs:\n  r:\n    steps:\n      - run: |\n          TAG=nightly\n          gh release upload \"$TAG\" bin.tar.gz --clobber\n",
+        ),
+        (
+            "yaml-env-tag-name",
+            ".github/workflows/release.yml",
+            "jobs:\n  r:\n    env:\n      REL: nightly\n    steps:\n      - uses: softprops/action-gh-release@v3\n        with:\n          tag_name: ${{ env.REL }}\n",
+        ),
+        (
+            "github-output-release-create",
+            ".github/workflows/release.yml",
+            "jobs:\n  m:\n    steps:\n      - id: meta\n        run: echo \"tag=nightly\" >> \"$GITHUB_OUTPUT\"\n  r:\n    steps:\n      - run: gh release create ${{ steps.meta.outputs.tag }} artifacts/*\n",
+        ),
     ];
 
     for (name, rel_path, body) in cases {
@@ -419,4 +531,31 @@ fn self_test_anti_vacuity_rejects_empty_and_missing_workflows() {
         matches!(res, Err(ScanError::MissingWorkflowsDir(_))),
         "expected MissingWorkflowsDir, got {res:?}"
     );
+}
+
+#[test]
+fn self_test_expanded_clean_controls_pass() {
+    // Controls: nightly toolchain into a non-release sink; versioned tag into a release sink.
+    let cases = [
+        (
+            "nightly-toolchain-var",
+            "jobs:\n  miri:\n    env:\n      TOOLCHAIN: nightly\n    steps:\n      - uses: dtolnay/rust-toolchain@nightly\n      - run: cargo +$TOOLCHAIN miri test\n",
+        ),
+        (
+            "versioned-tag-var",
+            "jobs:\n  r:\n    steps:\n      - run: |\n          TAG=v1.2.3\n          gh release upload \"$TAG\" x.tar.gz\n",
+        ),
+    ];
+    for (name, body) in cases {
+        let dir = scratch(name);
+        fs::create_dir_all(dir.join(".github/workflows")).expect("mkdir workflows");
+        fs::write(dir.join(".github/workflows/ci.yml"), body).expect("write control");
+        let report = scan_root(&dir).expect("clean control scans");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            report.violations.is_empty(),
+            "clean control [{name}] was flagged: {:?}",
+            report.violations
+        );
+    }
 }
