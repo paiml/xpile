@@ -31,6 +31,7 @@ pub const INTENTS: &[(&str, Intent)] = &[
     ("diamond", Intent::Observe),
     ("hybrid", Intent::Act),
     ("info", Intent::Observe),
+    ("program", Intent::Ask),
     ("quorum", Intent::Observe),
     ("surface", Intent::Ask),
     ("transpile", Intent::Act),
@@ -67,7 +68,7 @@ pub fn build_surface(cmd: &Command, map: &[(&str, Intent)]) -> Result<Vec<Comman
         }
     }
     let mut subs: Vec<_> = cmd.get_subcommands().collect();
-    subs.retain(|s| s.get_name() != "help");
+    subs.retain(|s| s.get_name() != "help" && !s.is_hide_set());
     subs.sort_by_key(|s| s.get_name());
     let mut out = Vec::with_capacity(subs.len());
     for sub in subs {
