@@ -77,12 +77,14 @@ falsification_tests:
       adding a bash fence to README.md whose command no workflow runs makes `pv-readme --check` exit 1 naming
       `readme:verifiedCommand unresolved: <cmd>`; relabelling it `text` makes it pass again
     test: |
-      NO RUNNABLE FALSIFIER (PMAT-2196): tests/readme-shape-falsifier.sh lands with xpile#2196.
+      crates/xpile/tests/fixtures/readme-shape/readme-shape-falsifier.sh (xpile#2196) runs this case.
+      Its green run depends on the README rewrite (xpile#2195).
     if_fails: the README can advertise a command nothing has ever run
   - id: FALSIFY-RDM-002
     rule: a README without its frontmatter is refused
     prediction: >
       removing the `kind:` line, or the whole frontmatter, makes `pv-readme --check` exit 1
     test: |
-      NO RUNNABLE FALSIFIER (PMAT-2196): tests/readme-shape-falsifier.sh lands with xpile#2196.
+      crates/xpile/tests/fixtures/readme-shape/readme-shape-falsifier.sh (xpile#2196) runs this case.
+      Its green run depends on the README rewrite (xpile#2195).
     if_fails: the README can drop the facts the shape grades and still pass
