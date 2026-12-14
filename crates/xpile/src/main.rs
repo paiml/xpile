@@ -22,8 +22,9 @@
 //! Released to crates.io as a v0.0.1 name reservation; v0.1.0+ is the
 //! real binary tracked in this workspace.
 
+mod surface;
 use anyhow::{bail, Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -243,6 +244,13 @@ enum Cmd {
         #[arg(long, requires = "verify")]
         repair: bool,
     },
+    /// Emit the CLI command, flag, and intent surface (`paiml-surface/v1`).
+    Surface {
+        #[arg(long, default_value = "human", value_parser = ["human", "json"])]
+        format: String,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -305,6 +313,7 @@ fn main() -> Result<()> {
             verify,
             repair,
         ),
+        Cmd::Surface { format, json } => surface::run(&format, json, &Cli::command()),
     }
 }
 

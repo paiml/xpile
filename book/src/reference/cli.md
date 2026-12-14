@@ -243,6 +243,12 @@ xpile attestations [--contracts-dir <DIR>] [--roadmap <PATH>]
 Feeds the §14.4 quorum's Extrinsic-stratum vote tally alongside
 Semantic (Lean), Symbolic (Kani), and Runtime (diff_exec).
 
+## `xpile surface`
+
+```bash
+xpile surface [--format <human|json>] [--json]
+```
+
 ## `xpile help`
 
 ```bash
