@@ -43,6 +43,24 @@ allow = [
 ]
 confidence-threshold = 0.93
 
+# Per-crate exceptions (no blanket Zlib or CC0-1.0 in `allow`): each entry names
+# the crate, its allowed SPDX identifier, and the reason/dependency path.
+
+# foldhash 0.1.5 and 0.2.0 (Zlib, OSI-approved permissive): hashbrown -> gpu-descriptor / gpu-allocator -> wgpu-hal -> wgpu
+[[licenses.exceptions]]
+crate = "foldhash"
+allow = ["Zlib"]
+
+# hexf-parse 0.2.1 (CC0-1.0, public-domain dedication): naga -> wgpu -> xpile-spirv-codegen / xpile-wgsl-codegen
+[[licenses.exceptions]]
+crate = "hexf-parse"
+allow = ["CC0-1.0"]
+
+# tiny-keccak 2.0.2 (CC0-1.0, public-domain dedication): build-dependency of rustpython-parser -> depyler-frontend
+[[licenses.exceptions]]
+crate = "tiny-keccak"
+allow = ["CC0-1.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
