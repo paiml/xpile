@@ -20,27 +20,31 @@ pub(crate) struct Args {
 }
 type Vio = (&'static str, String, String);
 type State = (BTreeSet<String>, Vec<Vio>);
-type ErrRes = (i32, &'static str);
+type ErrRes = (i32, String);
 type Srcs<'a> = Result<Vec<(&'a dyn Frontend, PathBuf, String)>, ErrRes>;
 type Ctx<'a> = (&'a dyn Frontend, &'a dyn Backend, &'a BackendConfig);
-const E: ErrRes = (3, "failed to read source");
+/// Exit 3 for an entry or target that cannot be read; the message names its path.
+fn read_err(p: &Path) -> ErrRes {
+    (3, format!("failed to read source: {}", p.display()))
+}
 /// Execute `xpile program comply` and return exit code (0/1/2/3).
 pub(crate) fn run(session: &TranspileSession, args: Args) -> i32 {
     let json = args.json || args.format == "json";
     let p = args.input.as_deref();
     let label = p.map_or_else(String::new, |x| x.display().to_string());
     let res: Result<(usize, Vec<String>, Vec<Vio>), ErrRes> = (|| {
-        let path = p.ok_or((2, "missing target path"))?;
-        let t = parse_target(&args.target).map_err(|_| (2, "unknown target"))?;
-        let hw = parse_hardware(args.hardware.as_deref()).map_err(|_| (2, "invalid hardware"))?;
+        let path = p.ok_or((2, "missing target path".to_owned()))?;
+        let t = parse_target(&args.target).map_err(|_| (2, "unknown target".to_owned()))?;
+        let hw = parse_hardware(args.hardware.as_deref())
+            .map_err(|_| (2, "invalid hardware".to_owned()))?;
         match (t, &hw) {
-            (Target::Ptx, None) => return Err((2, "--hardware required for ptx")),
+            (Target::Ptx, None) => return Err((2, "--hardware required for ptx".to_owned())),
             (Target::Ptx, _) | (_, None) => {}
-            (_, Some(_)) => return Err((2, "--hardware is for ptx only")),
+            (_, Some(_)) => return Err((2, "--hardware is for ptx only".to_owned())),
         }
         let sources = sources_for(session, path)?;
         let be = session.backends.iter().find(|b| b.targets().contains(&t));
-        let be = be.ok_or((3, "missing backend"))?.as_ref();
+        let be = be.ok_or((3, "missing backend".to_owned()))?.as_ref();
         let cfg = BackendConfig {
             target: t,
             profile: RustOut,
@@ -59,7 +63,7 @@ pub(crate) fn run(session: &TranspileSession, args: Args) -> i32 {
         Ok((f, r, v)) => (i32::from(!v.is_empty()), f, r, v),
         Err((c, m)) => {
             let tag = if c == 2 { "no_verdict" } else { "error" };
-            (c, 0, vec![], vec![(tag, label.clone(), m.into())])
+            (c, 0, vec![], vec![(tag, label.clone(), m)])
         }
     };
     print!("{}", render((c, f, &r, &v), (&args.target, &label), json));
@@ -77,13 +81,13 @@ fn walk(
     stack: &mut Vec<PathBuf>,
     out: &mut Vec<PathBuf>,
 ) -> Result<(), ErrRes> {
-    let canon = fs::canonicalize(d).map_err(|_| E)?;
+    let canon = fs::canonicalize(d).map_err(|_| read_err(d))?;
     if stack.contains(&canon) {
-        return Err(E);
+        return Err(read_err(d));
     }
     stack.push(canon);
-    for e in fs::read_dir(d).map_err(|_| E)? {
-        let e = e.map_err(|_| E)?;
+    for e in fs::read_dir(d).map_err(|_| read_err(d))? {
+        let e = e.map_err(|_| read_err(d))?;
         if skipped(&e.file_name()) {
             continue;
         }
@@ -101,8 +105,14 @@ fn visit(
     stack: &mut Vec<PathBuf>,
     out: &mut Vec<PathBuf>,
 ) -> Result<(), ErrRes> {
-    // `metadata` follows symlinks, as main's `is_dir()` does.
-    if fs::metadata(&q).is_ok_and(|m| m.is_dir()) {
+    // `metadata` follows symlinks, as main's `is_dir()` does. Only "not found" (a dangling
+    // link) leaves the entry absent; any other stat failure is an error, never a skip.
+    let meta = match fs::metadata(&q) {
+        Ok(m) => Some(m),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(_) => return Err(read_err(&q)),
+    };
+    if meta.as_ref().is_some_and(fs::Metadata::is_dir) {
         return walk(&q, ex, stack, out);
     }
     // Not a source extension: main never selects it, so it is neither read nor checked.
@@ -115,18 +125,20 @@ fn visit(
     }
     // A source-named entry that is not a regular file (FIFO, socket, device, dangling
     // link) is refused here; it is never opened.
-    if fs::metadata(&q).is_ok_and(|m| m.is_file()) {
+    if meta.is_some_and(|m| m.is_file()) {
         out.push(q);
         return Ok(());
     }
-    Err(E)
+    Err(read_err(&q))
 }
 fn sources_for<'a>(s: &'a TranspileSession, p: &Path) -> Srcs<'a> {
-    if fs::symlink_metadata(p).is_err_and(|e| e.kind() == ErrorKind::NotFound) {
-        return Err((2, "target path does not exist"));
+    // A target that does not exist, or lies under a regular file or an unsearchable
+    // directory, is a usage error (2), as on main's existence check.
+    if fs::symlink_metadata(p).is_err() {
+        return Err((2, "target path does not exist".to_owned()));
     }
     // An unreadable target is an error, never an empty selection.
-    fs::metadata(p).map_err(|_| E)?;
+    fs::metadata(p).map_err(|_| read_err(p))?;
     let ex: Vec<&str> = s
         .frontends
         .iter()
@@ -146,12 +158,14 @@ fn sources_for<'a>(s: &'a TranspileSession, p: &Path) -> Srcs<'a> {
     let mut f = Vec::new();
     for x in out {
         let Some(fe) = s.frontends.iter().find(|e| e.matches_path(&x)) else {
-            return Err(E);
+            return Err(read_err(&x));
         };
-        let b = fs::read_to_string(&x).map_err(|_| E)?;
+        let b = fs::read_to_string(&x).map_err(|_| read_err(&x))?;
         (!b.trim().is_empty()).then(|| f.push((fe.as_ref(), x, b)));
     }
-    (!f.is_empty()).then_some(f).ok_or((2, "empty target"))
+    (!f.is_empty())
+        .then_some(f)
+        .ok_or((2, "empty target".to_owned()))
 }
 fn fail(st: &mut State, r: &'static str, sub: String, m: String) -> Result<(), ErrRes> {
     st.1.push((r, sub, m));
@@ -165,7 +179,7 @@ fn check_one(ctx: Ctx<'_>, src: &Path, body: &str, st: &mut State) -> Result<(),
         Err(FrontendError::Lower(m) | FrontendError::Unimplemented(m)) => {
             return fail(st, "supported_constructs", sub, m);
         }
-        Err(FrontendError::Io(_)) => return Err((3, "io error")),
+        Err(FrontendError::Io(_)) => return Err((3, "io error".to_owned())),
         Ok(m) => m,
     };
     let mut add = |v: Vec<&'static str>| st.0.extend(v.into_iter().map(String::from));

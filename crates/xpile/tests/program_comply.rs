@@ -542,6 +542,105 @@ fn fifo_with_source_extension_exits_three_and_is_not_opened() {
     assert_eq!(root_out.status.code(), Some(3));
 }
 
+#[cfg(unix)]
+#[test]
+fn symlink_loop_without_source_extension_exits_three() {
+    // A self-looping link with no source extension is not a source, but its stat fails with
+    // a loop error. That is an error, not a skip.
+    let s = Scratch::new("loop-noext");
+    s.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let looped = s.0.join("loop");
+    std::os::unix::fs::symlink(&looped, &looped).expect("create self loop");
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "a self-looping link must not be skipped: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "error");
+    let msg = doc["violations"][0]["message"].as_str().unwrap();
+    assert!(
+        msg.contains(&*looped.display().to_string()),
+        "the error must name the path: {msg}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn unsearchable_dir_with_bad_source_exits_three_and_names_it() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let s = Scratch::new("unsearchable");
+    s.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let locked = s.0.join("locked");
+    // The entry `inner` has no source extension: on head its failed stat is a silent skip.
+    fs::create_dir_all(locked.join("inner")).unwrap();
+    fs::write(
+        locked.join("inner").join("bad.py"),
+        "def broken(:\n    return 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _guard = Restore(locked.clone());
+
+    // Readable but not searchable: the entries are listed but cannot be stat'ed. A process
+    // that can search the directory anyway (root) cannot exercise this case, so it is skipped.
+    if fs::metadata(locked.join("inner")).is_ok() {
+        eprintln!("skipped: this process can search a 0600 directory (running as root?)");
+        return;
+    }
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "a bad source in an unsearchable dir must not pass: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "error");
+    let msg = doc["violations"][0]["message"].as_str().unwrap();
+    assert!(msg.contains("inner"), "the error must name the path: {msg}");
+}
+
+#[cfg(unix)]
+#[test]
+fn target_under_regular_file_exits_two_as_on_main() {
+    let s = Scratch::new("under-file");
+    s.write("file.txt", "hello\n");
+    let child = s.0.join("file.txt").join("child");
+
+    let out = run_xpile(&["program", "comply", child.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a target under a regular file must exit 2, got {:?}: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(
+        doc["violations"][0]["message"],
+        "target path does not exist"
+    );
+}
+
 #[test]
 fn hidden_file_is_skipped_as_on_main() {
     // Pins main's behaviour: `walk_dir` on main skips every entry whose name starts
