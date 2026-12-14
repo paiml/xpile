@@ -249,6 +249,21 @@ Semantic (Lean), Symbolic (Kani), and Runtime (diff_exec).
 xpile surface [--format <human|json>] [--json]
 ```
 
+Prints the top-level commands, each with its declared intent and its
+arguments. `--format` defaults to `human`; `--json` selects JSON whatever
+`--format` says. The JSON carries `"schema": "paiml-surface/v1"`, the tool
+name and version, and for each command `name`, `intent`, `about` and `args`.
+Each argument has `name`, `long`, `short`, `required`, `default` and
+`value_names`.
+
+The intent is one of `ask`, `observe`, `plan`, `act`, `change` or `repair`.
+The mapping lives in the `INTENTS` table in `crates/xpile/src/surface.rs`.
+The command prints nothing and fails if a top-level command has no entry, an
+entry names no command, or an entry is listed twice. `help` and hidden
+commands are left out, so `xpile comply` does not appear; `program` does,
+with intent `ask`. Only top-level commands are listed, not the subcommands of
+`program`.
+
 ## `xpile program`
 
 Runs pre-act compliance checks without transpiling or compiling to disk (`xpile comply` uses the default `program` noun).
