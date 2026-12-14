@@ -278,3 +278,145 @@ fn broken_symlink_target_exits_three() {
     let dir_out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
     assert_eq!(dir_out.status.code(), Some(3));
 }
+
+#[cfg(unix)]
+#[test]
+fn unreadable_subdir_exits_three_and_symlink_loop_does_not_hang() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let s_perm = Scratch::new("perm-sub");
+    s_perm.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let locked = s_perm.0.join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("inner.py"), "def x() -> int:\n    return 1\n").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _guard = Restore(locked.clone());
+
+    if fs::read_dir(&locked).is_err() {
+        let out = run_xpile(&["program", "comply", s_perm.0.to_str().unwrap(), "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "unreadable subdir must exit 3, got {:?}: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+        assert_eq!(doc["verdict"], "error");
+        assert_eq!(doc["exit_code"], 3);
+    }
+
+    let s_loop = Scratch::new("sym-loop");
+    s_loop.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    std::os::unix::fs::symlink(".", s_loop.0.join("loop")).expect("create dir symlink loop");
+    let loop_out = run_xpile(&["program", "comply", s_loop.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        loop_out.status.code(),
+        Some(3),
+        "directory symlink loop must be a reported error, got {:?}: {}",
+        loop_out.status.code(),
+        String::from_utf8_lossy(&loop_out.stdout)
+    );
+    let ldoc: Value = serde_json::from_slice(&loop_out.stdout).expect("valid JSON");
+    assert_eq!(ldoc["verdict"], "error");
+
+    let self_link = s_loop.0.join("self_loop.py");
+    std::os::unix::fs::symlink(&self_link, &self_link).expect("create self symlink loop");
+    let self_out = run_xpile(&["program", "comply", self_link.to_str().unwrap(), "--json"]);
+    assert_eq!(self_out.status.code(), Some(3));
+}
+
+#[test]
+fn hardware_flag_supports_ptx_and_rejects_non_ptx_or_invalid() {
+    let s = Scratch::new("ptx-hw");
+    let py = s.write(
+        "kernel.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let path = py.to_str().unwrap();
+
+    for hw in ["ptx", "ptx:sm_89"] {
+        let ok = run_xpile(&[
+            "program",
+            "comply",
+            path,
+            "--target",
+            "ptx",
+            "--hardware",
+            hw,
+            "--json",
+        ]);
+        assert_eq!(
+            ok.status.code(),
+            Some(0),
+            "ptx with --hardware {hw} must exit 0: {}",
+            String::from_utf8_lossy(&ok.stdout)
+        );
+        let doc: Value = serde_json::from_slice(&ok.stdout).expect("valid JSON");
+        assert_eq!(doc["verdict"], "pass");
+        assert_eq!(doc["target"], "ptx");
+    }
+
+    for args in [
+        vec![
+            "program",
+            "comply",
+            path,
+            "--target",
+            "rust",
+            "--hardware",
+            "ptx",
+        ],
+        vec!["program", "comply", path, "--target", "ptx"],
+        vec![
+            "program",
+            "comply",
+            path,
+            "--target",
+            "ptx",
+            "--hardware",
+            "bogus",
+        ],
+    ] {
+        let bad = run_xpile(&args);
+        assert_eq!(
+            bad.status.code(),
+            Some(2),
+            "`xpile {}` must exit 2: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&bad.stdout)
+        );
+    }
+
+    let multi = s.write(
+        "two.py",
+        "def f(a: int) -> int:\n    return a\ndef g(b: int) -> int:\n    return b\n",
+    );
+    let fail = run_xpile(&[
+        "program",
+        "comply",
+        multi.to_str().unwrap(),
+        "--target",
+        "ptx",
+        "--hardware",
+        "ptx",
+        "--json",
+    ]);
+    assert_eq!(fail.status.code(), Some(1));
+    let fdoc: Value = serde_json::from_slice(&fail.stdout).expect("valid JSON");
+    assert_eq!(fdoc["violations"][0]["rule"], "supported_constructs");
+}

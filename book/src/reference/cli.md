@@ -261,6 +261,7 @@ xpile program comply [OPTIONS] [TARGET]
 |---|---|---|
 | `[TARGET]` | — | source file or directory to check |
 | `--target <BACKEND>` | `rust` | backend target to validate constructs against |
+| `--hardware <H>` | — | hardware profile (`ptx`, `ptx:sm_89`) for `--target ptx` |
 | `--format <human\|json>` | `human` | output format |
 | `--json` | — | emit JSON (`paiml-comply/v1`, alias for `--format json`) |
 
