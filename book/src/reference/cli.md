@@ -249,6 +249,23 @@ Semantic (Lean), Symbolic (Kani), and Runtime (diff_exec).
 xpile surface [--format <human|json>] [--json]
 ```
 
+## `xpile program`
+
+Runs pre-act compliance checks without transpiling or compiling to disk (`xpile comply` uses the default `program` noun).
+
+```bash
+xpile program comply [OPTIONS] [TARGET]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `[TARGET]` | — | source file or directory to check |
+| `--target <BACKEND>` | `rust` | backend target to validate constructs against |
+| `--format <human\|json>` | `human` | output format |
+| `--json` | — | emit JSON (`paiml-comply/v1`, alias for `--format json`) |
+
+Exit codes: `0` pass, `1` fail (violations found), `2` no verdict (empty/missing target or bad usage), `3` contract or tool broken.
+
 ## `xpile help`
 
 ```bash

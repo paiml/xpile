@@ -22,6 +22,7 @@
 //! Released to crates.io as a v0.0.1 name reservation; v0.1.0+ is the
 //! real binary tracked in this workspace.
 
+mod comply;
 mod surface;
 use anyhow::{bail, Context, Result};
 use clap::{CommandFactory, Parser, Subcommand};
@@ -251,6 +252,19 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Program-level compliance and verification checks.
+    Program {
+        #[command(subcommand)]
+        cmd: ProgramCmd,
+    },
+    #[command(hide = true)]
+    Comply(comply::Args),
+}
+
+#[derive(Subcommand)]
+enum ProgramCmd {
+    /// Check source compliance without running transpile or compile.
+    Comply(comply::Args),
 }
 
 fn main() -> Result<()> {
@@ -314,6 +328,10 @@ fn main() -> Result<()> {
             repair,
         ),
         Cmd::Surface { format, json } => surface::run(&format, json, &Cli::command()),
+        Cmd::Program {
+            cmd: ProgramCmd::Comply(a),
+        }
+        | Cmd::Comply(a) => std::process::exit(comply::run(&session, a)),
     }
 }
 
