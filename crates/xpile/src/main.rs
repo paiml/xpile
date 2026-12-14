@@ -2780,6 +2780,33 @@ fn metadata_id_value(line: &str) -> Option<String> {
     (!raw.is_empty()).then(|| raw.to_string())
 }
 
+/// True when `line` contains `id` as a whole token. The characters on each
+/// side must not continue an id (ASCII letters, digits, `-`, `_`), so
+/// `C-PY-INT-ARITH` does not match inside `C-PY-INT-ARITH-2` or
+/// `C-PY-INT-ARITH-queued`. The one suffix that counts is a version,
+/// `-V<digits>` followed by a token boundary: `C-FFI-CPYTHON-EXT-V1` names
+/// the contract `C-FFI-CPYTHON-EXT`, as the contract files are `<name>-v1.yaml`
+/// and carry no `-V<n>` id. An empty `id` names no contract and matches nothing.
+fn line_mentions_id(line: &str, id: &str) -> bool {
+    if id.is_empty() {
+        return false;
+    }
+    let is_id_char = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    let boundary = |rest: &str| rest.chars().next().is_none_or(|c| !is_id_char(c));
+    line.match_indices(id).any(|(start, _)| {
+        let before_ok = line[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_id_char(c));
+        let rest = &line[start + id.len()..];
+        let version_ok = rest.strip_prefix("-V").is_some_and(|digits| {
+            let n = digits.bytes().take_while(u8::is_ascii_digit).count();
+            n > 0 && boundary(&digits[n..])
+        });
+        before_ok && (boundary(rest) || version_ok)
+    })
+}
+
 /// Scan the roadmap text for occurrences of `id`. Each occurrence
 /// is paired with the enclosing work item's `id:` (e.g. `PMAT-029`)
 /// and the line number. The roadmap is a flat YAML list under
@@ -2800,7 +2827,7 @@ fn scan_roadmap_for_id(roadmap: &str, contract_id: &str) -> Vec<AttestationMenti
             // rather than inventing one called "".
             current_item = (!id.is_empty()).then(|| id.to_string());
         }
-        if line.contains(contract_id) {
+        if line_mentions_id(line, contract_id) {
             out.push(AttestationMention {
                 work_item: current_item.clone(),
                 line: idx + 1,
@@ -3060,6 +3087,47 @@ roadmap:
     fn scan_roadmap_returns_empty_when_id_absent() {
         let yaml = "- id: PMAT-1\n  title: 'foo'\n";
         assert!(scan_roadmap_for_id(yaml, "C-NOT-PRESENT").is_empty());
+    }
+
+    #[test]
+    fn scan_roadmap_does_not_take_a_longer_id_for_a_prefix() {
+        // A row for `C-PY-INT-ARITH-2` must not attest `C-PY-INT-ARITH`:
+        // the reader matched by substring. `-queued` is a placeholder that
+        // names no citation, so it does not count either.
+        let yaml = "\
+- id: PMAT-1
+  c: C-PY-INT-ARITH-2
+  title: 'slice two'
+- id: PMAT-2
+  c: C-C-FLOAT-ARITH-queued
+";
+        assert!(scan_roadmap_for_id(yaml, "C-PY-INT-ARITH").is_empty());
+        assert!(scan_roadmap_for_id(yaml, "C-C-FLOAT-ARITH").is_empty());
+        assert_eq!(scan_roadmap_for_id(yaml, "C-PY-INT-ARITH-2").len(), 1);
+    }
+
+    #[test]
+    fn scan_roadmap_counts_a_version_suffix_as_the_same_id() {
+        // `-V<digits>` then a token boundary names the same contract.
+        let yaml = "\
+- id: PMAT-1
+  c: C-FFI-CPYTHON-EXT-V1
+- id: PMAT-2
+  title: 'see [C-FFI-CPYTHON-EXT-V1], and C-FFI-CPYTHON-EXT.'
+";
+        assert_eq!(scan_roadmap_for_id(yaml, "C-FFI-CPYTHON-EXT").len(), 2);
+        // Anything else after the id still continues it: a non-digit
+        // version, a further suffix, or a digit run that runs on.
+        for tail in ["-Vx", "-V", "-V1-x", "-V1x", "-V2-queued"] {
+            let row = format!("- id: PMAT-9\n  c: C-FFI-CPYTHON-EXT{tail}\n");
+            assert!(
+                scan_roadmap_for_id(&row, "C-FFI-CPYTHON-EXT").is_empty(),
+                "suffix `{tail}` must not count"
+            );
+        }
+        // Prose mentions with punctuation or brackets on either side count.
+        let prose = "- id: PMAT-3\n  title: 'see C-PY-INT-ARITH, and [C-PY-INT-ARITH-V2]'\n";
+        assert_eq!(scan_roadmap_for_id(prose, "C-PY-INT-ARITH").len(), 1);
     }
 
     /// PMAT-1390. The fixture above starts AT `roadmap:` and therefore

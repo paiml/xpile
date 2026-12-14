@@ -243,9 +243,25 @@ fn quotes_and_backslashes_in_the_corpus_do_not_break_the_payload() {
 /// re-serializing it: re-serialization can fold a long scalar across lines and
 /// split an id, which would make the reference agree with the line-scan for
 /// the wrong reason.
+/// The oracle's own token rule, written here and not shared with the reader:
+/// a string names the contract when one maximal run of id characters
+/// (ASCII letters, digits, `-`, `_`) is the id itself, or the id followed by
+/// `-V<digits>` (a version of the same contract). A longer id such as
+/// `C-C-FLOAT-ARITH-queued` or `C-PY-INT-ARITH-2` does not name it.
+fn names_contract(s: &str, needle: &str) -> bool {
+    s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .any(|run| {
+            run == needle
+                || run
+                    .strip_prefix(needle)
+                    .and_then(|rest| rest.strip_prefix("-V"))
+                    .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
 fn value_mentions(v: &serde_yaml::Value, needle: &str) -> bool {
     match v {
-        serde_yaml::Value::String(s) => s.contains(needle),
+        serde_yaml::Value::String(s) => names_contract(s, needle),
         serde_yaml::Value::Sequence(xs) => xs.iter().any(|x| value_mentions(x, needle)),
         serde_yaml::Value::Mapping(m) => m
             .iter()
