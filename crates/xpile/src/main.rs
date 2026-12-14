@@ -2780,6 +2780,29 @@ fn metadata_id_value(line: &str) -> Option<String> {
     (!raw.is_empty()).then(|| raw.to_string())
 }
 
+/// True when `line` contains `id` as a whole token. The characters on each
+/// side must not continue an id (ASCII letters, digits, `-`, `_`), so
+/// `C-PY-INT-ARITH` does not match inside `C-PY-INT-ARITH-2`, and a prefix
+/// of a longer id is never taken as an attestation of it. An empty `id`
+/// names no contract and matches nothing.
+fn line_mentions_id(line: &str, id: &str) -> bool {
+    if id.is_empty() {
+        return false;
+    }
+    let is_id_char = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    line.match_indices(id).any(|(start, _)| {
+        let before_ok = line[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_id_char(c));
+        let after_ok = line[start + id.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !is_id_char(c));
+        before_ok && after_ok
+    })
+}
+
 /// Scan the roadmap text for occurrences of `id`. Each occurrence
 /// is paired with the enclosing work item's `id:` (e.g. `PMAT-029`)
 /// and the line number. The roadmap is a flat YAML list under
@@ -2800,7 +2823,7 @@ fn scan_roadmap_for_id(roadmap: &str, contract_id: &str) -> Vec<AttestationMenti
             // rather than inventing one called "".
             current_item = (!id.is_empty()).then(|| id.to_string());
         }
-        if line.contains(contract_id) {
+        if line_mentions_id(line, contract_id) {
             out.push(AttestationMention {
                 work_item: current_item.clone(),
                 line: idx + 1,
@@ -3060,6 +3083,25 @@ roadmap:
     fn scan_roadmap_returns_empty_when_id_absent() {
         let yaml = "- id: PMAT-1\n  title: 'foo'\n";
         assert!(scan_roadmap_for_id(yaml, "C-NOT-PRESENT").is_empty());
+    }
+
+    #[test]
+    fn scan_roadmap_does_not_take_a_longer_id_for_a_prefix() {
+        // A row for `C-PY-INT-ARITH-2` or `C-PY-INT-ARITH-V2` must not
+        // attest `C-PY-INT-ARITH`: the reader matched by substring.
+        let yaml = "\
+- id: PMAT-1
+  c: C-PY-INT-ARITH-2
+  title: 'slice two'
+- id: PMAT-2
+  c: C-PY-INT-ARITH-V2
+";
+        assert!(scan_roadmap_for_id(yaml, "C-PY-INT-ARITH").is_empty());
+        assert_eq!(scan_roadmap_for_id(yaml, "C-PY-INT-ARITH-2").len(), 1);
+        // Whole-token mentions in prose still count, with punctuation or
+        // brackets on either side.
+        let prose = "- id: PMAT-3\n  title: 'see C-PY-INT-ARITH, and [C-PY-INT-ARITH-V2]'\n";
+        assert_eq!(scan_roadmap_for_id(prose, "C-PY-INT-ARITH").len(), 1);
     }
 
     /// PMAT-1390. The fixture above starts AT `roadmap:` and therefore

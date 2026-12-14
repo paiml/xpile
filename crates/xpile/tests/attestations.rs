@@ -129,3 +129,41 @@ fn attestations_text_output_runs_cleanly() {
         );
     }
 }
+
+/// Regression: a roadmap row for a longer id must not attest a contract
+/// whose id it only starts with (`C-PY-INT-ARITH` vs `C-PY-INT-ARITH-2`,
+/// `C-PY-INT-ARITH-V2`). The reader used to match by substring.
+#[test]
+fn attestations_does_not_attest_a_contract_through_a_longer_id() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("attestations-prefix");
+    let contracts = dir.join("contracts");
+    std::fs::create_dir_all(&contracts).expect("create contracts dir");
+    std::fs::write(
+        contracts.join("py-int-arith.yaml"),
+        "metadata:\n  id: C-PY-INT-ARITH\n",
+    )
+    .expect("write contract");
+    let roadmap = dir.join("roadmap.yaml");
+    std::fs::write(
+        &roadmap,
+        "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH-2\n- id: PMAT-2\n  c: C-PY-INT-ARITH-V2\n",
+    )
+    .expect("write roadmap");
+
+    let out = Command::new(xpile_bin())
+        .args([
+            "attestations",
+            "--roadmap",
+            roadmap.to_str().unwrap(),
+            "--contracts-dir",
+            contracts.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run xpile attestations");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("totals: 0/1 contracts attested"),
+        "rows for C-PY-INT-ARITH-2 and -V2 must not attest C-PY-INT-ARITH:\n{stdout}\nstderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
