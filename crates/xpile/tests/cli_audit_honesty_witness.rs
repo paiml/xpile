@@ -274,6 +274,43 @@ fn audit_never_reports_a_percentage_above_its_own_ratio() {
     assert_eq!(measured, 3, "all three citation-bearing lanes must measure");
 }
 
+/// Targets whose citation syntax has no detector yet (PTX, WGSL, SPIR-V,
+/// WASM, shell, forjar) must be refused up front rather than falling through to
+/// `audit_file`, returning `0`, and reporting a vacuous or zero F1.
+#[test]
+fn audit_refuses_a_target_with_no_citation_form() {
+    let dir = scratch("nocitationtarget");
+    write(&dir, "add.py", MEASURABLE_PY);
+
+    let (ok, stdout, stderr) = run_audit(&[dir.to_str().unwrap(), "--target", "ptx"]);
+    assert!(
+        !ok,
+        "audit --target ptx must refuse when no citation form is known:\n{stdout}\n{stderr}"
+    );
+    assert!(
+        !stdout.contains("coverage (F1)"),
+        "refused audit must not print a coverage metric:\n{stdout}"
+    );
+    assert!(
+        stderr.contains("XPILE-FALSIFY-003"),
+        "refusal must identify the follow-up gate:\n{stderr}"
+    );
+
+    // Vacuity guard: a citation-bearing target (`rust`) on the exact same
+    // directory must succeed and print the F1 metric, otherwise the assertions
+    // above would pass on a broken `audit` that refuses every target.
+    let (ok_rust, rust_stdout, rust_stderr) =
+        run_audit(&[dir.to_str().unwrap(), "--target", "rust"]);
+    assert!(
+        ok_rust,
+        "vacuity guard: audit --target rust on the same dir must exit 0:\n{rust_stderr}"
+    );
+    assert!(
+        rust_stdout.contains("coverage (F1)"),
+        "vacuity guard: audit --target rust must print coverage (F1):\n{rust_stdout}"
+    );
+}
+
 fn json_usize(json: &str, field: &str) -> usize {
     let key = format!("\"{field}\":");
     let rest = json
