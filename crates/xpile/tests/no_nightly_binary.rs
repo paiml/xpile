@@ -340,12 +340,14 @@ fn read_env(node: Option<&Value>, vars: &mut Vars, outputs: &Outputs) {
     }
 }
 
-/// Scope-aware pass over one workflow: each step's `run` and `with` text is expanded with the
-/// names GitHub makes visible to it, then sent through `scan_text`. Unparseable YAML fails closed.
+/// Scope-aware pass over one workflow. In each step's `run` and `with` text it expands `env.*`,
+/// shell variables, `steps.<id>.outputs.*`, and names written with `>>` to `GITHUB_ENV`, then sends
+/// the text through `scan_text`. It does not expand `inputs.*`, `needs.*`, `matrix.*`, literal
+/// expressions or command substitution. Unparseable YAML fails closed.
 fn scan_workflow_scopes(display: &str, content: &str) -> Vec<String> {
     let doc: Value = match serde_yaml::from_str(content) {
         Ok(doc) => doc,
-        Err(e) => return vec![format!("{display}: unparseable YAML (R297): {e}")],
+        Err(e) => return vec![format!("{display}: unparseable YAML: {e}")],
     };
     let mut wf_env = Vars::new();
     read_env(doc.get("env"), &mut wf_env, &Outputs::new());
