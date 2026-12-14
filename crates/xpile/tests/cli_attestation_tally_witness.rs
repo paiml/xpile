@@ -239,10 +239,6 @@ fn quotes_and_backslashes_in_the_corpus_do_not_break_the_payload() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Property (3). The reference walks the parsed YAML tree rather than
-/// re-serializing it: re-serialization can fold a long scalar across lines and
-/// split an id, which would make the reference agree with the line-scan for
-/// the wrong reason.
 /// The oracle's own token rule, written here and not shared with the reader:
 /// a string names the contract when one maximal run of id characters
 /// (ASCII letters, digits, `-`, `_`) is the id itself, or the id followed by
@@ -259,6 +255,10 @@ fn names_contract(s: &str, needle: &str) -> bool {
         })
 }
 
+/// Property (3). The reference walks the parsed YAML tree rather than
+/// re-serializing it: re-serialization can fold a long scalar across lines and
+/// split an id, which would make the reference agree with the line-scan for
+/// the wrong reason.
 fn value_mentions(v: &serde_yaml::Value, needle: &str) -> bool {
     match v {
         serde_yaml::Value::String(s) => names_contract(s, needle),
