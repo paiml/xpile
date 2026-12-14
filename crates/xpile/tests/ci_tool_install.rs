@@ -64,7 +64,7 @@
 //! **Not in scope:** whether the pinned version is current. A stale pin is a
 //! visible, boring problem; an unpinned fetch is an invisible, flaky one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -368,5 +368,126 @@ fn every_cargo_install_pins_a_version() {
          (its log prints `Installing <crate> vX.Y.Z`).",
         unpinned.len(),
         unpinned.join("\n")
+    );
+}
+
+const VALUE_FLAGS: &[&str] = &[
+    "--git",
+    "--path",
+    "--tag",
+    "--branch",
+    "--rev",
+    "--root",
+    "--features",
+    "-F",
+    "--target",
+    "--jobs",
+    "-j",
+    "--registry",
+    "--index",
+    "--bin",
+    "--example",
+    "--profile",
+];
+
+fn unquote(s: &str) -> String {
+    s.trim_matches(['"', '\'']).to_string()
+}
+
+/// Extract `(tool, version)` from a `cargo install ...` line, handling flags
+/// (such as `--locked`) that may appear before or after the crate name.
+fn parse_cargo_install_tool_and_version(line: &str) -> Option<(String, String)> {
+    let (_, after) = line.split_once("cargo install ")?;
+    let mut tool: Option<String> = None;
+    let mut version: Option<String> = None;
+    let mut tokens = after.split_whitespace();
+
+    while let Some(tok) = tokens.next() {
+        if matches!(tok, "&&" | "||" | ";" | "|") || tok.starts_with('#') {
+            break;
+        }
+        if tok == "--version" {
+            version = tokens.next().map(unquote);
+        } else if let Some(v) = tok.strip_prefix("--version=") {
+            version = Some(unquote(v));
+        } else if VALUE_FLAGS.contains(&tok) {
+            let _ = tokens.next();
+        } else if !tok.starts_with('-') && tool.is_none() {
+            tool = Some(unquote(tok));
+        }
+    }
+
+    Some((tool?, version?))
+}
+
+/// Every `cargo install <tool>` across all workflows must pin the SAME version.
+/// Two jobs pinning different versions of the same tool means the check job and
+/// the liveness/advisory job disagree on what binary ran (xpile#2232).
+#[test]
+fn every_cargo_tool_has_one_pinned_version() {
+    let mut by_tool: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    let mut installs = 0usize;
+
+    for path in workflow_files() {
+        let rel = path
+            .strip_prefix(workspace_root())
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        for (line_no, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with('#') || !line.contains("cargo install ") {
+                continue;
+            }
+            installs += 1;
+            let (tool, version) = parse_cargo_install_tool_and_version(line).unwrap_or_else(|| {
+                panic!(
+                    "XPILE-CI-INSTALL-001: could not parse tool and `--version` from \
+                     {rel}:{}: {}",
+                    line_no + 1,
+                    line.trim()
+                )
+            });
+            let loc = format!("  {rel}:{}: {}", line_no + 1, line.trim());
+            by_tool.entry(tool).or_default().push((version, loc));
+        }
+    }
+
+    assert!(
+        installs >= 4,
+        "XPILE-CI-INSTALL-001: only {installs} `cargo install` line(s) found in \
+         .github/workflows/ — the scan has gone blind"
+    );
+
+    let mut conflicts: Vec<String> = Vec::new();
+    for (tool, entries) in &by_tool {
+        let versions: BTreeSet<&str> = entries.iter().map(|(v, _)| v.as_str()).collect();
+        if versions.len() > 1 {
+            let version_list: Vec<&str> = versions.into_iter().collect();
+            let lines: Vec<&str> = entries.iter().map(|(_, loc)| loc.as_str()).collect();
+            conflicts.push(format!(
+                "`{tool}` has {} pinned versions ({}):\n{}",
+                version_list.len(),
+                version_list.join(", "),
+                lines.join("\n")
+            ));
+        }
+    }
+
+    assert!(
+        conflicts.is_empty(),
+        "XPILE-CI-INSTALL-001: CI workflows disagree on pinned `cargo install` \
+         tool versions:\n{}\n\nAlign every workflow to one pinned version per tool.",
+        conflicts.join("\n\n")
+    );
+
+    let summary: Vec<String> = by_tool
+        .iter()
+        .map(|(tool, entries)| format!("{tool}={}", entries[0].0))
+        .collect();
+    eprintln!(
+        "XPILE-CI-INSTALL-001: {installs} `cargo install` line(s), {} tool(s), single pin each: {}",
+        by_tool.len(),
+        summary.join(", ")
     );
 }
