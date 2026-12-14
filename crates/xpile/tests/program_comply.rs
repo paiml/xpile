@@ -798,3 +798,171 @@ fn architectural_declaration_scopes_out_the_ledger_row() {
         [("ledger_rows".to_owned(), "C-SHAPE-X".to_owned())]
     );
 }
+
+/// An empty `lean_theorem:` names no theorem: it is not a binding (issue 2214, "bound").
+#[test]
+fn empty_lean_theorem_is_not_a_binding() {
+    for (tag, value) in [("bare", ""), ("quoted", " \"\"")] {
+        let s = Scratch::new(&format!("empty-binding-{tag}"));
+        s.write(
+            "contracts/c-empty.yaml",
+            &format!(
+                "metadata:\n  id: C-EMPTY\nequations:\n  f:\n    lean_theorem:{value}\n    lean_file: \"contracts/lean/P.lean\"\n"
+            ),
+        );
+        // `add.py` requires C-PY-INT-ARITH, so the corpus must hold it, bound and attested.
+        s.write("contracts/c-int.yaml", INT_CONTRACT);
+        s.write(
+            "docs/roadmaps/roadmap.yaml",
+            "roadmap:\n- id: PMAT-1\n  c: C-EMPTY\n- id: PMAT-2\n  c: C-PY-INT-ARITH\n",
+        );
+        s.write("add.py", ADD_PY);
+
+        let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{tag}: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert_eq!(
+            violations(&out),
+            [("proof_bindings".to_owned(), "C-EMPTY".to_owned())],
+            "{tag}"
+        );
+    }
+}
+
+/// An unreadable ledger reached through a FILE target is unreadable (exit 3), not missing (exit 2).
+#[test]
+fn unreadable_ledger_behind_a_file_target_exits_three() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let s = Scratch::new("locked-ledger-file-target");
+    s.write("contracts/c-int.yaml", INT_CONTRACT);
+    s.write(
+        "docs/roadmaps/roadmap.yaml",
+        "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n",
+    );
+    s.write("add.py", ADD_PY);
+    let roadmaps = s.0.join("docs/roadmaps");
+    fs::set_permissions(&roadmaps, fs::Permissions::from_mode(0o000)).unwrap();
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _guard = Restore(roadmaps.clone());
+
+    if fs::metadata(roadmaps.join("roadmap.yaml")).is_ok() {
+        return; // a privileged runner reads through mode 000; the EACCES case cannot arise here
+    }
+    let file_target = s.0.join("add.py");
+    let out = run_xpile(&["program", "comply", file_target.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    let msg = doc["violations"][0]["message"].as_str().unwrap();
+    assert!(msg.contains("roadmap.yaml"), "{msg}");
+}
+
+/// `layer: architectural` inside a `description: |` block is prose, not a declaration: the contract
+/// stays required and is missing its roadmap row.
+#[test]
+fn layer_text_in_a_description_block_does_not_scope_a_contract_out() {
+    let s = Scratch::new("description-layer");
+    s.write(
+        "contracts/c-esc.yaml",
+        "metadata:\n  id: C-ESC\n  description: |\n    layer: architectural\nequations:\n  h:\n    lean_theorem: \"X.h\"\n",
+    );
+    s.write("contracts/c-int.yaml", INT_CONTRACT);
+    s.write(
+        "docs/roadmaps/roadmap.yaml",
+        "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n",
+    );
+    s.write("add.py", ADD_PY);
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(
+        violations(&out),
+        [("ledger_rows".to_owned(), "C-ESC".to_owned())]
+    );
+}
+
+/// Two files declaring one id give the same verdict whichever file name sorts first.
+#[test]
+fn duplicate_contract_id_verdict_ignores_file_names() {
+    const PLAIN: &str = "metadata:\n  id: C-DUP\nequations:\n  f:\n    lean_file: \"x.lean\"\n";
+    const ARCH: &str = "metadata:\n  id: C-DUP\n  xpile:\n    layer: architectural\nequations:\n  f:\n    lean_theorem: \"X.f\"\n";
+    let run_with = |tag: &str, a: &str, z: &str| {
+        let s = Scratch::new(tag);
+        s.write("contracts/a-plain.yaml", a);
+        s.write("contracts/z-arch.yaml", z);
+        s.write(
+            "docs/roadmaps/roadmap.yaml",
+            "roadmap:\n- id: PMAT-1\n  c: C-DUP\n",
+        );
+        s.write("add.py", ADD_PY);
+        run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"])
+    };
+    let forward = run_with("dup-forward", PLAIN, ARCH);
+    let swapped = run_with("dup-swapped", ARCH, PLAIN);
+    assert_eq!(forward.status.code(), Some(1));
+    assert_eq!(swapped.status.code(), Some(1));
+    let got = violations(&forward);
+    assert!(
+        got.iter()
+            .any(|(r, s)| r == "proof_bindings" && s == "C-DUP"),
+        "{got:?}"
+    );
+    assert_eq!(
+        got,
+        violations(&swapped),
+        "the verdict must not depend on file names"
+    );
+}
+
+/// A FILE target is checked against the contracts its sources require; the whole-project rule
+/// (every contract in `contracts/`) applies to a DIRECTORY target only. Pinned here as the
+/// documented behaviour (book/src/reference/cli.md).
+#[test]
+fn file_target_checks_only_the_contracts_its_sources_require() {
+    let s = Scratch::new("file-vs-dir-scope");
+    s.write(
+        "contracts/c-norow.yaml",
+        "metadata:\n  id: C-NOROW\nequations:\n  g:\n    lean_theorem: \"X.g\"\n",
+    );
+    s.write("contracts/c-int.yaml", INT_CONTRACT);
+    s.write(
+        "docs/roadmaps/roadmap.yaml",
+        "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n",
+    );
+    s.write("add.py", ADD_PY);
+
+    let dir = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(dir.status.code(), Some(1));
+    assert_eq!(
+        violations(&dir),
+        [("ledger_rows".to_owned(), "C-NOROW".to_owned())]
+    );
+
+    let file = s.0.join("add.py");
+    let one = run_xpile(&["program", "comply", file.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        one.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&one.stdout)
+    );
+}

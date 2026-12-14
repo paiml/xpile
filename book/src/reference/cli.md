@@ -267,7 +267,9 @@ xpile program comply [OPTIONS] [TARGET]
 
 Exit codes: `0` pass, `1` fail (violations found), `2` no verdict (empty/missing target, bad usage, or a contract corpus on disk with no `docs/roadmaps/roadmap.yaml`), `3` contract or tool broken.
 
-Violation rules: `parse` and `supported_constructs` check the sources. `proof_bindings` reports a required contract that is missing from the corpus or declares no `lean_theorem:` binding. `ledger_rows` reports a required contract with no row in the roadmap ledger. A target with its own `contracts/` directory requires every contract in it, except one that declares `layer: architectural`.
+Violation rules: `parse` and `supported_constructs` check the sources. `proof_bindings` reports a required contract that is missing from the corpus, declares no `lean_theorem:` binding (an empty value does not count), or is declared by more than one contract file. `ledger_rows` reports a required contract with no row in the roadmap ledger. A roadmap row counts for an id as a whole token: `-V<n>` names the same contract, and any other suffix (`-2`, `-ARITH`, `-queued`) does not. A target with its own `contracts/` directory requires every contract in it, except one that declares `layer: architectural` under `metadata.xpile` (or a top-level `xpile:` key); the same text inside a `description:` block does not count.
+
+The whole-project rule applies to a directory target only. A file target is checked against the contracts its sources require, so the same project can pass as a file and fail as a directory. An unreadable roadmap ledger is exit `3`; a missing one is exit `2`.
 
 ## `xpile help`
 

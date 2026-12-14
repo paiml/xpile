@@ -230,9 +230,56 @@ fn find_contracts(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// A contract that DECLARES `layer: architectural` has no roadmap row by design.
+/// A contract that DECLARES `layer: architectural` has no roadmap row by design. The declaration
+/// is the `layer` key of an `xpile:` mapping, at the top level or under `metadata:` (where the
+/// corpus puts it). The YAML is walked by indentation, so the same text inside a block scalar
+/// (a `description: |` body) or under any other key does not count.
 fn architectural(yaml: &str) -> bool {
-    yaml.lines().any(|l| l.trim() == "layer: architectural")
+    // (indent, key) of each mapping key enclosing the current line, outermost first.
+    let mut keys: Vec<(usize, &str)> = Vec::new();
+    // Indent of the key whose block scalar body is being skipped.
+    let mut scalar: Option<usize> = None;
+    for line in yaml.lines() {
+        let body = line.trim_start();
+        let indent = line.len() - body.len();
+        if body.is_empty() || scalar.is_some_and(|s| indent > s) {
+            continue;
+        }
+        scalar = None;
+        if body.starts_with('#') {
+            continue;
+        }
+        keys.retain(|&(i, _)| i < indent);
+        let Some((key, value)) = body.split_once(':').map(|(k, v)| (k.trim(), v.trim())) else {
+            continue;
+        };
+        if declares_architectural(key, value, &keys) {
+            return true;
+        }
+        scalar = block_scalar_indent(value, indent);
+        keys.push((indent, key));
+    }
+    false
+}
+
+/// True for the `layer: architectural` line itself, when its enclosing keys are exactly `xpile`
+/// (top level) or `metadata` then `xpile`.
+fn declares_architectural(key: &str, value: &str, keys: &[(usize, &str)]) -> bool {
+    let scope_ok = matches!(keys, [(_, "xpile")] | [(_, "metadata"), (_, "xpile")]);
+    key == "layer" && value == "architectural" && scope_ok
+}
+
+/// `Some(indent)` when `value` opens a YAML block scalar (`|`, `>`, with chomping marks).
+fn block_scalar_indent(value: &str, indent: usize) -> Option<usize> {
+    matches!(value, "|" | ">" | "|-" | ">-" | "|+" | ">+").then_some(indent)
+}
+
+/// True when the contract declares a `lean_theorem:` with a value. An empty value, or one that is
+/// only quotes, names no theorem and is not a binding.
+fn lean_bound(yaml: &str) -> bool {
+    yaml.lines()
+        .filter_map(|l| l.trim_start().strip_prefix("lean_theorem:"))
+        .any(|v| !v.trim().trim_matches(['"', '\'']).trim().is_empty())
 }
 
 /// The corpus rules of UG-S2. `proof_bindings`: every needed contract is in the corpus and
@@ -257,49 +304,89 @@ fn check_contracts(path: &Path, req: &BTreeSet<String>, vios: &mut Vec<Vio>) -> 
     if corpus.is_empty() {
         return Err((3, "empty contract corpus".to_owned()));
     }
-    let cmap: BTreeMap<String, String> = corpus
-        .into_iter()
-        .filter_map(|(_, y)| extract_metadata_id(&y).map(|id| (id, y)))
-        .collect();
+    let cmap = corpus_by_id(corpus);
+    let need = needed_ids(req, &cmap, local);
+    for id in &need {
+        binding_violations(id, cmap.get(id), vios);
+    }
+    match &found {
+        Some(cp) => ledger_violations(cp, &need, vios),
+        None => Ok(()),
+    }
+}
+
+/// Every copy of an id is kept. Which file declares an id must never decide the verdict, so a
+/// duplicated id is checked as a whole, not by whichever copy sorts last.
+fn corpus_by_id(corpus: Vec<(String, String)>) -> BTreeMap<String, Vec<String>> {
+    let mut cmap: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (_, y) in corpus {
+        if let Some(id) = extract_metadata_id(&y) {
+            cmap.entry(id).or_default().push(y);
+        }
+    }
+    cmap
+}
+
+/// The required ids, plus, in a project, every id with a copy that does not declare itself
+/// architectural.
+fn needed_ids(
+    req: &BTreeSet<String>,
+    cmap: &BTreeMap<String, Vec<String>>,
+    local: bool,
+) -> BTreeSet<String> {
     let mut need = req.clone();
     if local {
         need.extend(
             cmap.iter()
-                .filter(|(_, y)| !architectural(y))
+                .filter(|(_, ys)| ys.iter().any(|y| !architectural(y)))
                 .map(|(id, _)| id.clone()),
         );
     }
-    for id in &need {
-        match cmap.get(id) {
-            None => vios.push(("proof_bindings", id.clone(), "missing contract".into())),
-            Some(y)
-                if !y
-                    .lines()
-                    .any(|l| l.trim_start().starts_with("lean_theorem:")) =>
-            {
-                vios.push((
-                    "proof_bindings",
-                    id.clone(),
-                    "no lean_theorem binding".into(),
-                ))
-            }
-            Some(_) => {}
-        }
+    need
+}
+
+/// `proof_bindings` for one needed id: missing, declared more than once, or a copy with no
+/// `lean_theorem` value.
+fn binding_violations(id: &str, copies: Option<&Vec<String>>, vios: &mut Vec<Vio>) {
+    let Some(ys) = copies else {
+        vios.push(("proof_bindings", id.to_owned(), "missing contract".into()));
+        return;
+    };
+    if ys.len() > 1 {
+        let msg = format!("declared by {} contract files", ys.len());
+        vios.push(("proof_bindings", id.to_owned(), msg));
     }
-    if let Some(cp) = &found {
-        let rp = cp
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join("docs/roadmaps/roadmap.yaml");
-        if !rp.exists() {
-            return Err((2, format!("missing roadmap: {}", rp.display())));
-        }
-        let rt = fs::read_to_string(&rp)
-            .map_err(|_| (3, format!("failed to read roadmap: {}", rp.display())))?;
-        for id in &need {
-            if scan_roadmap_for_id(&rt, id).is_empty() {
-                vios.push(("ledger_rows", id.clone(), "missing attestation".into()));
-            }
+    if ys.iter().any(|y| !lean_bound(y)) {
+        vios.push((
+            "proof_bindings",
+            id.to_owned(),
+            "no lean_theorem binding".into(),
+        ));
+    }
+}
+
+/// `ledger_rows`: the roadmap beside the project's `contracts/` must exist (exit 2), be readable
+/// (exit 3), and hold a row for every needed id.
+fn ledger_violations(
+    cp: &Path,
+    need: &BTreeSet<String>,
+    vios: &mut Vec<Vio>,
+) -> Result<(), ErrRes> {
+    let rp = cp
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("docs/roadmaps/roadmap.yaml");
+    // `try_exists` separates "not there" (exit 2) from "cannot tell" (EACCES, exit 3).
+    match rp.try_exists() {
+        Ok(true) => {}
+        Ok(false) => return Err((2, format!("missing roadmap: {}", rp.display()))),
+        Err(_) => return Err((3, format!("failed to read roadmap: {}", rp.display()))),
+    }
+    let rt = fs::read_to_string(&rp)
+        .map_err(|_| (3, format!("failed to read roadmap: {}", rp.display())))?;
+    for id in need {
+        if scan_roadmap_for_id(&rt, id).is_empty() {
+            vios.push(("ledger_rows", id.clone(), "missing attestation".into()));
         }
     }
     Ok(())
