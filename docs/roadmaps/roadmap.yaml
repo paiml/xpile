@@ -27514,3 +27514,22 @@ SCOPE, honestly. The published crate is unaffected — one tree, one target dir,
   - kind:code
   notes: null
   epic: 2124
+- id: PMAT-2196
+  github_issue: 2196
+  item_type: task
+  title: 'readme-shape falsifier and non-blocking readme-shape check'
+  status: inprogress
+  priority: medium
+  assigned_to: null
+  created: 2026-12-14T00:00:00Z
+  updated: 2026-12-14T11:05:00Z
+  spec: null
+  acceptance_criteria:
+  - 'Non-blocking readme-shape workflow and falsifier script cover unrun-claim and missing-frontmatter cases; FALSIFY-RDM-001 and FALSIFY-RDM-002 declare NO RUNNABLE FALSIFIER (PMAT-2196) pending #2195.'
+  phases: []
+  subtasks: []
+  estimated_effort: null
+  labels:
+  - kind:code
+  notes: null
+  epic: 2193

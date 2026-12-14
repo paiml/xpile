@@ -1,0 +1,32 @@
+name: readme-shape
+
+# Non-blocking check (xpile#2196). This workflow cannot block anything: it is not a required
+# status check, it has no `pull_request` or `push` trigger, and it is not wired into the merge
+# path for `contracts/readme-root.yaml`. It runs the readme-shape falsifier against README.md on
+# demand and weekly. A red run is information for the maintainers, not a merge gate.
+#
+# Expected to fail until the README rewrite (xpile#2195) lands: the baseline is stale.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  readme-shape:
+    name: readme-shape
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pv-readme (aprender-contracts-cli, pinned as in ci.yml)
+        run: cargo install aprender-contracts-cli --locked --version 0.68.2
+
+      - name: Verify pv-readme in-step
+        run: $HOME/.cargo/bin/pv-readme --version
+
+      - name: Run readme-shape falsifier
+        run: sh crates/xpile/tests/fixtures/readme-shape/readme-shape-falsifier.sh "$HOME/.cargo/bin/pv-readme" contracts README.md

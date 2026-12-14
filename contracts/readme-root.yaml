@@ -11,7 +11,7 @@
 # Same shape and checker as paiml/forjar#1017, paiml/bashrs#512 and paiml/paiml-mcp-agent-toolkit#1757.
 #
 # KIND: pattern. One shape over one focus node. The README rewrite that satisfies this shape is xpile#2195;
-# the falsifier script and its LAB-only workflow are xpile#2196. Until those land, nothing runs this shape.
+# the falsifier script and its non-blocking workflow are xpile#2196. Until those land, nothing runs this shape.
 name: readme-root
 version: "1.0.0"
 scope: >
@@ -77,12 +77,16 @@ falsification_tests:
       adding a bash fence to README.md whose command no workflow runs makes `pv-readme --check` exit 1 naming
       `readme:verifiedCommand unresolved: <cmd>`; relabelling it `text` makes it pass again
     test: |
-      NO RUNNABLE FALSIFIER (PMAT-2196): tests/readme-shape-falsifier.sh lands with xpile#2196.
+      NO RUNNABLE FALSIFIER (PMAT-2196): `crates/xpile/tests/fixtures/readme-shape/readme-shape-falsifier.sh`
+      runs this case via `pv-readme` in the non-blocking `readme-shape` workflow (xpile#2196);
+      its green run depends on the README rewrite (xpile#2195).
     if_fails: the README can advertise a command nothing has ever run
   - id: FALSIFY-RDM-002
     rule: a README without its frontmatter is refused
     prediction: >
       removing the `kind:` line, or the whole frontmatter, makes `pv-readme --check` exit 1
     test: |
-      NO RUNNABLE FALSIFIER (PMAT-2196): tests/readme-shape-falsifier.sh lands with xpile#2196.
+      NO RUNNABLE FALSIFIER (PMAT-2196): `crates/xpile/tests/fixtures/readme-shape/readme-shape-falsifier.sh`
+      runs this case via `pv-readme` in the non-blocking `readme-shape` workflow (xpile#2196);
+      its green run depends on the README rewrite (xpile#2195).
     if_fails: the README can drop the facts the shape grades and still pass

@@ -22,6 +22,12 @@ Work merged after the `v0.1.619` tag is cut lands here.
   `README.md` must satisfy at the repository root. The contract is tagged with its
   `id` and `xpile.layer` so the contract-ledger gates see it (PMAT-1461).
 
+### `contracts/readme-root.yaml` readme-shape falsifier and non-blocking check (xpile#2196, PMAT-2196)
+
+- Added the `readme-shape` falsifier script (`crates/xpile/tests/fixtures/readme-shape/readme-shape-falsifier.sh`)
+  and non-blocking workflow, and recorded `FALSIFY-RDM-001`/`FALSIFY-RDM-002` as declared
+  `NO RUNNABLE FALSIFIER` entries pending the README rewrite (xpile#2196, PMAT-2196).
+
 ## [0.1.619] - 2026-11-15
 
 Work merged after the `v0.1.618` tag was cut. These entries were written into the
