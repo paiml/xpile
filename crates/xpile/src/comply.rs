@@ -25,8 +25,12 @@ pub(crate) struct Args {
     format: String,
     #[arg(long)]
     json: bool,
+    /// Check a built-in good and planted-bad fixture instead of a target (exit 3 if either is wrong).
+    #[arg(long, conflicts_with = "input")]
+    self_test: bool,
 }
 type Vio = (&'static str, String, String);
+type Verdict = (usize, Vec<String>, Vec<Vio>);
 type State = (BTreeSet<String>, Vec<Vio>);
 type ErrRes = (i32, String);
 type Srcs<'a> = Result<Vec<(&'a dyn Frontend, PathBuf, String)>, ErrRes>;
@@ -37,37 +41,15 @@ fn read_err(p: &Path) -> ErrRes {
 }
 /// Execute `xpile program comply` and return exit code (0/1/2/3).
 pub(crate) fn run(session: &TranspileSession, args: Args) -> i32 {
+    if args.self_test {
+        return self_test(session);
+    }
     let json = args.json || args.format == "json";
     let p = args.input.as_deref();
     let label = p.map_or_else(String::new, |x| x.display().to_string());
-    let res: Result<(usize, Vec<String>, Vec<Vio>), ErrRes> = (|| {
-        let path = p.ok_or((2, "missing target path".to_owned()))?;
-        let t = parse_target(&args.target).map_err(|_| (2, "unknown target".to_owned()))?;
-        let hw = parse_hardware(args.hardware.as_deref())
-            .map_err(|_| (2, "invalid hardware".to_owned()))?;
-        match (t, &hw) {
-            (Target::Ptx, None) => return Err((2, "--hardware required for ptx".to_owned())),
-            (Target::Ptx, _) | (_, None) => {}
-            (_, Some(_)) => return Err((2, "--hardware is for ptx only".to_owned())),
-        }
-        let sources = sources_for(session, path)?;
-        let be = session.backends.iter().find(|b| b.targets().contains(&t));
-        let be = be.ok_or((3, "missing backend".to_owned()))?.as_ref();
-        let cfg = BackendConfig {
-            target: t,
-            profile: RustOut,
-            hardware: hw,
-            emit_contracts: true,
-        };
-        let mut st: State = (BTreeSet::new(), Vec::new());
-        for (fe, src, body) in &sources {
-            check_one((*fe, be, &cfg), src, body, &mut st)?;
-        }
-        check_contracts(path, &st.0, &mut st.1)?;
-        st.1.sort();
-        st.1.dedup();
-        Ok((sources.len(), st.0.into_iter().collect(), st.1))
-    })();
+    let res = p
+        .ok_or((2, "missing target path".to_owned()))
+        .and_then(|path| evaluate(session, path, &args.target, args.hardware.as_deref()));
     let (c, f, r, v) = match res {
         Ok((f, r, v)) => (i32::from(!v.is_empty()), f, r, v),
         Err((c, m)) => {
@@ -390,6 +372,174 @@ fn ledger_violations(
         }
     }
     Ok(())
+}
+
+/// One verdict for `path`: files checked, required contract ids, violations. `run` and
+/// `--self-test` both call this, so the self-test runs the rules a real run runs.
+fn evaluate(
+    session: &TranspileSession,
+    path: &Path,
+    target: &str,
+    hardware: Option<&str>,
+) -> Result<Verdict, ErrRes> {
+    let t = parse_target(target).map_err(|_| (2, "unknown target".to_owned()))?;
+    let hw = parse_hardware(hardware).map_err(|_| (2, "invalid hardware".to_owned()))?;
+    match (t, &hw) {
+        (Target::Ptx, None) => return Err((2, "--hardware required for ptx".to_owned())),
+        (Target::Ptx, _) | (_, None) => {}
+        (_, Some(_)) => return Err((2, "--hardware is for ptx only".to_owned())),
+    }
+    let sources = sources_for(session, path)?;
+    let be = session.backends.iter().find(|b| b.targets().contains(&t));
+    let be = be.ok_or((3, "missing backend".to_owned()))?.as_ref();
+    let cfg = BackendConfig {
+        target: t,
+        profile: RustOut,
+        hardware: hw,
+        emit_contracts: true,
+    };
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    for (fe, src, body) in &sources {
+        check_one((*fe, be, &cfg), src, body, &mut st)?;
+    }
+    check_contracts(path, &st.0, &mut st.1)?;
+    st.1.sort();
+    st.1.dedup();
+    Ok((sources.len(), st.0.into_iter().collect(), st.1))
+}
+
+/// The good fixture: one contract with a binding, a roadmap row, and a source that requires it.
+const SELF_INT: &str = "metadata:\n  id: C-PY-INT-ARITH\nequations:\n  add:\n    lean_theorem: \"X.add\"\n    lean_file: \"contracts/lean/P.lean\"\n";
+const SELF_ADD: &str = "def add(a: int, b: int) -> int:\n    return a + b\n";
+const SELF_BASE: [(&str, &str); 2] = [("contracts/c-int.yaml", SELF_INT), ("add.py", SELF_ADD)];
+const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n";
+/// Planted faults, one per rule: the rule that must report it, the file, its body, and the
+/// subject it is reported under (a file name, or a contract id).
+const SELF_FAULTS: [(&str, &str, &str, &str); 4] = [
+    (
+        "parse",
+        "a_parse.py",
+        "def broken(:\n    return 1\n",
+        "a_parse.py",
+    ),
+    (
+        "supported_constructs",
+        "b_lower.py",
+        "class F:\n    def __init__(self):\n        self.cb = lambda z: z + 1\n",
+        "b_lower.py",
+    ),
+    (
+        "proof_bindings",
+        "contracts/c-nobind.yaml",
+        "metadata:\n  id: C-NOBIND\nequations:\n  f:\n    lean_file: \"contracts/lean/P.lean\"\n",
+        "C-NOBIND",
+    ),
+    (
+        "ledger_rows",
+        "contracts/c-norow.yaml",
+        "metadata:\n  id: C-NOROW\nequations:\n  g:\n    lean_theorem: \"X.g\"\n",
+        "C-NOROW",
+    ),
+];
+
+/// Removes the self-test directory when the check ends, on every path.
+struct Cleanup(PathBuf);
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Writes fixture files under `dir`; one that cannot be written means the tool is broken (exit 3).
+fn write_fixture(dir: &Path, files: &[(&str, &str)]) -> Result<(), ErrRes> {
+    for (rel, body) in files {
+        let p = dir.join(rel);
+        let made = p
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(&p, body));
+        made.map_err(|_| (3, "self-test fixture".to_owned()))?;
+    }
+    Ok(())
+}
+
+/// A violation's subject with the fixture directory cut off, so no temporary path is reported.
+fn subject_in(subject: &str, dir: &Path) -> String {
+    let prefix = format!("{}/", dir.display());
+    subject.strip_prefix(&prefix).unwrap_or(subject).to_owned()
+}
+
+/// `--self-test`: the good fixture must have no violation, and the planted-bad fixture must report
+/// exactly its planted faults, each under its own rule. A mismatch is a broken tool (exit 3).
+fn self_test(session: &TranspileSession) -> i32 {
+    let root = std::env::temp_dir().join(format!("xpile-comply-self-test-{}", std::process::id()));
+    if fs::create_dir(&root).is_err() {
+        println!("xpile program comply --self-test: fail\n  - private directory: unavailable");
+        return 3;
+    }
+    let _cleanup = Cleanup(root.clone());
+    match self_test_checks(session, &root) {
+        Ok((code, report)) => {
+            print!("{report}");
+            code
+        }
+        Err((_, m)) => {
+            println!("xpile program comply --self-test: fail\n  - {m}");
+            3
+        }
+    }
+}
+
+fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, String), ErrRes> {
+    let (good, bad) = (root.join("good"), root.join("bad"));
+    let mut good_files = SELF_BASE.to_vec();
+    good_files.push(("docs/roadmaps/roadmap.yaml", SELF_LEDGER));
+    // The bad project lists C-NOBIND in its roadmap, so its only ledger gap is C-NOROW.
+    let bad_ledger = format!("{SELF_LEDGER}- id: PMAT-2\n  c: C-NOBIND\n");
+    let mut bad_files = SELF_BASE.to_vec();
+    bad_files.push(("docs/roadmaps/roadmap.yaml", bad_ledger.as_str()));
+    bad_files.extend(SELF_FAULTS.iter().map(|f| (f.1, f.2)));
+    write_fixture(&good, &good_files)?;
+    write_fixture(&bad, &bad_files)?;
+
+    let mut ok = matches!(evaluate(session, &good, "rust", None), Ok((_, _, v)) if v.is_empty());
+    let mut rep = format!(
+        "  - good fixture: {}\n",
+        if ok { "no violation" } else { "FAILED" }
+    );
+    let got: BTreeSet<(String, String)> = match evaluate(session, &bad, "rust", None) {
+        Ok((_, _, v)) => v
+            .into_iter()
+            .map(|(r, s, _)| (r.to_owned(), subject_in(&s, &bad)))
+            .collect(),
+        Err(_) => BTreeSet::new(),
+    };
+    let want: BTreeSet<(String, String)> = SELF_FAULTS
+        .iter()
+        .map(|f| (f.0.to_owned(), f.3.to_owned()))
+        .collect();
+    for (rule, file, _, subject) in SELF_FAULTS {
+        let hit = got.contains(&(rule.to_owned(), subject.to_owned()));
+        ok &= hit;
+        _ = writeln!(
+            rep,
+            "  - planted {rule} ({file}): {}",
+            if hit { "reported" } else { "missing" }
+        );
+    }
+    let exact = got == want;
+    ok &= exact;
+    _ = writeln!(
+        rep,
+        "  - no other violation: {}",
+        if exact { "yes" } else { "NO" }
+    );
+    let head = if ok { "pass" } else { "fail" };
+    Ok((
+        if ok { 0 } else { 3 },
+        format!("xpile program comply --self-test: {head}\n{rep}"),
+    ))
 }
 
 fn render(res: (i32, usize, &[String], &[Vio]), tp: (&str, &str), json: bool) -> String {
