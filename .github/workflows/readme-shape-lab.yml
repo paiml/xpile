@@ -26,7 +26,7 @@ jobs:
         run: cargo install aprender-contracts-cli --locked --version 0.68.2
 
       - name: Verify pv-readme in-step
-        run: "$HOME/.cargo/bin/pv-readme" --version
+        run: $HOME/.cargo/bin/pv-readme --version
 
       - name: Run readme-shape falsifier
         run: sh crates/xpile/tests/fixtures/readme-shape/readme-shape-falsifier.sh "$HOME/.cargo/bin/pv-readme" contracts README.md
