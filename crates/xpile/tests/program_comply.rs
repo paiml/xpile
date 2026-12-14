@@ -278,3 +278,387 @@ fn broken_symlink_target_exits_three() {
     let dir_out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
     assert_eq!(dir_out.status.code(), Some(3));
 }
+
+#[cfg(unix)]
+#[test]
+fn unreadable_subdir_exits_three_and_symlink_loop_does_not_hang() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let s_perm = Scratch::new("perm-sub");
+    s_perm.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let locked = s_perm.0.join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("inner.py"), "def x() -> int:\n    return 1\n").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _guard = Restore(locked.clone());
+
+    if fs::read_dir(&locked).is_err() {
+        let out = run_xpile(&["program", "comply", s_perm.0.to_str().unwrap(), "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "unreadable subdir must exit 3, got {:?}: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+        assert_eq!(doc["verdict"], "error");
+        assert_eq!(doc["exit_code"], 3);
+    }
+
+    let s_loop = Scratch::new("sym-loop");
+    s_loop.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    std::os::unix::fs::symlink(".", s_loop.0.join("loop")).expect("create dir symlink loop");
+    let loop_out = run_xpile(&["program", "comply", s_loop.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        loop_out.status.code(),
+        Some(3),
+        "directory symlink loop must be a reported error, got {:?}: {}",
+        loop_out.status.code(),
+        String::from_utf8_lossy(&loop_out.stdout)
+    );
+    let ldoc: Value = serde_json::from_slice(&loop_out.stdout).expect("valid JSON");
+    assert_eq!(ldoc["verdict"], "error");
+
+    let self_link = s_loop.0.join("self_loop.py");
+    std::os::unix::fs::symlink(&self_link, &self_link).expect("create self symlink loop");
+    let self_out = run_xpile(&["program", "comply", self_link.to_str().unwrap(), "--json"]);
+    assert_eq!(self_out.status.code(), Some(3));
+}
+
+#[test]
+fn hardware_flag_supports_ptx_and_rejects_non_ptx_or_invalid() {
+    let s = Scratch::new("ptx-hw");
+    let py = s.write(
+        "kernel.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let path = py.to_str().unwrap();
+
+    for hw in ["ptx", "ptx:sm_89"] {
+        let ok = run_xpile(&[
+            "program",
+            "comply",
+            path,
+            "--target",
+            "ptx",
+            "--hardware",
+            hw,
+            "--json",
+        ]);
+        assert_eq!(
+            ok.status.code(),
+            Some(0),
+            "ptx with --hardware {hw} must exit 0: {}",
+            String::from_utf8_lossy(&ok.stdout)
+        );
+        let doc: Value = serde_json::from_slice(&ok.stdout).expect("valid JSON");
+        assert_eq!(doc["verdict"], "pass");
+        assert_eq!(doc["target"], "ptx");
+    }
+
+    for args in [
+        vec![
+            "program",
+            "comply",
+            path,
+            "--target",
+            "rust",
+            "--hardware",
+            "ptx",
+        ],
+        vec!["program", "comply", path, "--target", "ptx"],
+        vec![
+            "program",
+            "comply",
+            path,
+            "--target",
+            "ptx",
+            "--hardware",
+            "bogus",
+        ],
+    ] {
+        let bad = run_xpile(&args);
+        assert_eq!(
+            bad.status.code(),
+            Some(2),
+            "`xpile {}` must exit 2: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&bad.stdout)
+        );
+    }
+
+    let multi = s.write(
+        "two.py",
+        "def f(a: int) -> int:\n    return a\ndef g(b: int) -> int:\n    return b\n",
+    );
+    let fail = run_xpile(&[
+        "program",
+        "comply",
+        multi.to_str().unwrap(),
+        "--target",
+        "ptx",
+        "--hardware",
+        "ptx",
+        "--json",
+    ]);
+    assert_eq!(fail.status.code(), Some(1));
+    let fdoc: Value = serde_json::from_slice(&fail.stdout).expect("valid JSON");
+    assert_eq!(fdoc["violations"][0]["rule"], "supported_constructs");
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_symlink_is_followed_as_on_main() {
+    let s = Scratch::new("dir-link");
+    s.write(
+        "proj/a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    s.write(
+        "shared/b_ok.py",
+        "def sub(a: int, b: int) -> int:\n    return a - b\n",
+    );
+    std::os::unix::fs::symlink(s.0.join("shared"), s.0.join("proj/link")).expect("create link");
+
+    let out = run_xpile(&[
+        "program",
+        "comply",
+        s.0.join("proj").to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "a directory symlink to a readable tree must be followed, got {:?}: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "pass");
+    assert_eq!(doc["files_checked"], 2);
+}
+
+#[test]
+fn extensionless_files_are_not_selected_as_on_main() {
+    let s = Scratch::new("extless");
+    s.write(
+        "a.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    s.write("Makefile", "all:\n\techo hi\n");
+
+    let dir = s.0.to_str().unwrap();
+    let out = run_xpile(&["program", "comply", dir, "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "an extensionless Makefile must not be parsed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["files_checked"], 1);
+
+    // A root file with no source extension is checked when a frontend claims it, as on
+    // main's root fallback: the Makefile is parsed and its syntax violation is reported.
+    let root = s.0.join("Makefile");
+    let root_out = run_xpile(&["program", "comply", root.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        root_out.status.code(),
+        Some(1),
+        "a root Makefile claimed by a frontend must be checked, got {:?}: {}",
+        root_out.status.code(),
+        String::from_utf8_lossy(&root_out.stdout)
+    );
+    let root_doc: Value = serde_json::from_slice(&root_out.stdout).expect("valid JSON");
+    assert_eq!(root_doc["files_checked"], 1);
+    assert_eq!(root_doc["violations"][0]["rule"], "parse");
+}
+
+#[test]
+fn whitespace_only_source_is_selected_then_dropped_as_on_main() {
+    // Main's `collect_source_files` selects `ws.py`, then its content filter drops any
+    // file whose body is blank, so it is not counted and not checked. Pinned to main.
+    let s = Scratch::new("whitespace");
+    s.write(
+        "a.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    s.write("ws.py", "   \n\t\n");
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "a blank source must not fail the run: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["files_checked"], 1);
+    assert_eq!(doc["violations"].as_array().unwrap().len(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn fifo_with_source_extension_exits_three_and_is_not_opened() {
+    let s = Scratch::new("fifo");
+    s.write(
+        "a.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let fifo = s.0.join("fifo.py");
+    let made = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("run mkfifo");
+    assert!(made.success(), "mkfifo failed");
+
+    let dir_out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        dir_out.status.code(),
+        Some(3),
+        "a FIFO with a source extension must exit 3, got {:?}: {}",
+        dir_out.status.code(),
+        String::from_utf8_lossy(&dir_out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&dir_out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "error");
+
+    let root_out = run_xpile(&["program", "comply", fifo.to_str().unwrap(), "--json"]);
+    assert_eq!(root_out.status.code(), Some(3));
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_loop_without_source_extension_exits_three() {
+    // A self-looping link with no source extension is not a source, but its stat fails with
+    // a loop error. That is an error, not a skip.
+    let s = Scratch::new("loop-noext");
+    s.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let looped = s.0.join("loop");
+    std::os::unix::fs::symlink(&looped, &looped).expect("create self loop");
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "a self-looping link must not be skipped: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "error");
+    let msg = doc["violations"][0]["message"].as_str().unwrap();
+    assert!(
+        msg.contains(&*looped.display().to_string()),
+        "the error must name the path: {msg}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn unsearchable_dir_with_bad_source_exits_three_and_names_it() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let s = Scratch::new("unsearchable");
+    s.write(
+        "a_ok.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    let locked = s.0.join("locked");
+    // The entry `inner` has no source extension: on head its failed stat is a silent skip.
+    fs::create_dir_all(locked.join("inner")).unwrap();
+    fs::write(
+        locked.join("inner").join("bad.py"),
+        "def broken(:\n    return 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _guard = Restore(locked.clone());
+
+    // Readable but not searchable: the entries are listed but cannot be stat'ed. A process
+    // that can search the directory anyway (root) cannot exercise this case, so it is skipped.
+    if fs::metadata(locked.join("inner")).is_ok() {
+        eprintln!("skipped: this process can search a 0600 directory (running as root?)");
+        return;
+    }
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "a bad source in an unsearchable dir must not pass: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["verdict"], "error");
+    let msg = doc["violations"][0]["message"].as_str().unwrap();
+    assert!(msg.contains("inner"), "the error must name the path: {msg}");
+}
+
+#[cfg(unix)]
+#[test]
+fn target_under_regular_file_exits_two_as_on_main() {
+    let s = Scratch::new("under-file");
+    s.write("file.txt", "hello\n");
+    let child = s.0.join("file.txt").join("child");
+
+    let out = run_xpile(&["program", "comply", child.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a target under a regular file must exit 2, got {:?}: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(
+        doc["violations"][0]["message"],
+        "target path does not exist"
+    );
+}
+
+#[test]
+fn hidden_file_is_skipped_as_on_main() {
+    // Pins main's behaviour: `walk_dir` on main skips every entry whose name starts
+    // with `.`, files included. This passes on head and must keep passing.
+    let s = Scratch::new("hidden");
+    s.write(
+        "a.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    );
+    s.write(".bad.py", "def broken(:\n    return 1\n");
+
+    let out = run_xpile(&["program", "comply", s.0.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(doc["files_checked"], 1);
+}
