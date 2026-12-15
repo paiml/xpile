@@ -672,6 +672,27 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
             "  - directory symlink loop is refused on revisit: {walk_loop}"
         );
     }
+    // A directory whose listing is refused is an error (exit 3), not an empty directory (exit 2).
+    // A process that can read a mode-000 directory (root) cannot measure this, and says so.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = root.join("locked");
+        fs::create_dir_all(&locked).map_err(|_| (3, "self-test fixture".to_owned()))?;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))
+            .map_err(|_| (3, "self-test fixture".to_owned()))?;
+        let measurable = fs::read_dir(&locked).is_err();
+        let refused = measurable && matches!(evaluate(session, &locked, "rust", None), Err((3, _)));
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))
+            .map_err(|_| (3, "self-test fixture".to_owned()))?;
+        ok &= !measurable || refused;
+        let state = if measurable {
+            refused.to_string()
+        } else {
+            "not measured (readable by this user)".to_owned()
+        };
+        _ = writeln!(rep, "  - unreadable directory exits 3: {state}");
+    }
     let no_corpus = matches!(evaluate(session, &nocorpus, "rust", None), Err((3, _)));
     ok &= no_corpus;
     _ = writeln!(rep, "  - empty contract corpus exits 3: {no_corpus}");
