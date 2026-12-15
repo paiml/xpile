@@ -196,8 +196,7 @@ fn check_one(ctx: Ctx<'_>, src: &Path, body: &str, st: &mut State) -> Result<(),
     Ok(())
 }
 /// The `contracts/` directory of `start`'s own project: the nearest ancestor (itself included)
-/// holding one, searched no further than the repository root (`.git`). Never the working
-/// directory, so the verdict does not depend on where xpile is run.
+/// holding one, no further than the repository root. Never the working directory.
 fn find_contracts(start: &Path) -> Option<PathBuf> {
     let abs = fs::canonicalize(start).ok()?;
     for a in abs.ancestors() {
@@ -238,7 +237,7 @@ fn architectural(yaml: &str) -> bool {
         if declares_architectural(key, value, &keys) {
             return true;
         }
-        scalar = block_scalar_indent(value, indent);
+        scalar = matches!(value, "|" | ">" | "|-" | ">-" | "|+" | ">+").then_some(indent);
         keys.push((indent, key));
     }
     false
@@ -249,11 +248,6 @@ fn architectural(yaml: &str) -> bool {
 fn declares_architectural(key: &str, value: &str, keys: &[(usize, &str)]) -> bool {
     let scope_ok = matches!(keys, [(_, "xpile")] | [(_, "metadata"), (_, "xpile")]);
     key == "layer" && value == "architectural" && scope_ok
-}
-
-/// `Some(indent)` when `value` opens a YAML block scalar (`|`, `>`, with chomping marks).
-fn block_scalar_indent(value: &str, indent: usize) -> Option<usize> {
-    matches!(value, "|" | ">" | "|-" | ">-" | "|+" | ">+").then_some(indent)
 }
 
 /// True when the contract declares a `lean_theorem:` with a value. An empty value, or one that is
@@ -297,8 +291,7 @@ fn check_contracts(path: &Path, req: &BTreeSet<String>, vios: &mut Vec<Vio>) -> 
     }
 }
 
-/// Every copy of an id is kept. Which file declares an id must never decide the verdict, so a
-/// duplicated id is checked as a whole, not by whichever copy sorts last.
+/// Every copy of an id is kept, so a duplicated id is checked as a whole, not by one copy.
 fn corpus_by_id(corpus: Vec<(String, String)>) -> BTreeMap<String, Vec<String>> {
     let mut cmap: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (_, y) in corpus {
@@ -520,7 +513,6 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     bad_files.extend(SELF_FAULTS.iter().map(|f| (f.1, f.2)));
     write_fixture(&good, &good_files)?;
     write_fixture(&bad, &bad_files)?;
-    // A project with a contracts/ directory and no roadmap: a usage-level exit 2.
     write_fixture(&noroad, &SELF_BASE)?;
 
     let mut ok = matches!(evaluate(session, &good, "rust", None), Ok((_, _, v)) if v.is_empty());
