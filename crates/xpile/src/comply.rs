@@ -400,7 +400,7 @@ fn evaluate(
 const SELF_INT: &str = "metadata:\n  id: C-PY-INT-ARITH\nequations:\n  add:\n    lean_theorem: \"X.add\"\n    lean_file: \"contracts/lean/P.lean\"\n";
 const SELF_ADD: &str = "def add(a: int, b: int) -> int:\n    return a + b\n";
 const SELF_BASE: [(&str, &str); 2] = [("contracts/c-int.yaml", SELF_INT), ("add.py", SELF_ADD)];
-const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n- id: PMAT-2\n  c: C-NOBIND\n- id: PMAT-3\n  c: C-XLATE-PY-CLASS-TO-STRUCT\n- id: PMAT-4\n  c: C-EMPTY\n- id: PMAT-5\n  c: C-EMPTY-SQ\n";
+const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n- id: PMAT-2\n  c: C-NOBIND\n- id: PMAT-3\n  c: C-XLATE-PY-CLASS-TO-STRUCT\n- id: PMAT-4\n  c: C-EMPTY\n- id: PMAT-5\n  c: C-EMPTY-SQ\n- id: PMAT-6\n  c: C-PREFIX\n";
 const SELF_ARCH: &str = "metadata:\n  id: C-ARCH\n  xpile:\n    layer: architectural\n";
 /// `layer: architectural` under a nested key declares nothing: the contract is needed, with no row.
 const SELF_NESTED: &str = "metadata:\n  id: C-NESTED\nequations:\n  h:\n    layer: architectural\n    lean_theorem: \"X.h\"\n";
@@ -415,9 +415,13 @@ const SELF_EMPTY_SQ: &str = "metadata:\n  id: C-EMPTY-SQ\nequations:\n  k:\n    
 /// Keys under `metadata: xpile:` other than `layer: architectural` declare nothing: C-KEYS is needed
 /// and has no row. Its `layer: draft` (wrong value) must not exempt it either.
 const SELF_KEYS: &str = "metadata:\n  id: C-KEYS\n  xpile:\n    owner: team\n    layer: draft\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
+/// A `lean_theorem:` that does not start its line (here, a comment) names no binding: C-PREFIX is
+/// needed, has a row, and has a proof-binding fault.
+const SELF_PREFIX: &str =
+    "metadata:\n  id: C-PREFIX\nequations:\n  k:\n    # lean_theorem: \"X.k\"\n";
 /// A broken source under a hidden file, a hidden directory and `target/`: all are skipped, so none is read.
 const SELF_SKIPPED: &str = "def broken(:\n    return 1\n";
-const SELF_FAULTS: [(&str, &str, &str, &str); 12] = [
+const SELF_FAULTS: [(&str, &str, &str, &str); 13] = [
     (
         "parse",
         "a_parse.py",
@@ -480,6 +484,12 @@ const SELF_FAULTS: [(&str, &str, &str, &str); 12] = [
         "C-EMPTY-SQ",
     ),
     ("ledger_rows", "contracts/c-keys.yaml", SELF_KEYS, "C-KEYS"),
+    (
+        "proof_bindings",
+        "contracts/c-prefix.yaml",
+        SELF_PREFIX,
+        "C-PREFIX",
+    ),
 ];
 
 struct Cleanup(PathBuf);
