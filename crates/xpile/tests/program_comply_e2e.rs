@@ -63,6 +63,9 @@ impl Scratch {
             std::env::temp_dir().join(format!("xpile-comply-e2e-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create scratch dir");
+        // An empty `.git` ends `find_contracts`' ancestor walk at this root, so a TMPDIR inside a
+        // checkout cannot leak that checkout's `contracts/` into a scratch verdict.
+        fs::create_dir_all(dir.join(".git")).expect("create scratch .git");
         Self(dir)
     }
 
@@ -109,8 +112,8 @@ fn planted_bad_project_exits_one_and_reports_parse() {
     );
 }
 
-/// Pins `binding_violations`' `lean_bound` check: a `C-PY-INT-ARITH` contract with a theorem
-/// binding and a roadmap row is a complete project, so it passes (0) with no violations.
+/// Pins the bound-true case of `binding_violations`' `lean_bound` check: a `C-PY-INT-ARITH`
+/// contract with a theorem binding and a roadmap row passes (0) with no violations.
 #[test]
 fn clean_project_exits_zero_with_no_violations() {
     let s = Scratch::new("clean");
@@ -132,8 +135,8 @@ fn clean_project_exits_zero_with_no_violations() {
     assert!(reqs.iter().any(|v| v == "C-PY-INT-ARITH"), "reqs: {reqs:?}");
 }
 
-/// Pins `check_one`'s `applicable_contracts` collection: a single file outside any `contracts/`
-/// project (no ledger, no corpus on disk) reports the contract its source requires, and passes.
+/// Pins `run`'s report clause: a single file outside any `contracts/` project (no ledger, no
+/// corpus on disk) reports the contract its source requires, and passes.
 #[test]
 fn single_file_outside_a_project_reports_its_contract_requirements() {
     let s = Scratch::new("single-file");
