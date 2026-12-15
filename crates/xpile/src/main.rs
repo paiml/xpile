@@ -207,6 +207,9 @@ enum Cmd {
         contracts_dir: PathBuf,
         #[arg(long)]
         json: bool,
+        /// Output format, `human` (default) or `json`. `--json` is an alias for `--format json`. If both are given, `--json` wins (same as `program comply`).
+        #[arg(long, default_value = "human", value_parser = ["human", "json"])]
+        format: String,
     },
     /// Hybrid transpile — Phase 1 + Phase 2 of the hybrid flow (§16). Walks a
     /// module directory, dispatches each source file to its frontend, collects
@@ -312,7 +315,8 @@ fn main() -> Result<()> {
         Cmd::Diamond {
             contracts_dir,
             json,
-        } => diamond(&contracts_dir, json),
+            format,
+        } => diamond(&contracts_dir, json || format == "json"),
         Cmd::Hybrid {
             path,
             emit_shims,
