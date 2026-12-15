@@ -423,6 +423,8 @@ const SELF_PREFIX: &str =
 const SELF_SKIPPED: &str = "def broken(:\n    return 1\n";
 /// A source that is only whitespace has no content: a target holding nothing else is empty (exit 2).
 const SELF_BLANK: &str = "   \n\t\n";
+/// An extensionless `Makefile` as the target itself: a frontend claims it, so it is checked (not "empty").
+const SELF_MAKEFILE: &str = "all:\n\techo hi\n";
 const SELF_FAULTS: [(&str, &str, &str, &str); 13] = [
     (
         "parse",
@@ -562,6 +564,8 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
         .map_err(|_| (3, "self-test fixture".to_owned()))?;
     // A whitespace-only source is dropped, so a target holding only such sources is empty (exit 2).
     write_fixture(&blank, &[("add.py", SELF_BLANK)])?;
+    // A root `Makefile` with no source extension is written beside the fixture directories.
+    write_fixture(root, &[("Makefile", SELF_MAKEFILE)])?;
 
     let mut ok = matches!(evaluate(session, &good, "rust", None), Ok((_, _, v)) if v.is_empty());
     let mut rep = format!(
@@ -612,6 +616,13 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let no_blank = matches!(evaluate(session, &blank, "rust", None), Err((2, _)));
     ok &= no_blank;
     _ = writeln!(rep, "  - whitespace-only target exits 2: {no_blank}");
+    // A regular root file with no source extension that a frontend claims is checked, not "empty".
+    let root_file = evaluate(session, &root.join("Makefile"), "rust", None).is_ok();
+    ok &= root_file;
+    _ = writeln!(
+        rep,
+        "  - root file with no source extension is checked: {root_file}"
+    );
     let head = if ok { "pass" } else { "fail" };
     Ok((
         if ok { 0 } else { 3 },
