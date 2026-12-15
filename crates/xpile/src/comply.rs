@@ -566,6 +566,14 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     write_fixture(&blank, &[("add.py", SELF_BLANK)])?;
     // A root `Makefile` with no source extension is written beside the fixture directories.
     write_fixture(root, &[("Makefile", SELF_MAKEFILE)])?;
+    // A roadmap path that is a directory exists but cannot be read as a file: an error (exit 3).
+    let unroad = root.join("unroad");
+    write_fixture(
+        &unroad,
+        &[("contracts/c-int.yaml", SELF_INT), ("add.py", SELF_ADD)],
+    )?;
+    fs::create_dir_all(unroad.join("docs/roadmaps/roadmap.yaml"))
+        .map_err(|_| (3, "self-test fixture".to_owned()))?;
 
     let mut ok = matches!(evaluate(session, &good, "rust", None), Ok((_, _, v)) if v.is_empty());
     let mut rep = format!(
@@ -613,6 +621,9 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let no_corpus = matches!(evaluate(session, &nocorpus, "rust", None), Err((3, _)));
     ok &= no_corpus;
     _ = writeln!(rep, "  - empty contract corpus exits 3: {no_corpus}");
+    let unread = matches!(evaluate(session, &unroad, "rust", None), Err((3, _)));
+    ok &= unread;
+    _ = writeln!(rep, "  - unreadable roadmap exits 3: {unread}");
     let no_blank = matches!(evaluate(session, &blank, "rust", None), Err((2, _)));
     ok &= no_blank;
     _ = writeln!(rep, "  - whitespace-only target exits 2: {no_blank}");
