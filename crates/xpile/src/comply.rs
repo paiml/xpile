@@ -670,6 +670,18 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
         rep,
         "  - duplicate id with an architectural copy is needed: {dup_fault}"
     );
+    // `--hardware` is for ptx alone: with another target it is a usage error (2), and ptx needs it.
+    let hw_other = matches!(evaluate(session, &good, "rust", Some("ptx")),
+        Err((2, m)) if m.as_str() == "--hardware is for ptx only");
+    ok &= hw_other;
+    _ = writeln!(
+        rep,
+        "  - --hardware with a non-ptx target exits 2: {hw_other}"
+    );
+    let hw_none = matches!(evaluate(session, &good, "ptx", None),
+        Err((2, m)) if m.as_str() == "--hardware required for ptx");
+    ok &= hw_none;
+    _ = writeln!(rep, "  - ptx without --hardware exits 2: {hw_none}");
     let head = if ok { "pass" } else { "fail" };
     Ok((
         if ok { 0 } else { 3 },
