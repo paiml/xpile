@@ -641,6 +641,22 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
         ok &= unread_target;
         _ = writeln!(rep, "  - dangling target exits 3: {unread_target}");
     }
+    // A self-referencing entry with no source extension: its stat fails with a loop error, which
+    // is not "not found", so it is refused (exit 3), never skipped as a missing link.
+    #[cfg(unix)]
+    {
+        let looped = root.join("looped");
+        fs::create_dir_all(&looped).map_err(|_| (3, "self-test fixture".to_owned()))?;
+        std::os::unix::fs::symlink("loop", looped.join("loop"))
+            .map_err(|_| (3, "self-test fixture".to_owned()))?;
+        let stat_refused =
+            matches!(evaluate(session, &looped, "rust", None), Err((3, m)) if m.ends_with("loop"));
+        ok &= stat_refused;
+        _ = writeln!(
+            rep,
+            "  - entry with a stat error is refused, not skipped: {stat_refused}"
+        );
+    }
     let no_corpus = matches!(evaluate(session, &nocorpus, "rust", None), Err((3, _)));
     ok &= no_corpus;
     _ = writeln!(rep, "  - empty contract corpus exits 3: {no_corpus}");
