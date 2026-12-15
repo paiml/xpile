@@ -688,6 +688,16 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
         rep,
         "  - root file with no source extension is checked: {root_file}"
     );
+    // A directory named like that root file is not a single-file target: it holds no source, so it
+    // is an empty target (exit 2), never read as a file (exit 3).
+    let dir_named = root.join("dirmake").join("Makefile");
+    fs::create_dir_all(&dir_named).map_err(|_| (3, "self-test fixture".to_owned()))?;
+    let dir_empty = matches!(evaluate(session, &dir_named, "rust", None), Err((2, _)));
+    ok &= dir_empty;
+    _ = writeln!(
+        rep,
+        "  - directory named like a root file is an empty target: {dir_empty}"
+    );
     // A project's own `.git` ends the contracts search: the `contracts/` above it is not its corpus.
     // Without that stop, the outer empty corpus is found and the project fails with exit 3.
     let outer = root.join("outer");
