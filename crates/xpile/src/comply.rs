@@ -211,10 +211,8 @@ fn find_contracts(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// A contract that DECLARES `layer: architectural` has no roadmap row by design. The declaration
-/// is the `layer` key of an `xpile:` mapping, at the top level or under `metadata:` (where the
-/// corpus puts it). The YAML is walked by indentation, so the same text inside a block scalar
-/// (a `description: |` body) or under any other key does not count.
+/// A contract that DECLARES `layer: architectural` has no roadmap row by design: the `layer` key of
+/// an `xpile:` mapping, at the top level or under `metadata:`. Block scalars and other keys do not.
 fn architectural(yaml: &str) -> bool {
     // (indent, key) of each mapping key enclosing the current line, outermost first.
     let mut keys: Vec<(usize, &str)> = Vec::new();
@@ -405,11 +403,9 @@ fn evaluate(
 const SELF_INT: &str = "metadata:\n  id: C-PY-INT-ARITH\nequations:\n  add:\n    lean_theorem: \"X.add\"\n    lean_file: \"contracts/lean/P.lean\"\n";
 const SELF_ADD: &str = "def add(a: int, b: int) -> int:\n    return a + b\n";
 const SELF_BASE: [(&str, &str); 2] = [("contracts/c-int.yaml", SELF_INT), ("add.py", SELF_ADD)];
-const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n";
-/// A contract with `layer: architectural` under `metadata:` and no roadmap row: it is not needed.
+const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n- id: PMAT-2\n  c: C-NOBIND\n- id: PMAT-3\n  c: C-XLATE-PY-CLASS-TO-STRUCT\n";
 const SELF_ARCH: &str = "metadata:\n  id: C-ARCH\n  xpile:\n    layer: architectural\n";
-/// Planted faults: the rule that must report each, the file, its body, and the subject it is
-/// reported under (a file name, or a contract id). A duplicate copy of a bound id is a fault too.
+/// Planted faults: the rule that must report each, its file and body, and its subject.
 const SELF_FAULTS: [(&str, &str, &str, &str); 7] = [
     (
         "parse",
@@ -504,12 +500,8 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let mut good_files = SELF_BASE.to_vec();
     good_files.push(("docs/roadmaps/roadmap.yaml", SELF_LEDGER));
     good_files.push(("contracts/c-arch.yaml", SELF_ARCH));
-    // The bad project lists every needed id but C-NOROW, so its only ledger gap is C-NOROW.
-    let bad_ledger = format!(
-        "{SELF_LEDGER}- id: PMAT-2\n  c: C-NOBIND\n- id: PMAT-3\n  c: C-XLATE-PY-CLASS-TO-STRUCT\n"
-    );
     let mut bad_files = SELF_BASE.to_vec();
-    bad_files.push(("docs/roadmaps/roadmap.yaml", bad_ledger.as_str()));
+    bad_files.push(("docs/roadmaps/roadmap.yaml", SELF_LEDGER));
     bad_files.extend(SELF_FAULTS.iter().map(|f| (f.1, f.2)));
     write_fixture(&good, &good_files)?;
     write_fixture(&bad, &bad_files)?;
@@ -549,11 +541,7 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     );
     let road = matches!(evaluate(session, &noroad, "rust", None), Err((2, _)));
     ok &= road;
-    _ = writeln!(
-        rep,
-        "  - missing roadmap exits 2: {}",
-        if road { "yes" } else { "NO" }
-    );
+    _ = writeln!(rep, "  - missing roadmap exits 2: {road}");
     let head = if ok { "pass" } else { "fail" };
     Ok((
         if ok { 0 } else { 3 },
