@@ -400,16 +400,21 @@ fn evaluate(
 const SELF_INT: &str = "metadata:\n  id: C-PY-INT-ARITH\nequations:\n  add:\n    lean_theorem: \"X.add\"\n    lean_file: \"contracts/lean/P.lean\"\n";
 const SELF_ADD: &str = "def add(a: int, b: int) -> int:\n    return a + b\n";
 const SELF_BASE: [(&str, &str); 2] = [("contracts/c-int.yaml", SELF_INT), ("add.py", SELF_ADD)];
-const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n- id: PMAT-2\n  c: C-NOBIND\n- id: PMAT-3\n  c: C-XLATE-PY-CLASS-TO-STRUCT\n- id: PMAT-4\n  c: C-EMPTY\n";
+const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n- id: PMAT-2\n  c: C-NOBIND\n- id: PMAT-3\n  c: C-XLATE-PY-CLASS-TO-STRUCT\n- id: PMAT-4\n  c: C-EMPTY\n- id: PMAT-5\n  c: C-EMPTY-SQ\n";
 const SELF_ARCH: &str = "metadata:\n  id: C-ARCH\n  xpile:\n    layer: architectural\n";
 /// `layer: architectural` under a nested key declares nothing: the contract is needed, with no row.
 const SELF_NESTED: &str = "metadata:\n  id: C-NESTED\nequations:\n  h:\n    layer: architectural\n    lean_theorem: \"X.h\"\n";
 /// A quoted-empty `lean_theorem` names no theorem: a planted proof-binding fault.
 const SELF_EMPTY_BIND: &str =
     "metadata:\n  id: C-EMPTY\nequations:\n  k:\n    lean_theorem: \"\"\n";
-/// A broken source under a hidden entry and under `target/`: both are skipped, so neither is read.
+/// A `layer: architectural` under `metadata: scope:` and under a nested `equations: xpile:` both
+/// declare nothing: C-NESTED2 is needed and has no row.
+const SELF_NESTED2: &str = "metadata:\n  id: C-NESTED2\n  scope:\n    layer: architectural\nequations:\n  xpile:\n    layer: architectural\n    lean_theorem: \"X.h\"\n";
+/// A single-quoted empty `lean_theorem` names no theorem either: a planted proof-binding fault.
+const SELF_EMPTY_SQ: &str = "metadata:\n  id: C-EMPTY-SQ\nequations:\n  k:\n    lean_theorem: ''\n";
+/// A broken source under a hidden file, a hidden directory and `target/`: all are skipped, so none is read.
 const SELF_SKIPPED: &str = "def broken(:\n    return 1\n";
-const SELF_FAULTS: [(&str, &str, &str, &str); 9] = [
+const SELF_FAULTS: [(&str, &str, &str, &str); 11] = [
     (
         "parse",
         "a_parse.py",
@@ -458,6 +463,18 @@ const SELF_FAULTS: [(&str, &str, &str, &str); 9] = [
         "contracts/c-empty.yaml",
         SELF_EMPTY_BIND,
         "C-EMPTY",
+    ),
+    (
+        "ledger_rows",
+        "contracts/c-nested2.yaml",
+        SELF_NESTED2,
+        "C-NESTED2",
+    ),
+    (
+        "proof_bindings",
+        "contracts/c-empty-sq.yaml",
+        SELF_EMPTY_SQ,
+        "C-EMPTY-SQ",
     ),
 ];
 
@@ -512,6 +529,7 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let mut good_files = SELF_BASE.to_vec();
     good_files.push(("docs/roadmaps/roadmap.yaml", SELF_LEDGER));
     good_files.push(("contracts/c-arch.yaml", SELF_ARCH));
+    good_files.push((".broken.py", SELF_SKIPPED));
     good_files.push((".skipped/broken.py", SELF_SKIPPED));
     good_files.push(("target/broken.py", SELF_SKIPPED));
     let mut bad_files = SELF_BASE.to_vec();
