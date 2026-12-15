@@ -112,8 +112,15 @@ fn surface_deterministic_and_invalid_format_refused() {
     assert!(String::from_utf8_lossy(&human.stdout).contains("paiml-surface/v1"));
 
     let bogus = run_xpile(&["surface", "--format", "bogus"]);
-    assert!(
-        !bogus.status.success(),
-        "`--format bogus` must exit non-zero"
+    assert_eq!(
+        bogus.status.code(),
+        Some(2),
+        "`--format bogus` is bad usage and must exit 2"
     );
+}
+
+#[test]
+fn surface_unknown_flag_exits_two() {
+    let out = run_xpile(&["surface", "--no-such-flag"]);
+    assert_eq!(out.status.code(), Some(2), "an unknown flag must exit 2");
 }
