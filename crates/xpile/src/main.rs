@@ -207,7 +207,7 @@ enum Cmd {
         contracts_dir: PathBuf,
         #[arg(long)]
         json: bool,
-        /// Output format, `human` (default) or `json`. `--json` is an alias for `--format json`.
+        /// Output format, `human` (default) or `json`. `--json` is an alias for `--format json`. If both are given, `--json` wins (same as `program comply`).
         #[arg(long, default_value = "human", value_parser = ["human", "json"])]
         format: String,
     },

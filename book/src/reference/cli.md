@@ -131,8 +131,11 @@ Reports per-contract Diamond-tier coverage. Walks every YAML in
 `contracts/` and counts `_diamond`-suffixed `lean_theorem:` references.
 
 ```bash
-xpile diamond [--contracts-dir <DIR>] [--json]
+xpile diamond [--contracts-dir <DIR>] [--format <human|json>] [--json]
 ```
+
+`--json` is an alias for `--format json`. If both are given, `--json` wins
+(as with `xpile program comply`), so `--format human --json` prints JSON.
 
 The `--contracts-dir` flag defaults to `./contracts`. If you installed
 xpile via `cargo install xpile` and don't have a checkout, point this
