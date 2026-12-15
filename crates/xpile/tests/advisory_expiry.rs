@@ -247,18 +247,32 @@ fn parse_iso(s: &str) -> Option<i64> {
 /// verdict is a pure function of the commit. The night lane, which exists to catch
 /// promises coming due, sets `XPILE_ADVISORY_TODAY=YYYY-MM-DD` to the real date.
 fn today_utc_days() -> i64 {
-    if let Ok(v) = std::env::var("XPILE_ADVISORY_TODAY") {
+    let env_today = std::env::var("XPILE_ADVISORY_TODAY").ok();
+    anchor_days(env_today.as_deref(), || {
+        std::process::Command::new("git")
+            .args(["log", "-1", "--format=%cs"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    })
+    .unwrap_or_else(|e| panic!("PMAT-2120: {e}"))
+}
+
+/// The anchor as a pure function of its inputs: the `XPILE_ADVISORY_TODAY`
+/// override when it is set (git is never asked), else HEAD's committer date.
+/// `head_date` is a closure so a test can show the override does not read git.
+fn anchor_days(
+    env_today: Option<&str>,
+    head_date: impl FnOnce() -> Option<String>,
+) -> Result<i64, String> {
+    if let Some(v) = env_today {
         return parse_iso(v.trim())
-            .unwrap_or_else(|| panic!("XPILE_ADVISORY_TODAY={v:?} is not YYYY-MM-DD"));
+            .ok_or_else(|| format!("XPILE_ADVISORY_TODAY={v:?} is not YYYY-MM-DD"));
     }
-    let out = std::process::Command::new("git")
-        .args(["log", "-1", "--format=%cs"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("PMAT-2120: git is required to anchor the expiry date; set XPILE_ADVISORY_TODAY");
-    let s = String::from_utf8_lossy(&out.stdout);
-    parse_iso(s.trim()).unwrap_or_else(|| {
-        panic!("PMAT-2120: cannot read HEAD's date ({s:?}); set XPILE_ADVISORY_TODAY=YYYY-MM-DD")
+    let head = head_date().unwrap_or_default();
+    parse_iso(head.trim()).ok_or_else(|| {
+        format!("cannot read HEAD's date ({head:?}); set XPILE_ADVISORY_TODAY=YYYY-MM-DD")
     })
 }
 
@@ -447,6 +461,29 @@ fn dates_cross_a_leap_day_and_a_year_boundary_exactly() {
     );
     assert_eq!(days_from_civil(1970, 1, 1), 0);
     assert_eq!(parse_iso("2026-13-01"), None);
+}
+
+#[test]
+fn the_anchor_prefers_the_env_override_and_never_reads_git() {
+    let today = anchor_days(Some("2026-12-16"), || {
+        panic!("git must not be read when XPILE_ADVISORY_TODAY is set")
+    });
+    assert_eq!(today, Ok(days_from_civil(2026, 12, 16)));
+}
+
+#[test]
+fn the_anchor_reads_head_when_no_override_is_set() {
+    assert_eq!(
+        anchor_days(None, || Some("2026-10-20\n".into())),
+        Ok(days_from_civil(2026, 10, 20))
+    );
+}
+
+#[test]
+fn the_anchor_refuses_a_malformed_override_and_an_unreadable_head() {
+    assert!(anchor_days(Some("tomorrow"), || None).is_err());
+    assert!(anchor_days(None, || None).is_err());
+    assert!(anchor_days(None, || Some("not-a-date\n".into())).is_err());
 }
 
 // ---------------------------------------------------------------- the gate
