@@ -634,6 +634,20 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
         rep,
         "  - root file with no source extension is checked: {root_file}"
     );
+    // A project's own `.git` ends the contracts search: the `contracts/` above it is not its corpus.
+    // Without that stop, the outer empty corpus is found and the project fails with exit 3.
+    let outer = root.join("outer");
+    write_fixture(
+        &outer.join("proj"),
+        &[
+            (".git/HEAD", "ref: refs/heads/main\n"),
+            ("add.py", SELF_ADD),
+        ],
+    )?;
+    fs::create_dir_all(outer.join("contracts")).map_err(|_| (3, "self-test fixture".to_owned()))?;
+    let git_stop = evaluate(session, &outer.join("proj"), "rust", None).is_ok();
+    ok &= git_stop;
+    _ = writeln!(rep, "  - contracts search stops at .git: {git_stop}");
     let head = if ok { "pass" } else { "fail" };
     Ok((
         if ok { 0 } else { 3 },
