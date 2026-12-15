@@ -612,6 +612,11 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
         "  - no other violation: {}",
         if exact { "yes" } else { "NO" }
     );
+    // `evaluate` returns its violations sorted (`st.1.sort()`): the planted-bad report is in order.
+    let sorted = matches!(evaluate(session, &bad, "rust", None), Ok((_, _, v))
+        if v.windows(2).all(|w| w[0] <= w[1]));
+    ok &= sorted;
+    _ = writeln!(rep, "  - violations are sorted: {sorted}");
     let road = matches!(evaluate(session, &noroad, "rust", None), Err((2, _)));
     ok &= road;
     _ = writeln!(rep, "  - missing roadmap exits 2: {road}");

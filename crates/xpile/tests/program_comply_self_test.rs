@@ -43,6 +43,7 @@ fn self_test_passes_and_prints_the_same_bytes_twice() {
         String::from_utf8_lossy(&first.stderr)
     );
     assert!(text.contains("pass"), "{text}");
+    assert!(text.contains("violations are sorted: true"), "{text}");
     assert_eq!(
         first.stdout, second.stdout,
         "two runs must print the same bytes"
