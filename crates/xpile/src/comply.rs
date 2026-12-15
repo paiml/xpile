@@ -419,6 +419,13 @@ const SELF_KEYS: &str = "metadata:\n  id: C-KEYS\n  xpile:\n    owner: team\n   
 /// needed, has a row, and has a proof-binding fault.
 const SELF_PREFIX: &str =
     "metadata:\n  id: C-PREFIX\nequations:\n  k:\n    # lean_theorem: \"X.k\"\n";
+/// Two copies of C-DUP, one `layer: architectural` and one not: the non-architectural copy makes
+/// it needed (`any`), so the duplicate is a proof-binding fault and its ledger row is required.
+const SELF_DUP_ARCH: &str = "metadata:\n  id: C-DUP\n  xpile:\n    layer: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
+const SELF_DUP_PLAIN: &str =
+    "metadata:\n  id: C-DUP\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
+const SELF_DUP_LEDGER: &str =
+    "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n- id: PMAT-7\n  c: C-DUP\n";
 /// A broken source under a hidden file, a hidden directory and `target/`: all are skipped, so none is read.
 const SELF_SKIPPED: &str = "def broken(:\n    return 1\n";
 /// A source that is only whitespace has no content: a target holding nothing else is empty (exit 2).
@@ -648,6 +655,21 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let git_stop = evaluate(session, &outer.join("proj"), "rust", None).is_ok();
     ok &= git_stop;
     _ = writeln!(rep, "  - contracts search stops at .git: {git_stop}");
+    // A duplicate id with one architectural copy is still needed: its only fault is the duplicate.
+    let dup = root.join("dup");
+    let mut dup_files = SELF_BASE.to_vec();
+    dup_files.push(("contracts/c-dup-arch.yaml", SELF_DUP_ARCH));
+    dup_files.push(("contracts/c-dup-plain.yaml", SELF_DUP_PLAIN));
+    dup_files.push(("docs/roadmaps/roadmap.yaml", SELF_DUP_LEDGER));
+    write_fixture(&dup, &dup_files)?;
+    let dup_fault = matches!(evaluate(session, &dup, "rust", None), Ok((_, _, v))
+        if matches!(v.as_slice(), [(r, s, m)]
+            if *r == "proof_bindings" && s.as_str() == "C-DUP" && m.as_str() == "declared by 2 contract files"));
+    ok &= dup_fault;
+    _ = writeln!(
+        rep,
+        "  - duplicate id with an architectural copy is needed: {dup_fault}"
+    );
     let head = if ok { "pass" } else { "fail" };
     Ok((
         if ok { 0 } else { 3 },
