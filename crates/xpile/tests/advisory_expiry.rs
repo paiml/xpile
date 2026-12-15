@@ -481,7 +481,16 @@ fn the_anchor_reads_head_when_no_override_is_set() {
 
 #[test]
 fn the_anchor_refuses_a_malformed_override_and_an_unreadable_head() {
-    assert!(anchor_days(Some("tomorrow"), || None).is_err());
+    // HEAD returns a VALID date here, so the only way to get an Err is the
+    // override branch refusing "tomorrow". A regression that ignores a malformed
+    // override and falls back to git would return Ok and fail this assertion.
+    let err = anchor_days(Some("tomorrow"), || Some("2026-10-20\n".into()))
+        .expect_err("a malformed XPILE_ADVISORY_TODAY must be refused, not replaced by HEAD");
+    assert!(
+        err.contains("XPILE_ADVISORY_TODAY"),
+        "the refusal must name the variable: {err}"
+    );
+    // The unreadable-HEAD half, with no override set.
     assert!(anchor_days(None, || None).is_err());
     assert!(anchor_days(None, || Some("not-a-date\n".into())).is_err());
 }
