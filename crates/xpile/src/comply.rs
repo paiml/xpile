@@ -599,6 +599,13 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let no_src = matches!(evaluate(session, &empty, "rust", None), Err((2, _)));
     ok &= no_src;
     _ = writeln!(rep, "  - empty target exits 2: {no_src}");
+    // A target path that does not exist is a usage error (2), not a read failure (3).
+    let no_path = matches!(
+        evaluate(session, &root.join("absent"), "rust", None),
+        Err((2, _))
+    );
+    ok &= no_path;
+    _ = writeln!(rep, "  - nonexistent target exits 2: {no_path}");
     let no_corpus = matches!(evaluate(session, &nocorpus, "rust", None), Err((3, _)));
     ok &= no_corpus;
     _ = writeln!(rep, "  - empty contract corpus exits 3: {no_corpus}");
