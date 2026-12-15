@@ -421,6 +421,8 @@ const SELF_PREFIX: &str =
     "metadata:\n  id: C-PREFIX\nequations:\n  k:\n    # lean_theorem: \"X.k\"\n";
 /// A broken source under a hidden file, a hidden directory and `target/`: all are skipped, so none is read.
 const SELF_SKIPPED: &str = "def broken(:\n    return 1\n";
+/// A source that is only whitespace has no content: a target holding nothing else is empty (exit 2).
+const SELF_BLANK: &str = "   \n\t\n";
 const SELF_FAULTS: [(&str, &str, &str, &str); 13] = [
     (
         "parse",
@@ -540,6 +542,7 @@ fn self_test(session: &TranspileSession) -> i32 {
 fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, String), ErrRes> {
     let (good, bad, noroad) = (root.join("good"), root.join("bad"), root.join("noroad"));
     let (empty, nocorpus) = (root.join("empty"), root.join("nocorpus"));
+    let blank = root.join("blank");
     let mut good_files = SELF_BASE.to_vec();
     good_files.push(("docs/roadmaps/roadmap.yaml", SELF_LEDGER));
     good_files.push(("contracts/c-arch.yaml", SELF_ARCH));
@@ -557,6 +560,8 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     write_fixture(&nocorpus, &[("add.py", SELF_ADD)])?;
     fs::create_dir_all(nocorpus.join("contracts"))
         .map_err(|_| (3, "self-test fixture".to_owned()))?;
+    // A whitespace-only source is dropped, so a target holding only such sources is empty (exit 2).
+    write_fixture(&blank, &[("add.py", SELF_BLANK)])?;
 
     let mut ok = matches!(evaluate(session, &good, "rust", None), Ok((_, _, v)) if v.is_empty());
     let mut rep = format!(
@@ -597,6 +602,9 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let no_corpus = matches!(evaluate(session, &nocorpus, "rust", None), Err((3, _)));
     ok &= no_corpus;
     _ = writeln!(rep, "  - empty contract corpus exits 3: {no_corpus}");
+    let no_blank = matches!(evaluate(session, &blank, "rust", None), Err((2, _)));
+    ok &= no_blank;
+    _ = writeln!(rep, "  - whitespace-only target exits 2: {no_blank}");
     let head = if ok { "pass" } else { "fail" };
     Ok((
         if ok { 0 } else { 3 },
