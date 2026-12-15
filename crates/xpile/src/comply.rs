@@ -211,8 +211,7 @@ fn find_contracts(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// A contract that DECLARES `layer: architectural` has no roadmap row by design: the `layer` key of
-/// an `xpile:` mapping, at the top level or under `metadata:`. Block scalars and other keys do not.
+/// A contract that DECLARES `layer: architectural` has no roadmap row by design.
 fn architectural(yaml: &str) -> bool {
     // (indent, key) of each mapping key enclosing the current line, outermost first.
     let mut keys: Vec<(usize, &str)> = Vec::new();
@@ -365,8 +364,7 @@ fn ledger_violations(
     Ok(())
 }
 
-/// One verdict for `path`: files checked, required contract ids, violations. `run` and
-/// `--self-test` both call this, so the self-test runs the rules a real run runs.
+/// One verdict for `path`: `run` and `--self-test` both call this, so the self-test runs the real rules.
 fn evaluate(
     session: &TranspileSession,
     path: &Path,
@@ -399,13 +397,11 @@ fn evaluate(
     Ok((sources.len(), st.0.into_iter().collect(), st.1))
 }
 
-/// The good fixture: one contract with a binding, a roadmap row, and a source that requires it.
 const SELF_INT: &str = "metadata:\n  id: C-PY-INT-ARITH\nequations:\n  add:\n    lean_theorem: \"X.add\"\n    lean_file: \"contracts/lean/P.lean\"\n";
 const SELF_ADD: &str = "def add(a: int, b: int) -> int:\n    return a + b\n";
 const SELF_BASE: [(&str, &str); 2] = [("contracts/c-int.yaml", SELF_INT), ("add.py", SELF_ADD)];
 const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n- id: PMAT-2\n  c: C-NOBIND\n- id: PMAT-3\n  c: C-XLATE-PY-CLASS-TO-STRUCT\n";
 const SELF_ARCH: &str = "metadata:\n  id: C-ARCH\n  xpile:\n    layer: architectural\n";
-/// Planted faults: the rule that must report each, its file and body, and its subject.
 const SELF_FAULTS: [(&str, &str, &str, &str); 7] = [
     (
         "parse",
@@ -446,7 +442,6 @@ const SELF_FAULTS: [(&str, &str, &str, &str); 7] = [
     ("supported_constructs", "d_cmd.sh", "echo hi\n", "d_cmd.sh"),
 ];
 
-/// Removes the self-test directory when the check ends, on every path.
 struct Cleanup(PathBuf);
 
 impl Drop for Cleanup {
@@ -455,7 +450,6 @@ impl Drop for Cleanup {
     }
 }
 
-/// Writes fixture files under `dir`; one that cannot be written means the tool is broken (exit 3).
 fn write_fixture(dir: &Path, files: &[(&str, &str)]) -> Result<(), ErrRes> {
     for (rel, body) in files {
         let p = dir.join(rel);
@@ -468,14 +462,12 @@ fn write_fixture(dir: &Path, files: &[(&str, &str)]) -> Result<(), ErrRes> {
     Ok(())
 }
 
-/// A violation's subject with the fixture directory cut off, so no temporary path is reported.
 fn subject_in(subject: &str, dir: &Path) -> String {
     let prefix = format!("{}/", dir.display());
     subject.strip_prefix(&prefix).unwrap_or(subject).to_owned()
 }
 
-/// `--self-test`: the good fixture must have no violation, and the planted-bad fixture must report
-/// exactly its planted faults, each under its own rule. A mismatch is a broken tool (exit 3).
+/// `--self-test`: the good fixture must be clean; the planted-bad one must report exactly its faults.
 fn self_test(session: &TranspileSession) -> i32 {
     let root = std::env::temp_dir().join(format!("xpile-comply-self-test-{}", std::process::id()));
     if fs::create_dir(&root).is_err() {
@@ -512,18 +504,16 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
         "  - good fixture: {}\n",
         if ok { "no violation" } else { "FAILED" }
     );
-    let got: BTreeSet<(String, String)> = match evaluate(session, &bad, "rust", None) {
+    let got: Vec<(String, String)> = match evaluate(session, &bad, "rust", None) {
         Ok((_, _, v)) => v
             .into_iter()
             .map(|(r, s, _)| (r.to_owned(), subject_in(&s, &bad)))
             .collect(),
-        Err(_) => BTreeSet::new(),
+        Err(_) => Vec::new(),
     };
-    let want: BTreeSet<(String, String)> = SELF_FAULTS
-        .iter()
-        .map(|f| (f.0.to_owned(), f.3.to_owned()))
-        .collect();
+    let mut want = Vec::new();
     for (rule, file, _, subject) in SELF_FAULTS {
+        want.push((rule.to_owned(), subject.to_owned()));
         let hit = got.contains(&(rule.to_owned(), subject.to_owned()));
         ok &= hit;
         _ = writeln!(
@@ -532,7 +522,7 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
             if hit { "reported" } else { "missing" }
         );
     }
-    let exact = got == want;
+    let exact = same_faults(&got, &want);
     ok &= exact;
     _ = writeln!(
         rep,
@@ -547,6 +537,16 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
         if ok { 0 } else { 3 },
         format!("xpile program comply --self-test: {head}\n{rep}"),
     ))
+}
+
+#[cfg(test)]
+mod tests;
+/// Whether the reported (rule, subject) pairs equal the planted ones as multisets: a repeat is a fault.
+fn same_faults(got: &[(String, String)], want: &[(String, String)]) -> bool {
+    let (mut g, mut w) = (got.to_vec(), want.to_vec());
+    g.sort();
+    w.sort();
+    g == w
 }
 
 fn render(res: (i32, usize, &[String], &[Vio]), tp: (&str, &str), json: bool) -> String {
