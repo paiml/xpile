@@ -179,6 +179,29 @@ fn empty_missing_and_bad_usage_targets_exit_two() {
     }
 }
 
+/// `--format` accepts only `human` or `json` (UG-S5): any other value is bad usage (exit 2), not a
+/// silent fallback to human output with a pass verdict.
+#[test]
+fn unknown_format_value_exits_two() {
+    let s = Scratch::new("bad-format");
+    let py = s.write("add.py", ADD_PY);
+
+    let out = run_xpile(&[
+        "program",
+        "comply",
+        py.to_str().unwrap(),
+        "--format",
+        "bogus",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "`--format bogus` must exit 2, got {:?}: stdout={}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
 #[test]
 fn output_is_byte_deterministic_across_consecutive_runs() {
     let s = Scratch::new("determinism");
