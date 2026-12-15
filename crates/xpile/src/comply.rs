@@ -630,6 +630,17 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     );
     ok &= no_path;
     _ = writeln!(rep, "  - nonexistent target exits 2: {no_path}");
+    // A dangling link as the target is stat-able but not readable: an error (exit 3), not an
+    // empty target. Its name has no source extension, so a later read error cannot exit 3 instead.
+    #[cfg(unix)]
+    {
+        let dangling = root.join("dangling");
+        std::os::unix::fs::symlink(root.join("absent"), &dangling)
+            .map_err(|_| (3, "self-test fixture".to_owned()))?;
+        let unread_target = matches!(evaluate(session, &dangling, "rust", None), Err((3, _)));
+        ok &= unread_target;
+        _ = writeln!(rep, "  - dangling target exits 3: {unread_target}");
+    }
     let no_corpus = matches!(evaluate(session, &nocorpus, "rust", None), Err((3, _)));
     ok &= no_corpus;
     _ = writeln!(rep, "  - empty contract corpus exits 3: {no_corpus}");
