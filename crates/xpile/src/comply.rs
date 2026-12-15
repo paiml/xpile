@@ -657,6 +657,21 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
             "  - entry with a stat error is refused, not skipped: {stat_refused}"
         );
     }
+    // A directory that holds a symlink back to itself is refused where it is reached again (exit 3,
+    // naming that entry), not walked deeper: without the check the walk keeps descending the loop.
+    #[cfg(unix)]
+    {
+        let cycle = root.join("cycle");
+        fs::create_dir_all(&cycle).map_err(|_| (3, "self-test fixture".to_owned()))?;
+        std::os::unix::fs::symlink(".", cycle.join("self"))
+            .map_err(|_| (3, "self-test fixture".to_owned()))?;
+        let walk_loop = matches!(evaluate(session, &cycle, "rust", None), Err((3, m)) if m.ends_with("cycle/self"));
+        ok &= walk_loop;
+        _ = writeln!(
+            rep,
+            "  - directory symlink loop is refused on revisit: {walk_loop}"
+        );
+    }
     let no_corpus = matches!(evaluate(session, &nocorpus, "rust", None), Err((3, _)));
     ok &= no_corpus;
     _ = writeln!(rep, "  - empty contract corpus exits 3: {no_corpus}");
