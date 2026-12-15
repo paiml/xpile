@@ -192,7 +192,7 @@ lane that IS load-bearing today is the Lean *theorem* substrate under
 
 ## Contracts
 
-xpile carries <!-- CONTRACT_COUNT_START -->35<!-- CONTRACT_COUNT_END --> contracts under [`contracts/`](contracts/), counted by `pv-readme` from the YAML files `pv` walks.
+xpile carries <!-- CONTRACT_COUNT_START -->36<!-- CONTRACT_COUNT_END --> contracts under [`contracts/`](contracts/), counted by `pv-readme` from the YAML files `pv` walks.
 
 Every emittable construct is anchored to a contract in [`contracts/`](https://github.com/paiml/xpile/tree/main/contracts/),
 validated on every commit by `pv lint contracts/`. Each contract carries a Lean
