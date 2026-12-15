@@ -25,7 +25,7 @@ pub(crate) struct Args {
     format: String,
     #[arg(long)]
     json: bool,
-    /// Check a built-in good and planted-bad fixture instead of a target (exit 3 if either is wrong).
+    /// Check a built-in good and planted-bad fixture for the listed rules only, not every rule, instead of a target (exit 3 if either is wrong).
     #[arg(long, conflicts_with = "input")]
     self_test: bool,
 }

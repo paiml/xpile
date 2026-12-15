@@ -279,7 +279,7 @@ xpile program comply [OPTIONS] [TARGET]
 | `--hardware <H>` | — | hardware profile (`ptx`, `ptx:sm_89`) for `--target ptx` |
 | `--format <human\|json>` | `human` | output format |
 | `--json` | — | emit JSON (`paiml-comply/v1`, alias for `--format json`) |
-| `--self-test` | — | check a built-in good fixture and a planted-bad fixture instead of a target; prints a fixed report, writes only to a directory it creates under `TMPDIR` and removes on normal exit, rejects a `[TARGET]` (exit 2), and exits `3` unless the good fixture is clean and each planted fault is reported under its rule |
+| `--self-test` | — | check a built-in good fixture and a planted-bad fixture for the listed rules only, not every rule, instead of a target; prints a fixed report, writes only to a directory it creates under `TMPDIR` and removes on normal exit, rejects a `[TARGET]` (exit 2), and exits `3` unless the good fixture is clean and each planted fault for the listed rules is reported under its rule, with no other violation |
 
 Exit codes: `0` pass, `1` fail (violations found), `2` no verdict (empty/missing target, bad usage, or a contract corpus on disk with no `docs/roadmaps/roadmap.yaml`), `3` contract or tool broken.
 

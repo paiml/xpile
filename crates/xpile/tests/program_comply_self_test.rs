@@ -97,6 +97,20 @@ fn self_test_writes_only_under_tmpdir_and_cleans_up() {
 }
 
 #[test]
+fn a_planted_bad_directory_exits_nonzero_through_run() {
+    // Pins `run()`'s exit mapping: a directory with a violation must exit 1, not 0.
+    let tmp = fresh_dir("exitmap");
+    let cwd = fresh_dir("exitmap-cwd");
+    let target = cwd.join("planted");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("a_parse.py"), "def broken(:\n    return 1\n").unwrap();
+    let out = self_test_in(&tmp, &cwd, &[target.to_str().unwrap()]);
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert_eq!(out.status.code(), Some(1), "planted-bad run: {text}");
+    assert!(text.contains("[parse]"), "{text}");
+}
+
+#[test]
 fn self_test_with_a_target_is_a_usage_error() {
     let tmp = fresh_dir("usage");
     let cwd = fresh_dir("usage-cwd");
