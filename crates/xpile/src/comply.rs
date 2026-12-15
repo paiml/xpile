@@ -417,7 +417,7 @@ const SELF_LEDGER: &str = "roadmap:\n- id: PMAT-1\n  c: C-PY-INT-ARITH\n";
 const SELF_ARCH: &str = "metadata:\n  id: C-ARCH\n  xpile:\n    layer: architectural\n";
 /// Planted faults: the rule that must report each, the file, its body, and the subject it is
 /// reported under (a file name, or a contract id). A duplicate copy of a bound id is a fault too.
-const SELF_FAULTS: [(&str, &str, &str, &str); 6] = [
+const SELF_FAULTS: [(&str, &str, &str, &str); 7] = [
     (
         "parse",
         "a_parse.py",
@@ -454,6 +454,7 @@ const SELF_FAULTS: [(&str, &str, &str, &str); 6] = [
         "class K:\n    x: int\n",
         "C-XLATE-PY-CLASS-TO-STRUCT",
     ),
+    ("supported_constructs", "d_cmd.sh", "echo hi\n", "d_cmd.sh"),
 ];
 
 /// Removes the self-test directory when the check ends, on every path.
