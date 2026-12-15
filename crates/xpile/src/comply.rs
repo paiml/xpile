@@ -412,9 +412,12 @@ const SELF_EMPTY_BIND: &str =
 const SELF_NESTED2: &str = "metadata:\n  id: C-NESTED2\n  scope:\n    layer: architectural\nequations:\n  xpile:\n    layer: architectural\n    lean_theorem: \"X.h\"\n";
 /// A single-quoted empty `lean_theorem` names no theorem either: a planted proof-binding fault.
 const SELF_EMPTY_SQ: &str = "metadata:\n  id: C-EMPTY-SQ\nequations:\n  k:\n    lean_theorem: ''\n";
+/// Keys under `metadata: xpile:` other than `layer: architectural` declare nothing: C-KEYS is needed
+/// and has no row. Its `layer: draft` (wrong value) must not exempt it either.
+const SELF_KEYS: &str = "metadata:\n  id: C-KEYS\n  xpile:\n    owner: team\n    layer: draft\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
 /// A broken source under a hidden file, a hidden directory and `target/`: all are skipped, so none is read.
 const SELF_SKIPPED: &str = "def broken(:\n    return 1\n";
-const SELF_FAULTS: [(&str, &str, &str, &str); 11] = [
+const SELF_FAULTS: [(&str, &str, &str, &str); 12] = [
     (
         "parse",
         "a_parse.py",
@@ -476,6 +479,7 @@ const SELF_FAULTS: [(&str, &str, &str, &str); 11] = [
         SELF_EMPTY_SQ,
         "C-EMPTY-SQ",
     ),
+    ("ledger_rows", "contracts/c-keys.yaml", SELF_KEYS, "C-KEYS"),
 ];
 
 struct Cleanup(PathBuf);
