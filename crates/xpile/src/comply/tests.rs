@@ -1,4 +1,4 @@
-use super::same_faults;
+use super::{architectural, same_faults};
 
 fn pair(rule: &str, subject: &str) -> (String, String) {
     (rule.to_owned(), subject.to_owned())
@@ -20,6 +20,20 @@ fn a_duplicated_violation_is_an_extra_fault() {
         pair("proof_bindings", "C-PY-INT-ARITH"),
     ];
     assert!(!same_faults(&got, &want), "a repeated violation must fail");
+}
+
+#[test]
+fn a_block_scalar_body_never_declares_architectural() {
+    // `xpile: |` opens a block scalar, so its indented `layer: architectural` line is text.
+    // Without the scalar skip in `architectural`, that line would sit under the top-level
+    // `xpile` key and declare the contract architectural.
+    assert!(!architectural("xpile: |\n  layer: architectural\n"));
+}
+
+#[test]
+fn a_mapping_layer_declaration_under_xpile_is_architectural() {
+    // Positive control: the same line as a real mapping key is a declaration.
+    assert!(architectural("xpile:\n  layer: architectural\n"));
 }
 
 #[test]
