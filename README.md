@@ -284,7 +284,7 @@ Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ## Install
 
-```bash
+```
 cargo install xpile
 ```
 
@@ -294,7 +294,7 @@ Requires Rust 1.93+. For source builds and the optional dev tooling (`pv`,
 
 ## Usage
 
-```bash
+```console
 $ xpile info                                  # list registered frontends/backends
 $ xpile transpile factorial.py                # Python → Rust (default)
 $ xpile transpile factorial.py --target ruchy # Python → Ruchy
