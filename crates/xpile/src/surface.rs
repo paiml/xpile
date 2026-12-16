@@ -168,4 +168,46 @@ mod tests {
         assert!(r1.contains("b") && r2.contains("ghost") && r3.contains("duplicate"));
         assert_eq!(json_escape("a\"b\\c\n\x07"), "\"a\\\"b\\\\c\\n\\u0007\"");
     }
+
+    #[test]
+    fn intent_names_and_human_render_are_pinned() {
+        let names: Vec<_> = [
+            Intent::Ask,
+            Intent::Observe,
+            Intent::Plan,
+            Intent::Act,
+            Intent::Change,
+            Intent::Repair,
+        ]
+        .iter()
+        .map(|i| i.as_str())
+        .collect();
+        assert_eq!(names, ["ask", "observe", "plan", "act", "change", "repair"]);
+
+        let cmds: Vec<CommandSurface> = vec![
+            ("info".into(), Intent::Observe, "show info".into(), vec![]),
+            (
+                "transpile".into(),
+                Intent::Act,
+                "translate".into(),
+                vec![
+                    ("input".into(), None, None, true, None, vec![]),
+                    (
+                        "out".into(),
+                        Some("--out".into()),
+                        Some("-o".into()),
+                        false,
+                        Some("a.rs".into()),
+                        vec![],
+                    ),
+                    ("v".into(), None, Some("-v".into()), false, None, vec![]),
+                ],
+            ),
+        ];
+        let expected = format!(
+            "xpile {} (paiml-surface/v1)\n  info           [observe]  show info\n  transpile      [act]  translate\n    - input (required)\n    - --out [default: a.rs]\n    - -v\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        assert_eq!(format_human(&cmds), expected);
+    }
 }
