@@ -719,6 +719,39 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let unread = matches!(evaluate(session, &unroad, "rust", None), Err((3, _)));
     ok &= unread;
     _ = writeln!(rep, "  - unreadable roadmap exits 3: {unread}");
+    // A roadmap beside a directory with no search permission cannot be stat-ed: that is an error
+    // (exit 3), not a missing roadmap (exit 2) and not a skipped ledger. Not measurable as root.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let roadlock = root.join("roadlock");
+        let roadmaps = roadlock.join("docs/roadmaps");
+        write_fixture(
+            &roadlock,
+            &[
+                ("contracts/c-int.yaml", SELF_INT),
+                ("add.py", SELF_ADD),
+                ("docs/roadmaps/roadmap.yaml", SELF_LEDGER),
+            ],
+        )?;
+        fs::set_permissions(&roadmaps, fs::Permissions::from_mode(0o000))
+            .map_err(|_| (3, "self-test fixture".to_owned()))?;
+        let measurable = roadmaps.join("roadmap.yaml").try_exists().is_err();
+        let refused = measurable
+            && matches!(evaluate(session, &roadlock.join("add.py"), "rust", None), Err((3, m)) if m.starts_with("failed to read roadmap"));
+        // Restored before anything can return early, so the fixture stays removable.
+        let restored = fs::set_permissions(&roadmaps, fs::Permissions::from_mode(0o755)).is_ok();
+        ok &= restored && (!measurable || refused);
+        let state = if measurable {
+            refused.to_string()
+        } else {
+            "not measured (readable by this user)".to_owned()
+        };
+        _ = writeln!(
+            rep,
+            "  - roadmap beside an unsearchable directory exits 3: {state}"
+        );
+    }
     let no_blank = matches!(evaluate(session, &blank, "rust", None), Err((2, _)));
     ok &= no_blank;
     _ = writeln!(rep, "  - whitespace-only target exits 2: {no_blank}");
