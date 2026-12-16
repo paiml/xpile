@@ -657,6 +657,21 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
             "  - entry with a stat error is refused, not skipped: {stat_refused}"
         );
     }
+    // A source-named entry that is not a regular file (a dangling link `dangle.py`) is refused
+    // (exit 3) and never skipped: `visit` must not drop it as if it were not a source.
+    #[cfg(unix)]
+    {
+        let dangling_src = root.join("dangling-src");
+        fs::create_dir_all(&dangling_src).map_err(|_| (3, "self-test fixture".to_owned()))?;
+        std::os::unix::fs::symlink("absent.py", dangling_src.join("dangle.py"))
+            .map_err(|_| (3, "self-test fixture".to_owned()))?;
+        let src_refused = matches!(evaluate(session, &dangling_src, "rust", None), Err((3, m)) if m.ends_with("dangle.py"));
+        ok &= src_refused;
+        _ = writeln!(
+            rep,
+            "  - dangling source entry is refused, not skipped: {src_refused}"
+        );
+    }
     // A directory that holds a symlink back to itself is refused where it is reached again (exit 3,
     // naming that entry), not walked deeper: without the check the walk keeps descending the loop.
     #[cfg(unix)]
