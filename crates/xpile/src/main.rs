@@ -4638,4 +4638,49 @@ mod ctypes_binding_for_tests {
         // for that slot: the caller then skips verification.
         assert!(bind("skip", vec![Type::I64, Type::Unit], Type::I64).is_none());
     }
+
+    /// One Python caller with two C boundaries, `good` (an `i64` parameter) and
+    /// `other` (a parameter of type `second_param`), resolved the way the CLI does.
+    fn two_boundaries(second_param: Type) -> Vec<Module> {
+        let mut caller = python_caller("good");
+        caller.ffi_boundaries.push(FfiBoundary {
+            from_lang: SourceLang::Python,
+            to_lang: SourceLang::C,
+            symbol: "other".to_string(),
+            signature: "other(...)".to_string(),
+        });
+        let mut modules = vec![
+            caller,
+            c_definer("good", vec![Type::I64], Type::I64),
+            c_definer("other", vec![second_param], Type::I64),
+        ];
+        resolve_boundary_to_langs(&mut modules);
+        modules
+    }
+
+    #[test]
+    fn ctypes_bindings_refuses_the_set_and_names_the_non_abi_boundary() {
+        // One non-ABI boundary refuses the WHOLE set and names that symbol, so the
+        // caller skips verification and says which boundary it could not bind.
+        let modules = two_boundaries(Type::Unit);
+        let manifest = FfiManifest::reconcile(&modules).expect("reconciles");
+        let refs: Vec<&FfiEntry> = manifest.entries.iter().collect();
+        assert_eq!(refs.len(), 2);
+        match ctypes_bindings(&refs, &modules) {
+            Err(symbol) => assert_eq!(symbol, "other"),
+            Ok(_) => panic!("a non-ABI boundary must refuse the whole set"),
+        }
+    }
+
+    #[test]
+    fn ctypes_bindings_binds_every_boundary_when_all_are_abi() {
+        // Every boundary is ABI-mappable, so every one gets a binding; none is dropped.
+        let modules = two_boundaries(Type::CUInt);
+        let manifest = FfiManifest::reconcile(&modules).expect("reconciles");
+        let refs: Vec<&FfiEntry> = manifest.entries.iter().collect();
+        let bindings = ctypes_bindings(&refs, &modules).expect("an all-ABI set binds");
+        let mut symbols: Vec<&str> = bindings.iter().map(|b| b.symbol.as_str()).collect();
+        symbols.sort_unstable();
+        assert_eq!(symbols, vec!["good", "other"]);
+    }
 }
