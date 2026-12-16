@@ -424,6 +424,9 @@ const SELF_PREFIX: &str =
 const SELF_SCALAR: &str = "metadata:\n  id: C-SCALAR\n  xpile: |\n    layer: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
 /// `architectural` under any key but `layer` declares nothing: C-KEYARCH is needed and has no row.
 const SELF_KEY_ARCH: &str = "metadata:\n  id: C-KEYARCH\n  xpile:\n    owner: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
+/// A blank line inside the `xpile:` block does not end its scope: C-BLANKARCH stays architectural,
+/// is not needed, and has no ledger row to report.
+const SELF_BLANKARCH: &str = "metadata:\n  id: C-BLANKARCH\n  xpile:\n\n    layer: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
 /// Two copies of C-DUP, one `layer: architectural` and one not: the non-architectural copy makes
 /// it needed (`any`), so the duplicate is a proof-binding fault and its ledger row is required.
 const SELF_DUP_ARCH: &str = "metadata:\n  id: C-DUP\n  xpile:\n    layer: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
@@ -786,6 +789,20 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     let git_stop = evaluate(session, &outer.join("proj"), "rust", None).is_ok();
     ok &= git_stop;
     _ = writeln!(rep, "  - contracts search stops at .git: {git_stop}");
+    // A blank line inside the `xpile:` scope keeps the contract architectural: no ledger row is
+    // needed. Without the blank-line guard the scope is cleared there and the contract is needed.
+    let blank_arch_dir = root.join("blankarch");
+    let mut blank_arch_files = SELF_BASE.to_vec();
+    blank_arch_files.push(("contracts/c-blankarch.yaml", SELF_BLANKARCH));
+    blank_arch_files.push(("docs/roadmaps/roadmap.yaml", SELF_LEDGER));
+    write_fixture(&blank_arch_dir, &blank_arch_files)?;
+    let blank_arch =
+        matches!(evaluate(session, &blank_arch_dir, "rust", None), Ok((_, _, v)) if v.is_empty());
+    ok &= blank_arch;
+    _ = writeln!(
+        rep,
+        "  - blank line inside the xpile scope keeps it architectural: {blank_arch}"
+    );
     // A duplicate id with one architectural copy is still needed: its only fault is the duplicate.
     let dup = root.join("dup");
     let mut dup_files = SELF_BASE.to_vec();
