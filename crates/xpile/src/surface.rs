@@ -284,4 +284,21 @@ mod tests {
         assert_eq!(def.as_deref(), Some("fast,safe"));
         assert_eq!(vns, ["MODE", "LEVEL"]);
     }
+
+    #[test]
+    fn run_refuses_unknown_format_and_json_flag_wins() {
+        let cmd = INTENTS.iter().fold(Command::new("xpile"), |c, (n, _)| {
+            c.subcommand(Command::new(*n))
+        });
+        let err = run("xml", false, &cmd).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "unsupported surface format `xml` (expected human or json)"
+        );
+        assert!(
+            run("xml", true, &cmd).is_ok(),
+            "json=true must override format"
+        );
+        assert!(run("human", false, &cmd).is_ok());
+    }
 }
