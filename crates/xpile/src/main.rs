@@ -2208,6 +2208,46 @@ impl AuditReport {
     }
 }
 
+#[cfg(test)]
+mod audit_ratio_tests {
+    use super::AuditReport;
+
+    fn report(requiring: usize, with: usize) -> AuditReport {
+        AuditReport {
+            files_scanned: 1,
+            functions_emitted: requiring,
+            functions_requiring_citation: requiring,
+            functions_with_citation: with,
+            over_citations: 0,
+            parse_errors: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn empty_denominator_is_vacuous_not_ok() {
+        let r = report(0, 0);
+        assert_eq!(r.coverage_pct(), None);
+        assert_eq!(r.display_pct(), None);
+        assert_eq!(r.f1_status(), "VACUOUS");
+    }
+
+    #[test]
+    fn display_truncates_so_a_miss_is_never_shown_as_ceiling() {
+        // 2166 of 2167 is 99.954%: rounding would print 100.0 and hide the miss.
+        let r = report(2167, 2166);
+        assert_eq!(r.display_pct(), Some(99.9));
+        assert_eq!(r.f1_status(), "OK");
+    }
+
+    #[test]
+    fn f1_status_thresholds_are_inclusive_at_95_and_50() {
+        assert_eq!(report(20, 19).f1_status(), "OK");
+        assert_eq!(report(100, 94).f1_status(), "WARN");
+        assert_eq!(report(100, 50).f1_status(), "WARN");
+        assert_eq!(report(100, 49).f1_status(), "FAIL");
+    }
+}
+
 fn audit(session: &TranspileSession, path: &Path, target_str: &str, json: bool) -> Result<()> {
     let target = parse_target(target_str)?;
     // F1 now supports Rust, Ruchy, AND Lean — XPILE-FALSIFY-002 added the
