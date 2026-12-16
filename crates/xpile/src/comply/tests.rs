@@ -1,4 +1,4 @@
-use super::{architectural, same_faults};
+use super::{architectural, lean_bound, same_faults};
 
 fn pair(rule: &str, subject: &str) -> (String, String) {
     (rule.to_owned(), subject.to_owned())
@@ -34,6 +34,26 @@ fn a_block_scalar_body_never_declares_architectural() {
 fn a_mapping_layer_declaration_under_xpile_is_architectural() {
     // Positive control: the same line as a real mapping key is a declaration.
     assert!(architectural("xpile:\n  layer: architectural\n"));
+}
+
+#[test]
+fn a_named_lean_theorem_is_a_binding() {
+    assert!(lean_bound("xpile:\n  lean_theorem: Xpile.Int.add_comm\n"));
+    assert!(lean_bound("  lean_theorem: 'Xpile.Int.add_comm'\n"));
+}
+
+#[test]
+fn an_empty_or_blank_lean_theorem_is_not_a_binding() {
+    // A bare key, a whitespace-only value and a quote-only value name no theorem.
+    assert!(!lean_bound("xpile:\n  lean_theorem:\n"));
+    assert!(!lean_bound("  lean_theorem:    \n"));
+    assert!(!lean_bound("  lean_theorem: \"\"\n"));
+}
+
+#[test]
+fn a_single_quoted_empty_lean_theorem_is_not_a_binding() {
+    // Separate from the double-quote case: each quote kind must be trimmed on its own.
+    assert!(!lean_bound("  lean_theorem: ''\n"));
 }
 
 #[test]
