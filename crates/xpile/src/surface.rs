@@ -210,4 +210,52 @@ mod tests {
         );
         assert_eq!(format_human(&cmds), expected);
     }
+
+    #[test]
+    fn json_escape_pins_carriage_return_tab_and_low_controls() {
+        assert_eq!(json_escape("a\rb\tc\u{1f}"), "\"a\\rb\\tc\\u001f\"");
+        assert_eq!(json_escape("\r\t"), "\"\\r\\t\"");
+    }
+
+    #[test]
+    fn format_json_pins_shape_and_separators() {
+        let cmds: Vec<CommandSurface> = vec![
+            (
+                "info".into(),
+                Intent::Observe,
+                "show\tinfo".into(),
+                vec![
+                    (
+                        "out".into(),
+                        Some("--out".into()),
+                        Some("-o".into()),
+                        true,
+                        Some("x.rs".into()),
+                        vec!["FILE".into()],
+                    ),
+                    ("b".into(), None, None, false, None, vec![]),
+                ],
+            ),
+            ("plan".into(), Intent::Plan, String::new(), vec![]),
+        ];
+        let expected = format!(
+            concat!(
+                "{{\n",
+                "  \"schema\": \"paiml-surface/v1\",\n",
+                "  \"tool\": \"xpile\",\n",
+                "  \"version\": \"{ver}\",\n",
+                "  \"commands\": [\n",
+                "    {{\"name\": \"info\", \"intent\": \"observe\", \"about\": \"show\\tinfo\", \"args\": [\n",
+                "      {{\"name\": \"out\", \"long\": \"--out\", \"short\": \"-o\", \"required\": true, \"default\": \"x.rs\", \"value_names\": [\"FILE\"]}},\n",
+                "      {{\"name\": \"b\", \"long\": null, \"short\": null, \"required\": false, \"default\": null, \"value_names\": []}}\n",
+                "    ]}},\n",
+                "    {{\"name\": \"plan\", \"intent\": \"plan\", \"about\": \"\", \"args\": [\n",
+                "    ]}}\n",
+                "  ]\n",
+                "}}\n",
+            ),
+            ver = env!("CARGO_PKG_VERSION"),
+        );
+        assert_eq!(format_json(&cmds), expected);
+    }
 }
