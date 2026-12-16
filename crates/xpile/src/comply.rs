@@ -419,6 +419,9 @@ const SELF_KEYS: &str = "metadata:\n  id: C-KEYS\n  xpile:\n    owner: team\n   
 /// needed, has a row, and has a proof-binding fault.
 const SELF_PREFIX: &str =
     "metadata:\n  id: C-PREFIX\nequations:\n  k:\n    # lean_theorem: \"X.k\"\n";
+/// A `layer: architectural` line inside a block scalar (`xpile: |`) is text, not a key: C-SCALAR is
+/// needed and has no ledger row.
+const SELF_SCALAR: &str = "metadata:\n  id: C-SCALAR\n  xpile: |\n    layer: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
 /// Two copies of C-DUP, one `layer: architectural` and one not: the non-architectural copy makes
 /// it needed (`any`), so the duplicate is a proof-binding fault and its ledger row is required.
 const SELF_DUP_ARCH: &str = "metadata:\n  id: C-DUP\n  xpile:\n    layer: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
@@ -762,6 +765,20 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     _ = writeln!(
         rep,
         "  - duplicate id with an architectural copy is needed: {dup_fault}"
+    );
+    // A `layer: architectural` line inside a block scalar is text: C-SCALAR is needed, has no row,
+    // and its one fault is `ledger_rows`. Without the block-scalar skip it would be exempt.
+    let scalar = root.join("scalar");
+    let mut scalar_files = SELF_BASE.to_vec();
+    scalar_files.push(("docs/roadmaps/roadmap.yaml", SELF_LEDGER));
+    scalar_files.push(("contracts/c-scalar.yaml", SELF_SCALAR));
+    write_fixture(&scalar, &scalar_files)?;
+    let block_scalar = matches!(evaluate(session, &scalar, "rust", None), Ok((_, _, v))
+        if matches!(v.as_slice(), [(r, s, _)] if *r == "ledger_rows" && s.as_str() == "C-SCALAR"));
+    ok &= block_scalar;
+    _ = writeln!(
+        rep,
+        "  - block-scalar text is not an architectural key: {block_scalar}"
     );
     // `--hardware` is for ptx alone: with another target it is a usage error (2), and ptx needs it.
     let hw_other = matches!(evaluate(session, &good, "rust", Some("ptx")),
