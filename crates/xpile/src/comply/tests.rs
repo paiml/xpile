@@ -1,9 +1,9 @@
 use super::{architectural, check_one, lean_bound, render, same_faults, ErrRes, State};
 use std::collections::BTreeSet;
 use std::path::Path;
-use xpile_backend::{BackendConfig, Profile::RustOut, Target};
+use xpile_backend::{Artifact, Backend, BackendConfig, BackendError, Profile::RustOut, Target};
 use xpile_frontend::{Frontend, FrontendError};
-use xpile_meta_hir::Module;
+use xpile_meta_hir::{Module, SourceLang};
 
 /// A frontend that claims `.xyz` and fails every read with an I/O error.
 struct UnreadableFrontend;
@@ -42,6 +42,84 @@ fn check_unreadable(st: &mut State) -> Result<(), ErrRes> {
         "x = 1\n",
         st,
     )
+}
+
+/// A frontend that claims `.xyz` and parses every input to an empty module.
+struct EmptyFrontend;
+
+impl Frontend for EmptyFrontend {
+    fn name(&self) -> &'static str {
+        "empty"
+    }
+    fn extensions(&self) -> &[&'static str] {
+        &["xyz"]
+    }
+    fn refused_claims(&self) -> &[&'static str] {
+        &[]
+    }
+    fn parse_and_lower(&self, path: &Path, _source: &str) -> Result<Module, FrontendError> {
+        Ok(Module {
+            name: path.display().to_string(),
+            source_lang: SourceLang::Python,
+            items: Vec::new(),
+            ffi_boundaries: Vec::new(),
+        })
+    }
+}
+
+/// A backend that refuses every module it is given.
+struct RefusingBackend;
+
+impl Backend for RefusingBackend {
+    fn name(&self) -> &'static str {
+        "refusing"
+    }
+    fn targets(&self) -> &[Target] {
+        &[Target::Rust]
+    }
+    fn lower(&self, _module: &Module, _config: &BackendConfig) -> Result<Artifact, BackendError> {
+        Err(BackendError::Lower("backend refused".to_owned()))
+    }
+}
+
+/// Run `check_one` on a parsed input whose backend refuses to lower it; nothing touches the disk.
+fn check_backend_refusal(st: &mut State) -> Result<(), ErrRes> {
+    let cfg = BackendConfig {
+        target: Target::Rust,
+        profile: RustOut,
+        hardware: None,
+        emit_contracts: true,
+    };
+    check_one(
+        (&EmptyFrontend, &RefusingBackend, &cfg),
+        Path::new("a.xyz"),
+        "x = 1\n",
+        st,
+    )
+}
+
+#[test]
+fn a_backend_refusal_is_a_supported_constructs_violation_with_its_message() {
+    // `be.lower` refusing is one `supported_constructs` violation that carries the
+    // backend's own error text, not an empty message.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    let _ = check_backend_refusal(&mut st);
+    assert_eq!(
+        st.1,
+        vec![(
+            "supported_constructs",
+            "a.xyz".to_owned(),
+            "lowering error: backend refused".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_backend_refusal_is_a_violation_not_an_io_error() {
+    // The refusal is a verdict on the input: check_one keeps its Ok path. It must not
+    // return the exit-3 error reserved for unreadable input.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    assert_eq!(check_backend_refusal(&mut st), Ok(()));
 }
 
 fn pair(rule: &str, subject: &str) -> (String, String) {
