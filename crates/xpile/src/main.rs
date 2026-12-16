@@ -4492,3 +4492,29 @@ qux:
         assert_eq!(count_diamond_theorems(yaml), 3);
     }
 }
+
+#[cfg(test)]
+mod ctypes_name_tests {
+    use super::*;
+
+    #[test]
+    fn each_abi_type_maps_to_its_ctypes_binding() {
+        // Pinned per arm: each Meta-HIR type must bind to the ctypes name the
+        // C shim speaks. A swapped arm (e.g. CULong -> c_longlong) changes the
+        // ABI the artifact is differential-checked against.
+        assert_eq!(ctypes_name(&Type::I64), Some("c_int"));
+        assert_eq!(ctypes_name(&Type::Bool), Some("c_int"));
+        assert_eq!(ctypes_name(&Type::F64), Some("c_double"));
+        assert_eq!(ctypes_name(&Type::F32), Some("c_float"));
+        assert_eq!(ctypes_name(&Type::CUInt), Some("c_uint"));
+        assert_eq!(ctypes_name(&Type::CULong), Some("c_ulonglong"));
+        assert_eq!(ctypes_name(&Type::CLong), Some("c_longlong"));
+    }
+
+    #[test]
+    fn a_non_abi_type_has_no_ctypes_binding() {
+        // A type with no probed binding must be refused (None), so the caller
+        // skips verification rather than binding a guessed ABI type.
+        assert_eq!(ctypes_name(&Type::Unit), None);
+    }
+}
