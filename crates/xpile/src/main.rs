@@ -3939,6 +3939,52 @@ bar:
         assert_eq!(count_field_occurrences(yaml, "kani_harness:"), 0);
     }
 
+    // ── shell_driver_src: the generated driver for the shell lane ───────
+
+    fn shell_entry(symbol: &str) -> FfiEntry {
+        FfiEntry {
+            symbol: symbol.to_string(),
+            from_lang: SourceLang::Python,
+            to_lang: SourceLang::Shell,
+            source_signature: String::new(),
+            rust_shim_signature: String::new(),
+            shim_id: String::new(),
+        }
+    }
+
+    #[test]
+    fn shell_driver_calls_each_boundary_once_in_manifest_order() {
+        let a = shell_entry("greet");
+        let b = shell_entry("stamp");
+        let driver = shell_driver_src(&[&a, &b]);
+        assert!(driver.starts_with("fn main() {\n"), "{driver}");
+        assert!(driver.ends_with("}\n"), "{driver}");
+        let first = driver.find("let out = greet(&[])").expect("greet call");
+        let second = driver.find("let out = stamp(&[])").expect("stamp call");
+        assert!(
+            first < second,
+            "boundaries must run in manifest order:\n{driver}"
+        );
+        assert_eq!(driver.matches("let out = ").count(), 2, "{driver}");
+    }
+
+    #[test]
+    fn shell_driver_fails_the_run_when_a_boundary_exits_non_zero() {
+        let a = shell_entry("greet");
+        let driver = shell_driver_src(&[&a]);
+        assert!(driver.contains("if !out.status.success() {"), "{driver}");
+        assert!(driver.contains("::std::process::exit(1);"), "{driver}");
+        assert!(
+            driver.contains("print!(\"{}\", String::from_utf8_lossy(&out.stdout));"),
+            "{driver}"
+        );
+    }
+
+    #[test]
+    fn shell_driver_with_no_boundaries_is_an_empty_main() {
+        assert_eq!(shell_driver_src(&[]), "fn main() {\n}\n");
+    }
+
     // ── PMAT-1367 anti-inflation unit tests ─────────────────────────────
     //
     // The Runtime stratum is the one an implementer can inflate by accident:
