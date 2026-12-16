@@ -99,11 +99,20 @@ if ! grep -Fq 'schemaVersion: "one" does not match' "$WORK/out"; then
   FAILED=1
 fi
 
-# Case 6: a README with no frontmatter at all is refused for its missing kind.
+# Case 6: a README with no frontmatter at all is refused for its missing kind, schemaVersion and entrypoint.
+# Each of the three has-0-values lines is required, so a README that only lacks its `kind:` line fails here.
 sed '1,/^---$/d' "$SRC" > "$WORK/nofront.md"
 expect no-frontmatter-refused 1 "$WORK/nofront.md"
 if ! grep -Fq 'has 0 value(s) of ont:readme/kind' "$WORK/out"; then
   echo "FAIL no-frontmatter-refused: refusal does not name the missing kind"
+  FAILED=1
+fi
+if ! grep -Fq 'has 0 value(s) of ont:readme/schemaVersion' "$WORK/out"; then
+  echo "FAIL no-frontmatter-refused: refusal does not name the missing schemaVersion"
+  FAILED=1
+fi
+if ! grep -Fq 'has 0 value(s) of ont:readme/entrypoint' "$WORK/out"; then
+  echo "FAIL no-frontmatter-refused: refusal does not name the missing entrypoint"
   FAILED=1
 fi
 
