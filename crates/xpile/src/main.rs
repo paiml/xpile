@@ -3985,6 +3985,49 @@ bar:
         assert_eq!(shell_driver_src(&[]), "fn main() {\n}\n");
     }
 
+    // ── describe_symptom: the one-line label of a failed repair ──────────
+
+    #[test]
+    fn describe_symptom_names_the_first_error_line_of_a_build_failure() {
+        let stderr = "warning: unused variable\nerror[E0308]: mismatched types\n  --> main.rs:3\nerror: aborting";
+        let s = Symptom::BuildError {
+            stderr: stderr.to_string(),
+        };
+        assert_eq!(
+            describe_symptom(&s),
+            "BuildError — error[E0308]: mismatched types"
+        );
+    }
+
+    #[test]
+    fn describe_symptom_falls_back_to_the_trimmed_first_line_without_an_error_line() {
+        let s = Symptom::BuildError {
+            stderr: "   note: linker stderr\nsecond line".to_string(),
+        };
+        assert_eq!(describe_symptom(&s), "BuildError — note: linker stderr");
+    }
+
+    #[test]
+    fn describe_symptom_marks_an_empty_build_stderr() {
+        let s = Symptom::BuildError {
+            stderr: String::new(),
+        };
+        assert_eq!(describe_symptom(&s), "BuildError — <empty>");
+    }
+
+    #[test]
+    fn describe_symptom_reports_the_one_based_line_of_a_divergence() {
+        let s = Symptom::Divergence {
+            index: 0,
+            expected: "10.0".to_string(),
+            actual: "10".to_string(),
+        };
+        assert_eq!(
+            describe_symptom(&s),
+            "Divergence at line 1 — reference \"10.0\" vs artifact \"10\""
+        );
+    }
+
     // ── PMAT-1367 anti-inflation unit tests ─────────────────────────────
     //
     // The Runtime stratum is the one an implementer can inflate by accident:
