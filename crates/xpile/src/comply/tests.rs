@@ -1,7 +1,10 @@
 use super::{architectural, check_one, lean_bound, render, same_faults, ErrRes, State};
 use std::collections::BTreeSet;
 use std::path::Path;
-use xpile_backend::{Artifact, Backend, BackendConfig, BackendError, Profile::RustOut, Target};
+use xpile_backend::{
+    Artifact, Backend, BackendConfig, BackendError, Profile::RustOut, QuorumStatus, Target,
+};
+use xpile_contracts::ContractId;
 use xpile_frontend::{Frontend, FrontendError};
 use xpile_meta_hir::{Module, SourceLang};
 
@@ -365,6 +368,65 @@ fn a_lowering_refusal_is_a_supported_constructs_violation() {
             "a.xyz".to_owned(),
             "nope".to_owned()
         )]
+    );
+}
+
+/// A backend that lowers every module to a fixed artifact: two `C-` citation lines, one
+/// non-contract marker, and one structural citation.
+struct CitingBackend;
+
+impl Backend for CitingBackend {
+    fn name(&self) -> &'static str {
+        "citing"
+    }
+    fn targets(&self) -> &[Target] {
+        &[Target::Rust]
+    }
+    fn lower(&self, _module: &Module, _config: &BackendConfig) -> Result<Artifact, BackendError> {
+        Ok(Artifact {
+            primary: "// xpile-contract: C-ONE, C-TWO\n/-- xpile-contract: C-THREE -/\n// xpile-contract: NOT-A-CONTRACT\n".to_owned(),
+            sidecars: Vec::new(),
+            citations: vec![ContractId("C-CITED".to_owned())],
+            quorum_status: QuorumStatus::Single {
+                emitter: "citing".to_owned(),
+            },
+        })
+    }
+}
+
+/// Run `check_one` on a parsed input whose backend lowers it to a citing artifact; nothing touches the disk.
+fn check_citing(st: &mut State) -> Result<(), ErrRes> {
+    let cfg = BackendConfig {
+        target: Target::Rust,
+        profile: RustOut,
+        hardware: None,
+        emit_contracts: true,
+    };
+    check_one(
+        (&EmptyFrontend, &CitingBackend, &cfg),
+        Path::new("a.xyz"),
+        "x = 1\n",
+        st,
+    )
+}
+
+#[test]
+fn a_lowered_artifact_contributes_its_citations_and_contract_markers() {
+    // A successful lowering keeps the Ok path, records no violation, and collects every
+    // structural citation plus every `C-` id on a `xpile-contract:` line. A marker whose id
+    // does not start with `C-` is not a contract and is not collected.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    assert_eq!(check_citing(&mut st), Ok(()));
+    assert!(st.1.is_empty(), "violations: {:?}", st.1);
+    let got: Vec<String> = st.0.into_iter().collect();
+    assert_eq!(
+        got,
+        vec![
+            "C-CITED".to_owned(),
+            "C-ONE".to_owned(),
+            "C-THREE".to_owned(),
+            "C-TWO".to_owned(),
+        ]
     );
 }
 
