@@ -269,4 +269,19 @@ mod tests {
         );
         assert_eq!(format_json(&cmds), expected);
     }
+
+    #[test]
+    fn collect_arg_joins_all_defaults_and_keeps_value_names() {
+        let arg = Arg::new("mode")
+            .long("mode")
+            .default_values(["fast", "safe"])
+            .value_names(["MODE", "LEVEL"]);
+        let (id, l, s, req, def, vns) = collect_arg(&arg);
+        assert_eq!(id, "mode");
+        assert_eq!(l.as_deref(), Some("--mode"));
+        assert_eq!(s, None);
+        assert!(!req);
+        assert_eq!(def.as_deref(), Some("fast,safe"));
+        assert_eq!(vns, ["MODE", "LEVEL"]);
+    }
 }
