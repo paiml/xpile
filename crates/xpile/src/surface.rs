@@ -212,6 +212,17 @@ mod tests {
     }
 
     #[test]
+    fn build_surface_skips_hidden_and_sorts_by_name() {
+        let cli = Command::new("x")
+            .subcommand(Command::new("b"))
+            .subcommand(Command::new("secret").hide(true))
+            .subcommand(Command::new("a"));
+        let out = build_surface(&cli, &[("a", Intent::Ask), ("b", Intent::Observe)]).unwrap();
+        let names: Vec<_> = out.iter().map(|(n, ..)| n.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+    }
+
+    #[test]
     fn json_escape_pins_carriage_return_tab_and_low_controls() {
         assert_eq!(json_escape("a\rb\tc\u{1f}"), "\"a\\rb\\tc\\u001f\"");
         assert_eq!(json_escape("\r\t"), "\"\\r\\t\"");
