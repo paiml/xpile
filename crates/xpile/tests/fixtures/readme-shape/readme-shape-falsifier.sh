@@ -10,6 +10,10 @@
 #   in a `text` fence must pass.
 # Case 2 (missing frontmatter refused): removing the `kind:` frontmatter line must make the check
 #   exit non-zero.
+# Case 3 (bad kind refused): a `kind:` outside the readme:kind enum must be refused naming it.
+# Case 4 (unresolved entrypoint refused): an entrypoints path that does not exist must be refused naming it.
+# Case 5 (malformed schema_version refused): a schema_version that is not MAJOR.MINOR must be refused.
+# Case 6 (no frontmatter refused): a README with no frontmatter block must be refused for its missing kind.
 #
 # Works on scratch copies only; the README argument is never written to.
 # Exit 0 only when every case gives its predicted result.
@@ -70,6 +74,38 @@ expect text-fence-passes 0 "$WORK/text.md"
 # Case 2: a README without its `kind:` frontmatter line is refused.
 grep -v '^kind:' "$SRC" > "$WORK/nokind.md" || true
 expect no-kind-refused 1 "$WORK/nokind.md"
+
+# Case 3: a `kind:` outside the readme-root enum is refused by name.
+sed 's/^kind: .*$/kind: application/' "$SRC" > "$WORK/badkind.md"
+expect bad-kind-refused 1 "$WORK/badkind.md"
+if ! grep -Fq 'readme/kind: "application" is not one of' "$WORK/out"; then
+  echo "FAIL bad-kind-refused: refusal does not name the kind enum"
+  FAILED=1
+fi
+
+# Case 4: an entrypoint path that does not resolve is refused by name.
+sed 's#^entrypoints: \[.*\]$#entrypoints: [falsifier/no-such-entry.rs]#' "$SRC" > "$WORK/badentry.md"
+expect unresolved-entrypoint-refused 1 "$WORK/badentry.md"
+if ! grep -Fq 'readme:entrypoint unresolved: falsifier/no-such-entry.rs' "$WORK/out"; then
+  echo "FAIL unresolved-entrypoint-refused: refusal does not name the entrypoint path"
+  FAILED=1
+fi
+
+# Case 5: a malformed schema_version is refused by its pattern.
+sed 's/^schema_version: .*$/schema_version: "one"/' "$SRC" > "$WORK/badschema.md"
+expect malformed-schema-version-refused 1 "$WORK/badschema.md"
+if ! grep -Fq 'schemaVersion: "one" does not match' "$WORK/out"; then
+  echo "FAIL malformed-schema-version-refused: refusal does not name the schema_version pattern"
+  FAILED=1
+fi
+
+# Case 6: a README with no frontmatter at all is refused for its missing kind.
+sed '1,/^---$/d' "$SRC" > "$WORK/nofront.md"
+expect no-frontmatter-refused 1 "$WORK/nofront.md"
+if ! grep -Fq 'has 0 value(s) of ont:readme/kind' "$WORK/out"; then
+  echo "FAIL no-frontmatter-refused: refusal does not name the missing kind"
+  FAILED=1
+fi
 
 if [ "$FAILED" -ne 0 ]; then
   echo "readme-shape-falsifier: RED"
