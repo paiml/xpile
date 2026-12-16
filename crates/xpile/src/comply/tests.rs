@@ -122,6 +122,61 @@ fn a_backend_refusal_is_a_violation_not_an_io_error() {
     assert_eq!(check_backend_refusal(&mut st), Ok(()));
 }
 
+/// A frontend that claims `.xyz` and rejects every input as unparseable.
+struct ParseErrorFrontend;
+
+impl Frontend for ParseErrorFrontend {
+    fn name(&self) -> &'static str {
+        "parse_error"
+    }
+    fn extensions(&self) -> &[&'static str] {
+        &["xyz"]
+    }
+    fn refused_claims(&self) -> &[&'static str] {
+        &[]
+    }
+    fn parse_and_lower(&self, _path: &Path, _source: &str) -> Result<Module, FrontendError> {
+        Err(FrontendError::Parse("unexpected token".to_owned()))
+    }
+}
+
+/// Run `check_one` on an unparseable input with the default backend; nothing touches the disk.
+fn check_parse_error(st: &mut State) -> Result<(), ErrRes> {
+    let session = xpile_core::default_session();
+    let be = session.backends[0].as_ref();
+    let cfg = BackendConfig {
+        target: Target::Rust,
+        profile: RustOut,
+        hardware: None,
+        emit_contracts: true,
+    };
+    check_one(
+        (&ParseErrorFrontend, be, &cfg),
+        Path::new("a.xyz"),
+        "x = 1\n",
+        st,
+    )
+}
+
+#[test]
+fn a_parse_error_is_a_parse_violation_with_its_message() {
+    // A parse failure is one `parse` violation that carries the parser's own message,
+    // and the check keeps its Ok path.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    assert_eq!(check_parse_error(&mut st), Ok(()));
+    assert_eq!(
+        st.1,
+        vec![("parse", "a.xyz".to_owned(), "unexpected token".to_owned())]
+    );
+}
+
+#[test]
+fn a_parse_error_is_a_violation_not_an_io_error() {
+    // Unparseable input is a verdict on the input, not the exit-3 error for unreadable input.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    assert_eq!(check_parse_error(&mut st), Ok(()));
+}
+
 fn pair(rule: &str, subject: &str) -> (String, String) {
     (rule.to_owned(), subject.to_owned())
 }
