@@ -422,6 +422,8 @@ const SELF_PREFIX: &str =
 /// A `layer: architectural` line inside a block scalar (`xpile: |`) is text, not a key: C-SCALAR is
 /// needed and has no ledger row.
 const SELF_SCALAR: &str = "metadata:\n  id: C-SCALAR\n  xpile: |\n    layer: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
+/// `architectural` under any key but `layer` declares nothing: C-KEYARCH is needed and has no row.
+const SELF_KEY_ARCH: &str = "metadata:\n  id: C-KEYARCH\n  xpile:\n    owner: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
 /// Two copies of C-DUP, one `layer: architectural` and one not: the non-architectural copy makes
 /// it needed (`any`), so the duplicate is a proof-binding fault and its ledger row is required.
 const SELF_DUP_ARCH: &str = "metadata:\n  id: C-DUP\n  xpile:\n    layer: architectural\nequations:\n  k:\n    lean_theorem: \"X.k\"\n";
@@ -779,6 +781,19 @@ fn self_test_checks(session: &TranspileSession, root: &Path) -> Result<(i32, Str
     _ = writeln!(
         rep,
         "  - block-scalar text is not an architectural key: {block_scalar}"
+    );
+    // Only the `layer` key declares a contract architectural: the value under another key does not.
+    let keyarch = root.join("keyarch");
+    let mut keyarch_files = SELF_BASE.to_vec();
+    keyarch_files.push(("docs/roadmaps/roadmap.yaml", SELF_LEDGER));
+    keyarch_files.push(("contracts/c-keyarch.yaml", SELF_KEY_ARCH));
+    write_fixture(&keyarch, &keyarch_files)?;
+    let key_fault = matches!(evaluate(session, &keyarch, "rust", None), Ok((_, _, v))
+        if matches!(v.as_slice(), [(r, s, _)] if *r == "ledger_rows" && s.as_str() == "C-KEYARCH"));
+    ok &= key_fault;
+    _ = writeln!(
+        rep,
+        "  - architectural under a non-layer key is not architectural: {key_fault}"
     );
     // `--hardware` is for ptx alone: with another target it is a usage error (2), and ptx needs it.
     let hw_other = matches!(evaluate(session, &good, "rust", Some("ptx")),
