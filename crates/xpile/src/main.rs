@@ -4558,3 +4558,84 @@ mod ctypes_name_tests {
         assert_eq!(ctypes_name(&Type::Unit), None);
     }
 }
+
+#[cfg(test)]
+mod ctypes_binding_for_tests {
+    use super::*;
+    use xpile_meta_hir::{Block, Expr, FfiBoundary, Function, Item, Param};
+
+    /// A Python module that calls `symbol` across the boundary, as the frontend
+    /// records it.
+    fn python_caller(symbol: &str) -> Module {
+        Module {
+            name: "app".to_string(),
+            source_lang: SourceLang::Python,
+            items: Vec::new(),
+            ffi_boundaries: vec![FfiBoundary {
+                from_lang: SourceLang::Python,
+                to_lang: SourceLang::C,
+                symbol: symbol.to_string(),
+                signature: format!("{symbol}(...)"),
+            }],
+        }
+    }
+
+    /// A C module defining `symbol` with the given typed params and return.
+    fn c_definer(symbol: &str, params: Vec<Type>, ret: Type) -> Module {
+        Module {
+            name: "_core".to_string(),
+            source_lang: SourceLang::C,
+            items: vec![Item::Function(Function {
+                name: symbol.to_string(),
+                params: params
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, ty)| Param {
+                        name: format!("a{i}"),
+                        ty,
+                        mutable: false,
+                    })
+                    .collect(),
+                return_type: ret,
+                body: Block {
+                    stmts: Vec::new(),
+                    trailing_return: Expr::LitInt(0),
+                },
+            })],
+            ffi_boundaries: Vec::new(),
+        }
+    }
+
+    /// Resolve and reconcile the caller/definer pair, then bind its one entry.
+    fn bind(symbol: &str, params: Vec<Type>, ret: Type) -> Option<CtypesBinding> {
+        let mut modules = vec![python_caller(symbol), c_definer(symbol, params, ret)];
+        resolve_boundary_to_langs(&mut modules);
+        let manifest = FfiManifest::reconcile(&modules).expect("reconciles");
+        ctypes_binding_for(&manifest.entries[0], &modules)
+    }
+
+    #[test]
+    fn binds_each_param_and_the_return_in_declaration_order() {
+        // Order matters: ctypes argtypes must follow the C signature position by
+        // position, so a reversed or re-sorted argtypes list is a wrong ABI.
+        let b = bind("mix", vec![Type::I64, Type::F64, Type::CUInt], Type::CLong)
+            .expect("an all-ABI boundary binds");
+        assert_eq!(b.symbol, "mix");
+        assert_eq!(b.argtypes, vec!["c_int", "c_double", "c_uint"]);
+        assert_eq!(b.restype, Some("c_longlong"));
+    }
+
+    #[test]
+    fn a_unit_return_binds_with_no_restype() {
+        let b = bind("tick", vec![Type::CULong], Type::Unit).expect("binds");
+        assert_eq!(b.argtypes, vec!["c_ulonglong"]);
+        assert_eq!(b.restype, None);
+    }
+
+    #[test]
+    fn one_non_abi_param_refuses_the_whole_binding() {
+        // A non-ABI param must refuse the binding (None), not bind a guessed type
+        // for that slot: the caller then skips verification.
+        assert!(bind("skip", vec![Type::I64, Type::Unit], Type::I64).is_none());
+    }
+}
