@@ -1,4 +1,48 @@
-use super::{architectural, lean_bound, render, same_faults};
+use super::{architectural, check_one, lean_bound, render, same_faults, ErrRes, State};
+use std::collections::BTreeSet;
+use std::path::Path;
+use xpile_backend::{BackendConfig, Profile::RustOut, Target};
+use xpile_frontend::{Frontend, FrontendError};
+use xpile_meta_hir::Module;
+
+/// A frontend that claims `.xyz` and fails every read with an I/O error.
+struct UnreadableFrontend;
+
+impl Frontend for UnreadableFrontend {
+    fn name(&self) -> &'static str {
+        "unreadable"
+    }
+    fn extensions(&self) -> &[&'static str] {
+        &["xyz"]
+    }
+    fn refused_claims(&self) -> &[&'static str] {
+        &[]
+    }
+    fn parse_and_lower(&self, _path: &Path, _source: &str) -> Result<Module, FrontendError> {
+        Err(FrontendError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "gone",
+        )))
+    }
+}
+
+/// Run `check_one` on an unreadable input with the default backend; nothing touches the disk.
+fn check_unreadable(st: &mut State) -> Result<(), ErrRes> {
+    let session = xpile_core::default_session();
+    let be = session.backends[0].as_ref();
+    let cfg = BackendConfig {
+        target: Target::Rust,
+        profile: RustOut,
+        hardware: None,
+        emit_contracts: true,
+    };
+    check_one(
+        (&UnreadableFrontend, be, &cfg),
+        Path::new("a.xyz"),
+        "x = 1\n",
+        st,
+    )
+}
 
 fn pair(rule: &str, subject: &str) -> (String, String) {
     (rule.to_owned(), subject.to_owned())
@@ -114,4 +158,20 @@ fn json_record_escapes_subject_and_message() {
         ver = env!("CARGO_PKG_VERSION")
     );
     assert_eq!(out, want);
+}
+
+#[test]
+fn an_unreadable_input_is_exit_three_with_io_error() {
+    // An I/O failure is an error (exit 3), never a violation or a silent pass.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    assert_eq!(check_unreadable(&mut st), Err((3, "io error".to_owned())));
+}
+
+#[test]
+fn an_unreadable_input_records_no_contract_and_no_violation() {
+    // Exit 3 must not leave partial state: no contract citation, no violation row.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    let _ = check_unreadable(&mut st);
+    assert!(st.0.is_empty(), "contracts: {:?}", st.0);
+    assert!(st.1.is_empty(), "violations: {:?}", st.1);
 }
