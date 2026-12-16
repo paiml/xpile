@@ -175,3 +175,77 @@ fn an_unreadable_input_records_no_contract_and_no_violation() {
     assert!(st.0.is_empty(), "contracts: {:?}", st.0);
     assert!(st.1.is_empty(), "violations: {:?}", st.1);
 }
+
+/// A frontend that claims `.xyz` and refuses every input: `Lower` or `Unimplemented`.
+struct RefusingFrontend {
+    unimplemented: bool,
+}
+
+impl Frontend for RefusingFrontend {
+    fn name(&self) -> &'static str {
+        "refusing"
+    }
+    fn extensions(&self) -> &[&'static str] {
+        &["xyz"]
+    }
+    fn refused_claims(&self) -> &[&'static str] {
+        &[]
+    }
+    fn parse_and_lower(&self, _path: &Path, _source: &str) -> Result<Module, FrontendError> {
+        let m = "nope".to_owned();
+        Err(if self.unimplemented {
+            FrontendError::Unimplemented(m)
+        } else {
+            FrontendError::Lower(m)
+        })
+    }
+}
+
+/// Run `check_one` on a refused input with the default backend; nothing touches the disk.
+fn check_refused(unimplemented: bool, st: &mut State) -> Result<(), ErrRes> {
+    let session = xpile_core::default_session();
+    let be = session.backends[0].as_ref();
+    let cfg = BackendConfig {
+        target: Target::Rust,
+        profile: RustOut,
+        hardware: None,
+        emit_contracts: true,
+    };
+    check_one(
+        (&RefusingFrontend { unimplemented }, be, &cfg),
+        Path::new("a.xyz"),
+        "x = 1\n",
+        st,
+    )
+}
+
+#[test]
+fn a_lowering_refusal_is_a_supported_constructs_violation() {
+    // `Lower` is a refusal of the input, not an I/O error: it is recorded as one
+    // `supported_constructs` violation and the check keeps its Ok path.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    assert_eq!(check_refused(false, &mut st), Ok(()));
+    assert_eq!(
+        st.1,
+        vec![(
+            "supported_constructs",
+            "a.xyz".to_owned(),
+            "nope".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_unimplemented_construct_is_a_supported_constructs_violation() {
+    // `Unimplemented` takes the same refusal path as `Lower`, with the same rule name.
+    let mut st: State = (BTreeSet::new(), Vec::new());
+    assert_eq!(check_refused(true, &mut st), Ok(()));
+    assert_eq!(
+        st.1,
+        vec![(
+            "supported_constructs",
+            "a.xyz".to_owned(),
+            "nope".to_owned()
+        )]
+    );
+}
