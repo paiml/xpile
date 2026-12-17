@@ -1034,4 +1034,32 @@ mod tests {
         assert_eq!(ptxas_arch("sm_89"), "-arch=sm_89");
         assert_eq!(ptxas_arch("sm_90"), "-arch=sm_90");
     }
+
+    #[test]
+    fn ptx_target_arch_takes_the_arch_token_before_any_suffix() {
+        assert_eq!(
+            ptx_target_arch(".version 6.0\n.target sm_80, debug\n"),
+            Some("sm_80".to_string())
+        );
+        assert_eq!(
+            ptx_target_arch(".target sm_75 \n"),
+            Some("sm_75".to_string())
+        );
+    }
+
+    #[test]
+    fn ptx_target_arch_skips_target_prefixed_identifiers() {
+        assert_eq!(
+            ptx_target_arch(".target_foo sm_70\n.target sm_80\n"),
+            Some("sm_80".to_string())
+        );
+        assert_eq!(ptx_target_arch(".target_foo sm_70\n"), None);
+    }
+
+    #[test]
+    fn ptx_target_arch_is_none_without_a_named_arch() {
+        assert_eq!(ptx_target_arch(".version 6.0\n"), None);
+        assert_eq!(ptx_target_arch(".target\n"), None);
+        assert_eq!(ptx_target_arch(".target   \n"), None);
+    }
 }
