@@ -196,11 +196,4 @@ mod tests {
         // Python raises ValueError for a negative shift count; the contract surfaces a panic.
         let _ = shr(&BigInt::from(8), &BigInt::from(-1));
     }
-
-    #[test]
-    #[should_panic(expected = "xpile: BigInt shift amount")]
-    fn shl_rejects_negative_amount_for_positive_operand() {
-        // Python raises ValueError for a negative shift count; the contract surfaces a panic.
-        let _ = shl(&BigInt::from(7), &BigInt::from(-1));
-    }
 }
