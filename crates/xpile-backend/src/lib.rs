@@ -732,6 +732,38 @@ mod strip_citation_tests {
         let src = "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n";
         assert_eq!(strip_contract_citations(src), src);
     }
+
+    /// Input made only of citation lines strips to the empty string: the
+    /// trailing-newline rule must not emit a lone `\n` for an empty result.
+    #[test]
+    fn citation_only_input_strips_to_empty() {
+        let src = "// xpile-contract: C-PY-INT-ARITH\n// xpile-contract: C-CONST-TRANSLATION\n";
+        assert_eq!(strip_contract_citations(src), "");
+    }
+
+    /// Without a trailing newline in the input, none is added to the output,
+    /// even when a citation line above the code was dropped.
+    #[test]
+    fn missing_trailing_newline_is_not_added_after_a_dropped_citation() {
+        let src = "// xpile-contract: C-PY-INT-ARITH\npub fn f() {}";
+        assert_eq!(strip_contract_citations(src), "pub fn f() {}");
+    }
+
+    /// A dropped citation between code lines removes only its own line: the
+    /// blank line before it and the code after it keep their separators.
+    #[test]
+    fn dropped_citation_between_code_lines_keeps_the_blank_line_separator() {
+        let src = "a\n\n// xpile-contract: C-PY-INT-ARITH\nb\n";
+        assert_eq!(strip_contract_citations(src), "a\n\nb\n");
+    }
+
+    /// An inline `;;` citation keeps the code before it with the padding
+    /// before the marker trimmed away, and the trailing newline is kept.
+    #[test]
+    fn inline_citation_trims_padding_before_the_marker() {
+        let src = "x   ;; xpile-contract: C-COMPILE-RUST-TO-WASM\n";
+        assert_eq!(strip_contract_citations(src), "x\n");
+    }
 }
 
 #[cfg(test)]
