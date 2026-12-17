@@ -4028,6 +4028,32 @@ bar:
         );
     }
 
+    #[test]
+    fn describe_symptom_finds_an_indented_error_line_of_a_build_failure() {
+        let s = Symptom::BuildError {
+            stderr:
+                "   Compiling xpile v0.1.0\n    error[E0432]: unresolved import\n    = help: none"
+                    .to_string(),
+        };
+        assert_eq!(
+            describe_symptom(&s),
+            "BuildError — error[E0432]: unresolved import"
+        );
+    }
+
+    #[test]
+    fn describe_symptom_counts_the_divergence_line_from_a_later_index() {
+        let s = Symptom::Divergence {
+            index: 41,
+            expected: "4.2".to_string(),
+            actual: "4.3".to_string(),
+        };
+        assert_eq!(
+            describe_symptom(&s),
+            "Divergence at line 42 — reference \"4.2\" vs artifact \"4.3\""
+        );
+    }
+
     // ── PMAT-1367 anti-inflation unit tests ─────────────────────────────
     //
     // The Runtime stratum is the one an implementer can inflate by accident:
