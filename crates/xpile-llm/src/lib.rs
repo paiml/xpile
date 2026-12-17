@@ -43,7 +43,7 @@ pub enum LlmError {
 
 #[cfg(test)]
 mod tests {
-    use super::CacheKey;
+    use super::{CacheKey, LlmError};
 
     // Known-answer vector. The digest was produced outside this crate:
     // sha256 over "src" NUL "0.1.619" NUL "model-x" NUL 0xab 0xcd, i.e. the
@@ -102,5 +102,17 @@ mod tests {
         let version_vs_model = CacheKey::compute(b"s", "v", "w", &[]);
         let shifted = CacheKey::compute(b"s", "vw", "", &[]);
         assert_ne!(version_vs_model, shifted);
+    }
+
+    #[test]
+    fn invocation_error_display_prefixes_the_model_failure_text() {
+        let err = LlmError::Invocation("rate limited".to_string());
+        assert_eq!(err.to_string(), "model invocation failed: rate limited");
+    }
+
+    #[test]
+    fn cache_error_display_prefixes_the_cache_failure_text() {
+        let err = LlmError::Cache("disk full".to_string());
+        assert_eq!(err.to_string(), "cache error: disk full");
     }
 }
