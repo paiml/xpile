@@ -117,6 +117,29 @@ mod tests {
     }
 
     #[test]
+    fn pow_keeps_the_sign_of_a_negative_base() {
+        // Python: (-2) ** 3 == -8, (-3) ** 2 == 9, 0 ** 0 == 1, (-1) ** 0 == 1.
+        assert_eq!(pow(&BigInt::from(-2), &BigInt::from(3)), BigInt::from(-8));
+        assert_eq!(pow(&BigInt::from(-3), &BigInt::from(2)), BigInt::from(9));
+        assert_eq!(pow(&BigInt::from(0), &BigInt::from(0)), BigInt::from(1));
+        assert_eq!(pow(&BigInt::from(-1), &BigInt::from(0)), BigInt::from(1));
+    }
+
+    #[test]
+    #[should_panic(expected = "xpile: BigInt exponent must fit in u32")]
+    fn pow_panics_on_negative_exponent() {
+        // Python returns a float here; the contract surfaces it as a panic.
+        let _ = pow(&BigInt::from(2), &BigInt::from(-1));
+    }
+
+    #[test]
+    #[should_panic(expected = "xpile: BigInt exponent must fit in u32")]
+    fn pow_panics_on_exponent_beyond_u32() {
+        // 2^32 does not fit in u32. Base 1 keeps the call cheap if the guard is gone.
+        let _ = pow(&BigInt::from(1), &BigInt::from(u64::from(u32::MAX) + 1));
+    }
+
+    #[test]
     #[should_panic(expected = "xpile: BigInt shift amount")]
     fn shl_panics_on_negative_amount() {
         let a = BigInt::from(1);
