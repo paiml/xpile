@@ -553,4 +553,30 @@ fn add_one(@builtin(global_invocation_id) gid: vec3<u32>) {
         let no_fn = "@compute @workgroup_size(1)\n";
         assert_eq!(validate_wgsl(no_fn), Err(WgslValidationError::MissingFn));
     }
+
+    #[test]
+    fn wgsl_validation_error_display_names_the_missing_part() {
+        assert_eq!(
+            WgslValidationError::MissingComputeEntry.to_string(),
+            "WGSL has no `@compute` entry attribute"
+        );
+        assert_eq!(
+            WgslValidationError::MissingWorkgroupSize.to_string(),
+            "WGSL compute entry is missing `@workgroup_size(...)`"
+        );
+        assert_eq!(
+            WgslValidationError::MissingFn.to_string(),
+            "WGSL has no `fn` entry-point declaration"
+        );
+    }
+
+    #[test]
+    fn wgsl_looks_real_accepts_either_marker_and_skips_comments() {
+        // An `fn` declaration alone is enough (no `@compute` attribute).
+        assert!(wgsl_looks_real("fn helper() {}\n"));
+        // A `@compute` attribute alone is enough (no `fn` declaration).
+        assert!(wgsl_looks_real("@compute @workgroup_size(1)\n"));
+        // A marker that only appears inside a `//` comment does not count.
+        assert!(!wgsl_looks_real("// fn commented_out() {}\n"));
+    }
 }
