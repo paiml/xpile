@@ -716,6 +716,24 @@ mod tests {
         let _engine = SpirvDiffExecEngine::new();
     }
 
+    #[test]
+    fn saxpy_predicate_accepts_the_general_module_itself() {
+        assert!(is_general_saxpy_module(&general_metahir_module()));
+    }
+
+    #[test]
+    fn saxpy_predicate_rejects_near_miss_modules() {
+        // Same function and item count, different module name: the Debug
+        // comparison must see the difference.
+        let mut renamed = general_metahir_module();
+        renamed.name = "spirv_saxpy_renamed".into();
+        assert!(!is_general_saxpy_module(&renamed));
+        // Same module name, no items.
+        let mut emptied = general_metahir_module();
+        emptied.items.clear();
+        assert!(!is_general_saxpy_module(&emptied));
+    }
+
     // ─── PMAT-988: attested == executed ──────────────────────────────────
 
     /// Build the exact SPIR-V summary the GENERAL emitter hands the witness:
