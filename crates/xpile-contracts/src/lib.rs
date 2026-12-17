@@ -116,3 +116,28 @@ pub enum XpileContractError {
     #[error("xpile-specific extension error: {0}")]
     Extension(String),
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contract_id_new_as_str_and_display_return_the_wrapped_id() {
+        let id = ContractId::new("C-XPILE-EXAMPLE");
+        assert_eq!(id.as_str(), "C-XPILE-EXAMPLE");
+        assert_eq!(id.to_string(), "C-XPILE-EXAMPLE");
+        assert_eq!(id, ContractId(String::from("C-XPILE-EXAMPLE")));
+    }
+
+    #[test]
+    fn xpile_contract_error_display_prefixes_each_variant_with_its_kind() {
+        assert_eq!(
+            XpileContractError::Schema("bad key".into()).to_string(),
+            "upstream schema error: bad key"
+        );
+        assert_eq!(
+            XpileContractError::Extension("bad key".into()).to_string(),
+            "xpile-specific extension error: bad key"
+        );
+    }
+}
