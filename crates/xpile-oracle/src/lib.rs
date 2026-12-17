@@ -453,6 +453,38 @@ mod tests {
     }
 
     #[test]
+    fn diff_stdout_pins_missing_trailing_line_on_actual_side() {
+        match diff_stdout("1\n2", "1") {
+            ComparisonResult::Divergence {
+                index,
+                expected,
+                actual,
+            } => {
+                assert_eq!(index, 1);
+                assert_eq!(expected, "2");
+                assert_eq!(actual, "<no line>");
+            }
+            ComparisonResult::Match => panic!("expected a divergence"),
+        }
+    }
+
+    #[test]
+    fn diff_stdout_pins_extra_trailing_line_on_actual_side() {
+        match diff_stdout("1", "1\n2") {
+            ComparisonResult::Divergence {
+                index,
+                expected,
+                actual,
+            } => {
+                assert_eq!(index, 1);
+                assert_eq!(expected, "<no line>");
+                assert_eq!(actual, "2");
+            }
+            ComparisonResult::Match => panic!("expected a divergence"),
+        }
+    }
+
+    #[test]
     fn python_oracle_captures_main_stdout() {
         if !PythonOracle::available() {
             eprintln!("warning: python3 not on PATH; skipping CPython capture test");
