@@ -549,6 +549,18 @@ mod tests {
     }
 
     #[test]
+    fn python_oracle_compare_ignores_outputs_after_the_first() {
+        // Only the first output is compared; a differing later output must not
+        // turn a matching first output into a divergence.
+        let exp = captured(vec![serde_json::json!("1"), serde_json::json!("2")]);
+        let act = captured(vec![serde_json::json!("1"), serde_json::json!("3")]);
+        assert!(matches!(
+            PythonOracle::new().compare(&exp, &act),
+            ComparisonResult::Match
+        ));
+    }
+
+    #[test]
     fn python_oracle_captures_main_stdout() {
         if !PythonOracle::available() {
             eprintln!("warning: python3 not on PATH; skipping CPython capture test");
