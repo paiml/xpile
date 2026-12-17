@@ -123,4 +123,37 @@ mod tests {
         let b = BigInt::from(-1);
         let _ = shl(&a, &b);
     }
+
+    #[test]
+    fn div_floor_rounds_toward_negative_infinity() {
+        // Python: -7 // 2 == -4, 7 // -2 == -4, -7 // -2 == 3, 7 // 2 == 3.
+        let cases: [(i64, i64, i64); 4] = [(-7, 2, -4), (7, -2, -4), (-7, -2, 3), (7, 2, 3)];
+        for (a, b, want) in cases {
+            assert_eq!(
+                div_floor(&BigInt::from(a), &BigInt::from(b)),
+                BigInt::from(want),
+                "{a} // {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn mod_floor_takes_the_sign_of_the_divisor() {
+        // Python: -7 % 2 == 1, 7 % -2 == -1, -7 % -2 == -1, 7 % 2 == 1.
+        let cases: [(i64, i64, i64); 4] = [(-7, 2, 1), (7, -2, -1), (-7, -2, -1), (7, 2, 1)];
+        for (a, b, want) in cases {
+            assert_eq!(
+                mod_floor(&BigInt::from(a), &BigInt::from(b)),
+                BigInt::from(want),
+                "{a} % {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn shr_of_negative_rounds_toward_negative_infinity() {
+        // Python: -5 >> 1 == -3, -1 >> 10 == -1.
+        assert_eq!(shr(&BigInt::from(-5), &BigInt::from(1)), BigInt::from(-3));
+        assert_eq!(shr(&BigInt::from(-1), &BigInt::from(10)), BigInt::from(-1));
+    }
 }
