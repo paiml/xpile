@@ -484,6 +484,70 @@ mod tests {
         }
     }
 
+    fn captured(values: Vec<serde_json::Value>) -> CapturedOutputs {
+        CapturedOutputs { outputs: values }
+    }
+
+    #[test]
+    fn python_oracle_compare_matches_identical_first_output() {
+        let exp = captured(vec![serde_json::json!("5\nok")]);
+        let act = captured(vec![serde_json::json!("5\nok")]);
+        assert!(matches!(
+            PythonOracle::new().compare(&exp, &act),
+            ComparisonResult::Match
+        ));
+    }
+
+    #[test]
+    fn python_oracle_compare_pins_first_divergent_line_in_order() {
+        // Only the first output is compared; the expected side is the reference.
+        let exp = captured(vec![
+            serde_json::json!("1\n2"),
+            serde_json::json!("ignored"),
+        ]);
+        let act = captured(vec![serde_json::json!("1\nX")]);
+        match PythonOracle::new().compare(&exp, &act) {
+            ComparisonResult::Divergence {
+                index,
+                expected,
+                actual,
+            } => {
+                assert_eq!(index, 1);
+                assert_eq!(expected, "2");
+                assert_eq!(actual, "X");
+            }
+            ComparisonResult::Match => panic!("expected a divergence"),
+        }
+    }
+
+    #[test]
+    fn python_oracle_compare_reads_missing_expected_output_as_empty() {
+        let exp = captured(vec![]);
+        let act = captured(vec![serde_json::json!("x")]);
+        match PythonOracle::new().compare(&exp, &act) {
+            ComparisonResult::Divergence {
+                index,
+                expected,
+                actual,
+            } => {
+                assert_eq!(index, 0);
+                assert_eq!(expected, "<no line>");
+                assert_eq!(actual, "x");
+            }
+            ComparisonResult::Match => panic!("expected a divergence"),
+        }
+    }
+
+    #[test]
+    fn python_oracle_compare_treats_non_string_output_as_empty() {
+        let exp = captured(vec![serde_json::json!(7)]);
+        let act = captured(vec![serde_json::json!(true)]);
+        assert!(matches!(
+            PythonOracle::new().compare(&exp, &act),
+            ComparisonResult::Match
+        ));
+    }
+
     #[test]
     fn python_oracle_captures_main_stdout() {
         if !PythonOracle::available() {
