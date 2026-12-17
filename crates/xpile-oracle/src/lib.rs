@@ -549,6 +549,42 @@ mod tests {
     }
 
     #[test]
+    fn python_oracle_compare_pins_non_string_expected_against_string_actual() {
+        let exp = captured(vec![serde_json::json!(7)]);
+        let act = captured(vec![serde_json::json!("x")]);
+        match PythonOracle::new().compare(&exp, &act) {
+            ComparisonResult::Divergence {
+                index,
+                expected,
+                actual,
+            } => {
+                assert_eq!(index, 0);
+                assert_eq!(expected, "<no line>");
+                assert_eq!(actual, "x");
+            }
+            ComparisonResult::Match => panic!("expected a divergence"),
+        }
+    }
+
+    #[test]
+    fn python_oracle_compare_pins_string_expected_against_non_string_actual() {
+        let exp = captured(vec![serde_json::json!("x")]);
+        let act = captured(vec![serde_json::json!(7)]);
+        match PythonOracle::new().compare(&exp, &act) {
+            ComparisonResult::Divergence {
+                index,
+                expected,
+                actual,
+            } => {
+                assert_eq!(index, 0);
+                assert_eq!(expected, "x");
+                assert_eq!(actual, "<no line>");
+            }
+            ComparisonResult::Match => panic!("expected a divergence"),
+        }
+    }
+
+    #[test]
     fn python_oracle_compare_ignores_outputs_after_the_first() {
         // Only the first output is compared; a differing later output must not
         // turn a matching first output into a divergence.
