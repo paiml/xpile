@@ -409,6 +409,27 @@ mod tests {
         assert!(err.contains("no f64 exports"), "got: {err}");
     }
 
+    #[test]
+    fn parse_interp_output_ignores_non_f64_lines() {
+        // A non-`f64` export line (here an `i32` result) is skipped; only the
+        // `f64:` value is collected, and the empty-output guard does not fire.
+        let stdout = "e0() => i32:7\ne1() => f64:2.500000\n";
+        let v = WasmDiffExecEngine::parse_interp_output(stdout, "general").unwrap();
+        assert_eq!(v, vec![2.5]);
+    }
+
+    #[test]
+    fn parse_interp_output_bad_f64_token_is_error_naming_side() {
+        // A malformed `f64:` value is an error (not a silent skip), and the
+        // message names the token and the side (`specialist`) it came from.
+        let err =
+            WasmDiffExecEngine::parse_interp_output("e0() => f64:abc\n", "specialist").unwrap_err();
+        assert!(
+            err.contains("parse f64 `abc` from specialist interp output"),
+            "got: {err}"
+        );
+    }
+
     /// PMAT-976: the CPython-equivalent expected vector for the witness
     /// kernel `out = 2*x + 1` over [`FIXTURE_INPUT`] — the trusted reference
     /// the REAL emitted WAT's executed output must match. (CPython:
