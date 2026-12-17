@@ -40,3 +40,67 @@ pub enum LlmError {
     #[error("cache error: {0}")]
     Cache(String),
 }
+
+#[cfg(test)]
+mod tests {
+    use super::CacheKey;
+
+    // Known-answer vector. The digest was produced outside this crate:
+    // sha256 over "src" NUL "0.1.619" NUL "model-x" NUL 0xab 0xcd, i.e. the
+    // four fields joined by single NUL separators with no trailing NUL.
+    #[test]
+    fn compute_matches_known_sha256_digest_over_nul_joined_fields() {
+        let key = CacheKey::compute(b"src", "0.1.619", "model-x", &[0xab, 0xcd]);
+        assert_eq!(
+            key.hex(),
+            "1a4588bc85186b82574f6d19179ce6571c176b295c774c340c01b7bcf2a4338d"
+        );
+    }
+
+    #[test]
+    fn hex_is_64_lowercase_digits_matching_the_key_bytes() {
+        let key = CacheKey::compute(b"src", "0.1.619", "model-x", &[0xab, 0xcd]);
+        let hex = key.hex();
+        assert_eq!(hex.len(), 64);
+        assert!(hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+        assert!(hex.starts_with("1a4588bc85186b82"));
+        let mut round_trip = [0u8; 32];
+        for (i, pair) in hex.as_bytes().chunks(2).enumerate() {
+            let s = std::str::from_utf8(pair).unwrap();
+            round_trip[i] = u8::from_str_radix(s, 16).unwrap();
+        }
+        assert_eq!(round_trip, key.0);
+    }
+
+    #[test]
+    fn each_of_the_four_inputs_changes_the_key() {
+        let base = CacheKey::compute(b"src", "0.1.619", "model-x", &[1, 2]);
+        assert_ne!(
+            base,
+            CacheKey::compute(b"srd", "0.1.619", "model-x", &[1, 2])
+        );
+        assert_ne!(
+            base,
+            CacheKey::compute(b"src", "0.1.620", "model-x", &[1, 2])
+        );
+        assert_ne!(
+            base,
+            CacheKey::compute(b"src", "0.1.619", "model-y", &[1, 2])
+        );
+        assert_ne!(
+            base,
+            CacheKey::compute(b"src", "0.1.619", "model-x", &[1, 3])
+        );
+    }
+
+    #[test]
+    fn nul_separator_stops_field_boundary_collisions() {
+        // Without the separator, ("ab", "c") and ("a", "bc") hash the same bytes.
+        let left = CacheKey::compute(b"ab", "c", "m", &[]);
+        let right = CacheKey::compute(b"a", "bc", "m", &[]);
+        assert_ne!(left, right);
+        let version_vs_model = CacheKey::compute(b"s", "v", "w", &[]);
+        let shifted = CacheKey::compute(b"s", "vw", "", &[]);
+        assert_ne!(version_vs_model, shifted);
+    }
+}
