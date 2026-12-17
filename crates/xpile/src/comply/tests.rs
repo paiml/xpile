@@ -1,4 +1,4 @@
-use super::{architectural, check_one, lean_bound, render, same_faults, ErrRes, State};
+use super::{architectural, check_one, lean_bound, render, same_faults, subject_in, ErrRes, State};
 use std::collections::BTreeSet;
 use std::path::Path;
 use xpile_backend::{
@@ -442,5 +442,27 @@ fn an_unimplemented_construct_is_a_supported_constructs_violation() {
             "a.xyz".to_owned(),
             "nope".to_owned()
         )]
+    );
+}
+
+#[test]
+fn a_subject_under_the_directory_is_shown_relative_to_it() {
+    // The directory and its separator are removed from a subject beneath it.
+    assert_eq!(
+        subject_in("proj/src/a.py", Path::new("proj")),
+        "src/a.py".to_owned()
+    );
+}
+
+#[test]
+fn a_subject_outside_the_directory_is_kept_whole_even_with_a_shared_name_prefix() {
+    // `projx/a.py` shares the text `proj` but is not beneath `proj/`, so it is kept as is.
+    assert_eq!(
+        subject_in("projx/a.py", Path::new("proj")),
+        "projx/a.py".to_owned()
+    );
+    assert_eq!(
+        subject_in("other/a.py", Path::new("proj")),
+        "other/a.py".to_owned()
     );
 }
