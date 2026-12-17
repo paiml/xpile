@@ -179,4 +179,21 @@ mod tests {
         assert_eq!(shr(&BigInt::from(-5), &BigInt::from(1)), BigInt::from(-3));
         assert_eq!(shr(&BigInt::from(-1), &BigInt::from(10)), BigInt::from(-1));
     }
+
+    #[test]
+    fn shl_and_shr_by_zero_are_identity() {
+        // Python: -5 << 0 == -5, 7 << 0 == 7, 7 >> 0 == 7, -7 >> 0 == -7.
+        let zero = BigInt::from(0);
+        assert_eq!(shl(&BigInt::from(-5), &zero), BigInt::from(-5));
+        assert_eq!(shl(&BigInt::from(7), &zero), BigInt::from(7));
+        assert_eq!(shr(&BigInt::from(7), &zero), BigInt::from(7));
+        assert_eq!(shr(&BigInt::from(-7), &zero), BigInt::from(-7));
+    }
+
+    #[test]
+    #[should_panic(expected = "xpile: BigInt shift amount")]
+    fn shr_panics_on_negative_amount() {
+        // Python raises ValueError for a negative shift count; the contract surfaces a panic.
+        let _ = shr(&BigInt::from(8), &BigInt::from(-1));
+    }
 }
