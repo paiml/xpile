@@ -3094,6 +3094,31 @@ mod tests {
     }
 
     #[test]
+    fn shim_id_is_shim_prefix_then_sixteen_lowercase_hex_digits() {
+        let id = shim_id(&boundary(SourceLang::Python, SourceLang::C, "sum"));
+        let digits = id.strip_prefix("shim_").expect("shim_ prefix");
+        assert_eq!(digits.len(), 16);
+        assert!(digits
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+    }
+
+    #[test]
+    fn shim_id_separates_same_symbol_by_signature() {
+        let base = FfiBoundary {
+            from_lang: SourceLang::Python,
+            to_lang: SourceLang::C,
+            symbol: "sum".to_string(),
+            signature: "sum(int) -> int".to_string(),
+        };
+        let other_signature = FfiBoundary {
+            signature: "sum(float) -> float".to_string(),
+            ..base.clone()
+        };
+        assert_ne!(shim_id(&base), shim_id(&other_signature));
+    }
+
+    #[test]
     fn resolve_to_python_sibling_drops_false_boundary() {
         // A relative import of a PYTHON sibling is mislabeled Python->C by the
         // single-file frontend; after resolution it becomes Python->Python, which
