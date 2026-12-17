@@ -639,4 +639,54 @@ mod tests {
         assert_eq!(backend.targets(), &[Target::Spirv]);
         assert_eq!(backend.name(), "spirv");
     }
+
+    #[test]
+    fn extract_words_round_trips_a_two_row_stream() {
+        // Ten words span two `;b ` rows (eight per row), so the row-to-row
+        // join and the word order are both pinned by equality.
+        let words: Vec<u32> = vec![
+            0x0723_0203,
+            0x0001_0000,
+            0,
+            1,
+            0,
+            0x0000_0001,
+            0xdead_beef,
+            0,
+            u32::MAX,
+            0x8000_0000,
+        ];
+        let summary = spirv_text_summary(&words, "@compute fn main() {}\n");
+        let recovered = extract_spirv_words_from_summary(&summary).expect("recover words");
+        assert_eq!(recovered, words);
+    }
+
+    #[test]
+    fn extract_words_refuses_summary_without_binary_block() {
+        // A header-only artifact describes a module without containing it.
+        let summary = spirv_text_summary(&[], "");
+        let err = extract_spirv_words_from_summary(&summary).unwrap_err();
+        assert!(err.contains("carries no"), "{err}");
+        assert!(err.contains("`; Words:` header"), "{err}");
+    }
+
+    #[test]
+    fn extract_words_refuses_tokens_that_are_not_eight_digits() {
+        let row = spirv_text_summary(&[0x0723_0203], "");
+        let short = row.replace(";b 07230203", ";b 0723020");
+        let err = extract_spirv_words_from_summary(&short).unwrap_err();
+        assert!(err.contains("7-digit word `0723020`"), "{err}");
+        let long = row.replace(";b 07230203", ";b 0723020300");
+        let err = extract_spirv_words_from_summary(&long).unwrap_err();
+        assert!(err.contains("10-digit word `0723020300`"), "{err}");
+    }
+
+    #[test]
+    fn extract_words_refuses_eight_char_token_that_is_not_hex() {
+        let row = spirv_text_summary(&[0x0723_0203], "");
+        let bad = row.replace(";b 07230203", ";b 0723020g");
+        let err = extract_spirv_words_from_summary(&bad).unwrap_err();
+        assert!(err.contains("is not hex"), "{err}");
+        assert!(err.contains("`0723020g`"), "{err}");
+    }
 }
