@@ -257,6 +257,25 @@ fn module_name_is_sanitized_into_a_forjar_id() {
     assert!(v["resources"]["my-app-task"]["type"].as_str() == Some("task"));
 }
 
+/// Pins the fallback id of `sanitize_name` for a name with no alphanumeric
+/// character left after replacement. The existing
+/// `module_name_is_sanitized_into_a_forjar_id` test never reaches this branch.
+#[test]
+fn sanitize_name_falls_back_when_nothing_survives() {
+    assert_eq!(sanitize_name(""), "shell-stack");
+    assert_eq!(sanitize_name("!!!"), "shell-stack");
+    assert_eq!(sanitize_name("-_-"), "shell-stack");
+}
+
+/// Pins the LEADING dash trim of `sanitize_name`. The existing
+/// `module_name_is_sanitized_into_a_forjar_id` test only has a trailing
+/// replaced character ("My App!!"), so it does not cover the leading side.
+#[test]
+fn sanitize_name_trims_leading_replaced_characters() {
+    assert_eq!(sanitize_name("__Web Tier__"), "web-tier");
+    assert_eq!(sanitize_name("  web"), "web");
+}
+
 // ─── honest refusals (never wrong YAML) ─────────────────────────────
 
 #[test]
