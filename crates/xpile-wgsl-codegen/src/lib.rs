@@ -579,4 +579,23 @@ fn add_one(@builtin(global_invocation_id) gid: vec3<u32>) {
         // A marker that only appears inside a `//` comment does not count.
         assert!(!wgsl_looks_real("// fn commented_out() {}\n"));
     }
+
+    #[test]
+    fn noncomment_lines_trims_and_drops_blank_and_comment_only_lines() {
+        let text = "  @compute @workgroup_size(1)  \n\n   \n// fn hidden() {}\n\t// fn also_hidden() {}\nfn k() {}\n";
+        let kept: Vec<&str> = noncomment_lines(text).collect();
+        assert_eq!(kept, ["@compute @workgroup_size(1)", "fn k() {}"]);
+    }
+
+    #[test]
+    fn noncomment_lines_keeps_a_trailing_comment_on_a_code_line() {
+        let kept: Vec<&str> = noncomment_lines("fn k() {} // note\n").collect();
+        assert_eq!(kept, ["fn k() {} // note"]);
+    }
+
+    #[test]
+    fn noncomment_lines_of_empty_or_blank_text_yields_nothing() {
+        assert_eq!(noncomment_lines("").count(), 0);
+        assert_eq!(noncomment_lines("\n  \n").count(), 0);
+    }
 }
