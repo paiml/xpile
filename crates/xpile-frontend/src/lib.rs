@@ -295,3 +295,38 @@ pub fn render_frontend_roster(frontends: &[std::sync::Arc<dyn Frontend>]) -> Str
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Frontend, FrontendError};
+    use std::path::Path;
+    use xpile_meta_hir::Module;
+
+    struct Plain;
+
+    impl Frontend for Plain {
+        fn name(&self) -> &'static str {
+            "plain"
+        }
+
+        fn extensions(&self) -> &[&'static str] {
+            &["py", "pyi"]
+        }
+
+        fn refused_claims(&self) -> &[&'static str] {
+            &[]
+        }
+
+        fn parse_and_lower(&self, _path: &Path, _source: &str) -> Result<Module, FrontendError> {
+            Err(FrontendError::Unimplemented("plain".to_string()))
+        }
+    }
+
+    #[test]
+    fn default_matches_path_claims_by_extension_only() {
+        assert!(Plain.matches_path(Path::new("src/tool.py")));
+        assert!(Plain.matches_path(Path::new("types.pyi")));
+        assert!(!Plain.matches_path(Path::new("Makefile")));
+        assert!(!Plain.matches_path(Path::new("tool.rs")));
+    }
+}
