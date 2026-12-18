@@ -580,15 +580,16 @@ mod tests {
     #[test]
     fn register_frontend_and_backend_append_in_call_order() {
         // Each register call pushes exactly one entry onto its own lane,
-        // preserving insertion order (dispatch tables rely on it).
+        // preserving insertion order.
         let mut s = TranspileSession::new();
         s.register_frontend(Arc::new(depyler_frontend::PythonFrontend));
         s.register_frontend(Arc::new(decy_frontend::CFrontend));
         s.register_backend(Arc::new(xpile_rust_codegen::RustBackend));
+        s.register_backend(Arc::new(bashrs_backend::BashrsBackend));
         let fe: Vec<&str> = s.frontends.iter().map(|f| f.name()).collect();
         let be: Vec<&str> = s.backends.iter().map(|b| b.name()).collect();
         assert_eq!(fe, vec!["python", "c"]);
-        assert_eq!(be, vec!["rust"]);
+        assert_eq!(be, vec!["rust", "bashrs"]);
         assert!(s.contract_frontends.is_empty());
         assert!(s.contract_backends.is_empty());
     }
