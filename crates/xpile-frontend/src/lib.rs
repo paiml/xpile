@@ -298,7 +298,7 @@ pub fn render_frontend_roster(frontends: &[std::sync::Arc<dyn Frontend>]) -> Str
 
 #[cfg(test)]
 mod tests {
-    use super::{Frontend, FrontendError};
+    use super::{AliasSemantics, Frontend, FrontendError, LoweringProfile, SpellingScope};
     use std::path::Path;
     use xpile_meta_hir::Module;
 
@@ -328,5 +328,70 @@ mod tests {
         assert!(Plain.matches_path(Path::new("types.pyi")));
         assert!(!Plain.matches_path(Path::new("Makefile")));
         assert!(!Plain.matches_path(Path::new("tool.rs")));
+    }
+
+    struct Mixed;
+
+    impl Frontend for Mixed {
+        fn name(&self) -> &'static str {
+            "mixed"
+        }
+
+        fn extensions(&self) -> &[&'static str] {
+            &["py", "pyi"]
+        }
+
+        fn refused_claims(&self) -> &[&'static str] {
+            &["*.pyi", "Makefile"]
+        }
+
+        fn parse_and_lower(&self, _path: &Path, _source: &str) -> Result<Module, FrontendError> {
+            Err(FrontendError::Unimplemented("mixed".to_string()))
+        }
+    }
+
+    #[test]
+    fn spellings_extensions_scope_lists_every_glob_as_lowered_when_nothing_is_refused() {
+        let (lowers, refused) = Plain.spellings_by_disposition(SpellingScope::Extensions);
+        assert_eq!(lowers, ["*.py", "*.pyi"]);
+        assert!(refused.is_empty());
+    }
+
+    #[test]
+    fn spellings_extensions_scope_splits_refused_globs_from_lowered_ones() {
+        let (lowers, refused) = Mixed.spellings_by_disposition(SpellingScope::Extensions);
+        assert_eq!(lowers, ["*.py"]);
+        assert_eq!(refused, ["*.pyi"]);
+    }
+
+    #[test]
+    fn spellings_all_scope_adds_each_extensionless_refusal_exactly_once() {
+        let (lowers, refused) = Mixed.spellings_by_disposition(SpellingScope::All);
+        assert_eq!(lowers, ["*.py"]);
+        assert_eq!(refused, ["*.pyi", "Makefile"]);
+    }
+
+    #[test]
+    fn alias_semantics_defaults_to_value_and_only_reference_is_reference() {
+        assert_eq!(AliasSemantics::default(), AliasSemantics::Value);
+        assert!(!AliasSemantics::Value.is_reference());
+        assert!(AliasSemantics::Reference.is_reference());
+    }
+
+    #[test]
+    fn target_aware_and_profiled_parse_fall_through_to_parse_and_lower() {
+        let profile = LoweringProfile {
+            alias_semantics: AliasSemantics::Reference,
+            runtime_abort: true,
+        };
+        let path = Path::new("x.py");
+        assert!(matches!(
+            Plain.parse_and_lower_for(path, "", AliasSemantics::Reference),
+            Err(FrontendError::Unimplemented(m)) if m == "plain"
+        ));
+        assert!(matches!(
+            Plain.parse_and_lower_profiled(path, "", profile),
+            Err(FrontendError::Unimplemented(m)) if m == "plain"
+        ));
     }
 }
