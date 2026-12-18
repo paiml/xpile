@@ -90,3 +90,40 @@ pub trait ContractFrontend: Send + Sync {
     /// citation textually present in the source.
     fn parse_to_equations(&self, source: &str) -> Result<EquationsBlock, ContractFrontendError>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{ContractFrontendError, EquationsBlock};
+
+    #[test]
+    fn parse_error_display_prefixes_the_parse_failure_text() {
+        let err = ContractFrontendError::Parse("unexpected token".to_string());
+        assert_eq!(err.to_string(), "parse error: unexpected token");
+    }
+
+    #[test]
+    fn malformed_citation_display_prefixes_the_citation_text() {
+        let err = ContractFrontendError::MalformedCitation("\\xpileContract{".to_string());
+        assert_eq!(
+            err.to_string(),
+            "malformed citation construct: \\xpileContract{"
+        );
+    }
+
+    #[test]
+    fn io_error_converts_with_from_and_displays_the_inner_message() {
+        let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
+        let err = ContractFrontendError::from(io);
+        assert!(matches!(err, ContractFrontendError::Io(_)));
+        assert_eq!(err.to_string(), "io error: no such file");
+    }
+
+    #[test]
+    fn default_equations_block_is_empty_in_every_field() {
+        let block = EquationsBlock::default();
+        assert!(block.equations.is_empty());
+        assert!(block.proof_obligations.is_empty());
+        assert!(block.references.is_empty());
+        assert!(block.citations.is_empty());
+    }
+}
