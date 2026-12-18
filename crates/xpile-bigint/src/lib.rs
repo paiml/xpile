@@ -208,4 +208,28 @@ mod tests {
         // Python raises ValueError for a negative shift count; the contract surfaces a panic.
         let _ = shr(&BigInt::from(8), &BigInt::from(-1));
     }
+
+    #[test]
+    fn pow_at_the_u32_exponent_boundary_keeps_the_sign_of_minus_one() {
+        // (-1) ** (u32::MAX) == -1 (odd exponent); (-1) ** (u32::MAX - 1) == 1 (even).
+        let max = BigInt::from(u32::MAX);
+        assert_eq!(pow(&BigInt::from(-1), &max), BigInt::from(-1));
+        assert_eq!(
+            pow(&BigInt::from(-1), &BigInt::from(u32::MAX - 1)),
+            BigInt::from(1)
+        );
+    }
+
+    #[test]
+    fn pow_of_one_and_zero_at_the_u32_exponent_boundary() {
+        // Python: 1 ** 4294967295 == 1 and 0 ** 4294967295 == 0.
+        assert_eq!(
+            pow(&BigInt::from(1), &BigInt::from(u32::MAX)),
+            BigInt::from(1)
+        );
+        assert_eq!(
+            pow(&BigInt::from(0), &BigInt::from(u32::MAX)),
+            BigInt::from(0)
+        );
+    }
 }
