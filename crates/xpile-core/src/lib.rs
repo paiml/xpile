@@ -564,4 +564,48 @@ mod tests {
         assert!(block.proof_obligations.is_empty());
         assert!(block.citations.is_empty());
     }
+
+    #[test]
+    fn register_session_new_and_default_start_empty() {
+        // A fresh session has no registered impls and no agent attached.
+        for s in [TranspileSession::new(), TranspileSession::default()] {
+            assert!(s.frontends.is_empty());
+            assert!(s.backends.is_empty());
+            assert!(s.contract_frontends.is_empty());
+            assert!(s.contract_backends.is_empty());
+            assert!(s.agent.is_none());
+        }
+    }
+
+    #[test]
+    fn register_frontend_and_backend_append_in_call_order() {
+        // Each register call pushes exactly one entry onto its own lane,
+        // preserving insertion order.
+        let mut s = TranspileSession::new();
+        s.register_frontend(Arc::new(depyler_frontend::PythonFrontend));
+        s.register_frontend(Arc::new(decy_frontend::CFrontend));
+        s.register_backend(Arc::new(xpile_rust_codegen::RustBackend));
+        s.register_backend(Arc::new(bashrs_backend::BashrsBackend));
+        let fe: Vec<&str> = s.frontends.iter().map(|f| f.name()).collect();
+        let be: Vec<&str> = s.backends.iter().map(|b| b.name()).collect();
+        assert_eq!(fe, vec!["python", "c"]);
+        assert_eq!(be, vec!["rust", "bashrs"]);
+        assert!(s.contract_frontends.is_empty());
+        assert!(s.contract_backends.is_empty());
+    }
+
+    #[test]
+    fn register_contract_lanes_append_to_proof_lane_only() {
+        // Contract registrations land in the proof lane and leave the
+        // code lane untouched.
+        let mut s = TranspileSession::new();
+        s.register_contract_frontend(Arc::new(latex_contract_frontend::LatexContractFrontend));
+        s.register_contract_backend(Arc::new(xpile_lean_contract_backend::LeanContractBackend));
+        let cf: Vec<&str> = s.contract_frontends.iter().map(|c| c.name()).collect();
+        let cb: Vec<&str> = s.contract_backends.iter().map(|c| c.name()).collect();
+        assert_eq!(cf, vec!["latex"]);
+        assert_eq!(cb, vec!["lean-theorem"]);
+        assert!(s.frontends.is_empty());
+        assert!(s.backends.is_empty());
+    }
 }
