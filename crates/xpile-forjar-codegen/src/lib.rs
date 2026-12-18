@@ -380,3 +380,58 @@ fn yaml_scalar(s: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod arg_surface_tests {
+    use super::*;
+    use xpile_meta_hir::{Block, Type};
+
+    fn lower(stmts: Vec<Stmt>) -> Result<String, BackendError> {
+        let func = Function {
+            name: "main".into(),
+            params: Vec::new(),
+            return_type: Type::I64,
+            body: Block {
+                stmts,
+                trailing_return: Expr::LitInt(0),
+            },
+        };
+        let m = Module {
+            name: "surface".into(),
+            source_lang: SourceLang::Shell,
+            items: vec![Item::Function(func)],
+            ffi_boundaries: Vec::new(),
+        };
+        emit_manifest(&m)
+    }
+
+    fn echo(arg: Expr) -> Stmt {
+        Stmt::Cmd {
+            program: "echo".into(),
+            args: vec![arg],
+        }
+    }
+
+    #[test]
+    fn shell_special_arg_renders_as_dollar_name() {
+        let yaml = lower(vec![echo(Expr::ShellSpecial("?".into()))]).expect("lowers");
+        assert!(yaml.contains("command: \"echo $?\""));
+    }
+
+    #[test]
+    fn command_substitution_renders_a_command_and_refuses_a_non_command() {
+        let date = Stmt::Cmd {
+            program: "date".into(),
+            args: vec![Expr::LitStr("+%s".into())],
+        };
+        let ok = lower(vec![echo(Expr::CommandSubstitution(Box::new(date)))]).expect("lowers");
+        assert!(ok.contains("command: \"echo $(date +%s)\""));
+        let assign = Stmt::ShellAssign {
+            name: "X".into(),
+            value: Expr::LitStr("1".into()),
+        };
+        let arg = Expr::CommandSubstitution(Box::new(assign));
+        let err = lower(vec![echo(arg)]).expect_err("refused");
+        assert!(err.to_string().contains("command substitution wrapping"));
+    }
+}
