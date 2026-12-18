@@ -63,3 +63,63 @@ impl ContractBackend for LatexContractBackend {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xpile_contracts::{ContractId, XpileContractLane, XpileContractLayer};
+
+    fn render(deps: &[&str]) -> RenderedDoc {
+        let contract = Contract {
+            id: ContractId::new("C-XPILE-A"),
+            layer: XpileContractLayer::Translation,
+            lane: XpileContractLane::Proof,
+            depends_on: deps.iter().map(|d| ContractId::new(*d)).collect(),
+            references: Vec::new(),
+        };
+        let config = ContractRenderConfig {
+            format: ContractFormat::LatexMath,
+            embed_citation: true,
+            include_falsification: false,
+            lean_version: None,
+        };
+        LatexContractBackend.render(&contract, &config).unwrap()
+    }
+
+    #[test]
+    fn backend_reports_latex_name_format_and_scaffold_status() {
+        assert_eq!(LatexContractBackend.name(), "latex");
+        assert_eq!(LatexContractBackend.formats(), &[ContractFormat::LatexMath]);
+        assert!(!LatexContractBackend.renders_contract_body());
+    }
+
+    #[test]
+    fn render_emits_label_macro_and_theorem_for_contract_id() {
+        let doc = render(&[]);
+        assert!(doc
+            .primary
+            .contains("\\xpileContract{C-XPILE-A}{_scaffold}"));
+        assert!(doc
+            .primary
+            .contains("\\begin{theorem}[\\texttt{C-XPILE-A}]"));
+        assert!(doc.primary.contains("\\end{theorem}"));
+    }
+
+    #[test]
+    fn render_citations_are_contract_id_then_dependencies_in_order() {
+        let doc = render(&["C-XPILE-B", "C-XPILE-C"]);
+        let ids = ["C-XPILE-A", "C-XPILE-B", "C-XPILE-C"];
+        assert_eq!(doc.citations, ids.map(ContractId::new).to_vec());
+    }
+
+    #[test]
+    fn render_ships_one_sidecar_package_with_label_macro() {
+        let doc = render(&[]);
+        assert_eq!(doc.sidecars.len(), 1);
+        let (name, bytes) = &doc.sidecars[0];
+        assert_eq!(name, "xpile-contracts.sty");
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(text.contains("\\ProvidesPackage{xpile-contracts}"));
+        assert!(text.contains("\\newcommand{\\xpileContract}[2]{\\label{xpile:#1:#2}}"));
+    }
+}
