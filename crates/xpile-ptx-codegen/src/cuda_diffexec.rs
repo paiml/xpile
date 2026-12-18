@@ -256,4 +256,54 @@ mod tests {
         // arity of the fixture is reflected in the harness `n`.
         assert!(h.contains(&format!("const int n = {};", FIXTURE_INPUT.len())));
     }
+
+    #[test]
+    fn harness_initialises_the_host_input_with_the_fixture_literals_in_order() {
+        let kernel = "__global__ void xpile_kernel() {}";
+        let h = NvccCudaDiffExecEngine::harness(kernel);
+        assert!(h.contains(kernel));
+        assert!(
+            h.contains("float h_in[n] = { 0.0f, 1.0f, 2.0f, -3.0f, 4.5f, 10.0f, -0.5f, 100.0f };")
+        );
+    }
+
+    #[test]
+    fn work_dir_is_a_per_process_dir_under_the_system_temp_dir() {
+        let engine = NvccCudaDiffExecEngine::new();
+        assert_eq!(
+            engine.work_dir,
+            std::env::temp_dir().join(format!("xpile-cuda-diffexec-{}", std::process::id()))
+        );
+        assert_eq!(engine.work_dir, NvccCudaDiffExecEngine::default().work_dir);
+    }
+
+    #[test]
+    fn execute_and_compare_refuses_a_config_without_a_ptx_hardware_profile() {
+        let module = Module {
+            name: "test".into(),
+            source_lang: xpile_meta_hir::SourceLang::Rust,
+            items: vec![],
+            ffi_boundaries: vec![],
+        };
+        let engine = NvccCudaDiffExecEngine::new();
+        let no_hw = BackendConfig {
+            emit_contracts: true,
+            target: xpile_backend::Target::Ptx,
+            profile: xpile_backend::Profile::RustOut,
+            hardware: None,
+        };
+        let err = engine
+            .execute_and_compare("", "", &module, &no_hw, 0.0)
+            .expect_err("no hardware profile must be an error, not a run");
+        assert!(err.contains("requires HwProfile::Ptx"), "got: {err}");
+
+        let spirv = BackendConfig {
+            hardware: Some(HwProfile::Spirv { version: (1, 3) }),
+            ..no_hw
+        };
+        let err = engine
+            .execute_and_compare("", "", &module, &spirv, 0.0)
+            .expect_err("a SPIR-V profile must not reach the nvcc path");
+        assert!(err.contains("requires HwProfile::Ptx"), "got: {err}");
+    }
 }

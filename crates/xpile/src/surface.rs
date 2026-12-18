@@ -229,6 +229,12 @@ mod tests {
     }
 
     #[test]
+    fn json_escape_leaves_space_and_non_control_text_literal() {
+        assert_eq!(json_escape(" "), "\" \"");
+        assert_eq!(json_escape("a b~é→"), "\"a b~é→\"");
+    }
+
+    #[test]
     fn format_json_pins_shape_and_separators() {
         let cmds: Vec<CommandSurface> = vec![
             (
@@ -283,6 +289,30 @@ mod tests {
         assert!(!req);
         assert_eq!(def.as_deref(), Some("fast,safe"));
         assert_eq!(vns, ["MODE", "LEVEL"]);
+    }
+
+    #[test]
+    fn collect_arg_reports_a_bare_required_positional_without_flags() {
+        let arg = Arg::new("input").required(true);
+        let (id, l, s, req, def, vns) = collect_arg(&arg);
+        assert_eq!(id, "input");
+        assert_eq!(l, None);
+        assert_eq!(s, None);
+        assert!(req);
+        assert_eq!(def, None);
+        assert!(vns.is_empty());
+    }
+
+    #[test]
+    fn collect_arg_reports_a_short_only_flag_with_its_single_default() {
+        let arg = Arg::new("level").short('l').default_value("3");
+        let (id, l, s, req, def, vns) = collect_arg(&arg);
+        assert_eq!(id, "level");
+        assert_eq!(l, None);
+        assert_eq!(s.as_deref(), Some("-l"));
+        assert!(!req);
+        assert_eq!(def.as_deref(), Some("3"));
+        assert!(vns.is_empty());
     }
 
     #[test]

@@ -173,4 +173,17 @@ mod tests {
         );
         assert!(ptx.contains(&format!(".visible .entry {KERNEL_NAME}")));
     }
+
+    #[test]
+    fn kernel_name_and_target_triple_are_pinned() {
+        assert_eq!(KERNEL_NAME, "xpile_kernel");
+        assert_eq!(NVPTX_TARGET, "nvptx64-nvidia-cuda");
+    }
+
+    #[test]
+    fn kernel_src_guards_the_global_index_and_is_no_std() {
+        assert!(RUSTC_NVPTX_KERNEL_SRC.contains("(i as i32) < n"));
+        assert!(RUSTC_NVPTX_KERNEL_SRC.contains("#![no_std]"));
+        assert!(RUSTC_NVPTX_KERNEL_SRC.contains("#[no_mangle]"));
+    }
 }
