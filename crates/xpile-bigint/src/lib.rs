@@ -174,6 +174,18 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "divide by zero")]
+    fn div_floor_panics_on_zero_divisor() {
+        let _ = div_floor(&BigInt::from(7), &BigInt::from(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "divide by zero")]
+    fn mod_floor_panics_on_zero_divisor() {
+        let _ = mod_floor(&BigInt::from(-7), &BigInt::from(0));
+    }
+
+    #[test]
     fn shr_of_negative_rounds_toward_negative_infinity() {
         // Python: -5 >> 1 == -3, -1 >> 10 == -1.
         assert_eq!(shr(&BigInt::from(-5), &BigInt::from(1)), BigInt::from(-3));
