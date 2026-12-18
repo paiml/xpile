@@ -292,6 +292,30 @@ mod tests {
     }
 
     #[test]
+    fn collect_arg_reports_a_bare_required_positional_without_flags() {
+        let arg = Arg::new("input").required(true);
+        let (id, l, s, req, def, vns) = collect_arg(&arg);
+        assert_eq!(id, "input");
+        assert_eq!(l, None);
+        assert_eq!(s, None);
+        assert!(req);
+        assert_eq!(def, None);
+        assert!(vns.is_empty());
+    }
+
+    #[test]
+    fn collect_arg_reports_a_short_only_flag_with_its_single_default() {
+        let arg = Arg::new("level").short('l').default_value("3");
+        let (id, l, s, req, def, vns) = collect_arg(&arg);
+        assert_eq!(id, "level");
+        assert_eq!(l, None);
+        assert_eq!(s.as_deref(), Some("-l"));
+        assert!(!req);
+        assert_eq!(def.as_deref(), Some("3"));
+        assert!(vns.is_empty());
+    }
+
+    #[test]
     fn run_refuses_unknown_format_and_json_flag_wins() {
         let cmd = INTENTS.iter().fold(Command::new("xpile"), |c, (n, _)| {
             c.subcommand(Command::new(*n))
