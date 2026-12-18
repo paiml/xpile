@@ -93,7 +93,7 @@ pub trait ContractFrontend: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use super::{ContractFrontendError, EquationsBlock};
+    use super::{ContractFrontendError, EquationsBlock, ObligationType};
 
     #[test]
     fn parse_error_display_prefixes_the_parse_failure_text() {
@@ -125,5 +125,36 @@ mod tests {
         assert!(block.proof_obligations.is_empty());
         assert!(block.references.is_empty());
         assert!(block.citations.is_empty());
+    }
+
+    fn parse_obligation_type(s: &str) -> Result<ObligationType, serde::de::value::Error> {
+        use serde::de::IntoDeserializer;
+        use serde::Deserialize;
+        ObligationType::deserialize(s.into_deserializer())
+    }
+
+    #[test]
+    fn obligation_type_deserializes_snake_case_names_and_rejects_pascal_case() {
+        assert_eq!(
+            parse_obligation_type("precondition").unwrap(),
+            ObligationType::Precondition
+        );
+        assert_eq!(
+            parse_obligation_type("postcondition").unwrap(),
+            ObligationType::Postcondition
+        );
+        assert_eq!(
+            parse_obligation_type("invariant").unwrap(),
+            ObligationType::Invariant
+        );
+        assert_eq!(
+            parse_obligation_type("frame").unwrap(),
+            ObligationType::Frame
+        );
+        assert_eq!(
+            parse_obligation_type("bound").unwrap(),
+            ObligationType::Bound
+        );
+        assert!(parse_obligation_type("Precondition").is_err());
     }
 }
