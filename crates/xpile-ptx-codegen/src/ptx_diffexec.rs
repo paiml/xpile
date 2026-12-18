@@ -365,4 +365,46 @@ mod tests {
             .to_string_lossy()
             .starts_with("xpile-ptx-diffexec-"));
     }
+
+    fn empty_module() -> Module {
+        Module {
+            name: "test".into(),
+            source_lang: xpile_meta_hir::SourceLang::Rust,
+            items: vec![],
+            ffi_boundaries: vec![],
+        }
+    }
+
+    #[test]
+    fn execute_and_compare_refuses_a_config_without_a_ptx_hardware_profile() {
+        let no_hw = BackendConfig {
+            emit_contracts: true,
+            target: xpile_backend::Target::Ptx,
+            profile: xpile_backend::Profile::RustOut,
+            hardware: None,
+        };
+        let err = PtxDiffExecEngine::new()
+            .execute_and_compare("", "", &empty_module(), &no_hw, 0.0)
+            .expect_err("no hardware profile must be an error, not a run");
+        assert!(err.contains("requires HwProfile::Ptx"), "got: {err}");
+    }
+
+    #[test]
+    fn execute_and_compare_refuses_a_spirv_profile_before_any_scratch_dir_exists() {
+        let engine = PtxDiffExecEngine::new();
+        let spirv = BackendConfig {
+            emit_contracts: true,
+            target: xpile_backend::Target::Ptx,
+            profile: xpile_backend::Profile::RustOut,
+            hardware: Some(HwProfile::Spirv { version: (1, 3) }),
+        };
+        let err = engine
+            .execute_and_compare("", "", &empty_module(), &spirv, 0.0)
+            .expect_err("a SPIR-V profile must not reach the nvcc path");
+        assert!(err.contains("requires HwProfile::Ptx"), "got: {err}");
+        assert!(
+            !engine.work_dir.exists(),
+            "refusal must happen before any toolchain writes scratch files"
+        );
+    }
 }
