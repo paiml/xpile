@@ -718,4 +718,44 @@ mod tests {
             Err(SpirvCompileError::SpvEmit(msg)) if msg.contains("id-bound is zero")
         ));
     }
+
+    #[test]
+    fn check_hardware_accepts_absent_hardware() {
+        let cfg = BackendConfig {
+            emit_contracts: true,
+            target: Target::Spirv,
+            profile: Profile::RustOut,
+            hardware: None,
+        };
+        assert!(matches!(check_hardware(&cfg), Some(Ok(()))));
+    }
+
+    #[test]
+    fn check_hardware_accepts_a_spirv_profile() {
+        assert!(matches!(check_hardware(&spirv_config()), Some(Ok(()))));
+    }
+
+    #[test]
+    fn check_hardware_refuses_ptx_and_wgsl_profiles() {
+        let ptx = BackendConfig {
+            hardware: Some(HwProfile::Ptx {
+                compute_capability: "sm_80".to_string(),
+            }),
+            ..spirv_config()
+        };
+        let wgsl = BackendConfig {
+            hardware: Some(HwProfile::Wgsl {
+                features: vec!["f16".to_string()],
+            }),
+            ..spirv_config()
+        };
+        assert!(matches!(
+            check_hardware(&ptx),
+            Some(Err(BackendError::MissingHardware(Target::Spirv)))
+        ));
+        assert!(matches!(
+            check_hardware(&wgsl),
+            Some(Err(BackendError::MissingHardware(Target::Spirv)))
+        ));
+    }
 }
