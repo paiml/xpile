@@ -115,4 +115,28 @@ mod tests {
         let err = LlmError::Cache("disk full".to_string());
         assert_eq!(err.to_string(), "cache error: disk full");
     }
+
+    #[test]
+    fn all_zero_key_renders_as_sixty_four_zero_digits() {
+        assert_eq!(CacheKey([0u8; 32]).hex(), "0".repeat(64));
+    }
+
+    #[test]
+    fn all_ones_key_renders_as_sixty_four_lowercase_f_digits() {
+        assert_eq!(CacheKey([0xffu8; 32]).hex(), "f".repeat(64));
+    }
+
+    #[test]
+    fn compute_twice_on_identical_inputs_gives_equal_keys() {
+        let first = CacheKey::compute(b"src", "0.1.619", "model-x", &[0xab, 0xcd]);
+        let second = CacheKey::compute(b"src", "0.1.619", "model-x", &[0xab, 0xcd]);
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn empty_skills_hash_differs_from_a_single_zero_byte_skills_hash() {
+        let empty = CacheKey::compute(b"src", "0.1.619", "model-x", &[]);
+        let one_zero = CacheKey::compute(b"src", "0.1.619", "model-x", &[0]);
+        assert_ne!(empty, one_zero);
+    }
 }
