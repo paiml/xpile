@@ -521,6 +521,54 @@ mod tests {
     }
 
     #[test]
+    fn wrapper_splices_emitted_fn_between_bindings_and_entry_point() {
+        let emitted = "fn kern(x: f32) -> f32 { return x; }";
+        let wgsl = wrap_scalar_fn_as_compute(emitted, "kern");
+        let in_binding = wgsl
+            .find("@binding(0) var<storage, read> inp")
+            .expect("input binding");
+        let out_binding = wgsl
+            .find("@binding(1) var<storage, read_write> outp")
+            .expect("output binding");
+        let body = wgsl.find(emitted).expect("emitted fn spliced verbatim");
+        let entry = wgsl
+            .find("@compute @workgroup_size(64)")
+            .expect("compute entry point");
+        assert!(
+            in_binding < out_binding && out_binding < body && body < entry,
+            "{wgsl}"
+        );
+        assert!(
+            wgsl.contains(&format!(
+                "fn {ENTRY_POINT}(@builtin(global_invocation_id) gid: vec3<u32>)"
+            )),
+            "{wgsl}"
+        );
+    }
+
+    #[test]
+    fn wrapper_calls_the_named_kernel_and_no_other() {
+        let alpha = wrap_scalar_fn_as_compute("fn alpha(x: f32) -> f32 { return x; }", "alpha");
+        assert!(alpha.contains("outp[i] = alpha(inp[i]);"), "{alpha}");
+        assert!(!alpha.contains("beta("), "{alpha}");
+        let beta = wrap_scalar_fn_as_compute("fn beta(x: f32) -> f32 { return x; }", "beta");
+        assert!(beta.contains("outp[i] = beta(inp[i]);"), "{beta}");
+        assert!(!beta.contains("alpha("), "{beta}");
+    }
+
+    #[test]
+    fn wrapper_writes_output_after_the_input_length_guard() {
+        let wgsl = wrap_scalar_fn_as_compute("fn k(x: f32) -> f32 { return x; }", "k");
+        let guard = wgsl
+            .find("if (i < arrayLength(&inp)) {")
+            .expect("length guard");
+        let write = wgsl
+            .find("outp[i] = k(inp[i]);")
+            .expect("per-element write");
+        assert!(guard < write, "{wgsl}");
+    }
+
+    #[test]
     fn engine_constructs() {
         // Pure-CPU smoke: building the engine never touches a GPU.
         let _engine = WgpuWgslDiffExecEngine::new();
