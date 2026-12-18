@@ -331,4 +331,19 @@ mod tests {
         );
         assert!(run("human", false, &cmd).is_ok());
     }
+
+    #[test]
+    fn build_surface_rejects_an_intent_entry_for_a_hidden_subcommand() {
+        let cli = Command::new("x")
+            .subcommand(Command::new("a"))
+            .subcommand(Command::new("secret").hide(true));
+        let err = build_surface(&cli, &[("a", Intent::Ask), ("secret", Intent::Plan)]).unwrap_err();
+        assert!(err.contains("unknown") && err.contains("secret"), "{err}");
+    }
+
+    #[test]
+    fn build_surface_with_no_commands_and_no_entries_returns_nothing() {
+        let out = build_surface(&Command::new("x"), &[]).unwrap();
+        assert!(out.is_empty());
+    }
 }
