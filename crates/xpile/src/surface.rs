@@ -229,6 +229,12 @@ mod tests {
     }
 
     #[test]
+    fn json_escape_leaves_space_and_non_control_text_literal() {
+        assert_eq!(json_escape(" "), "\" \"");
+        assert_eq!(json_escape("a b~é→"), "\"a b~é→\"");
+    }
+
+    #[test]
     fn format_json_pins_shape_and_separators() {
         let cmds: Vec<CommandSurface> = vec![
             (
