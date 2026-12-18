@@ -17,3 +17,26 @@ impl McpServer {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::McpServer;
+
+    #[test]
+    fn new_keeps_a_str_bind_address_verbatim() {
+        let server = McpServer::new("127.0.0.1:8080");
+        assert_eq!(server.bind_addr, "127.0.0.1:8080");
+    }
+
+    #[test]
+    fn new_keeps_an_owned_string_bind_address_verbatim() {
+        let server = McpServer::new(String::from("localhost:9000"));
+        assert_eq!(server.bind_addr, "localhost:9000");
+    }
+
+    #[test]
+    fn new_keeps_an_empty_bind_address_empty() {
+        let server = McpServer::new("");
+        assert_eq!(server.bind_addr, "");
+    }
+}
