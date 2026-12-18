@@ -140,4 +140,57 @@ mod tests {
             "xpile-specific extension error: bad key"
         );
     }
+
+    #[test]
+    fn xpile_contract_enums_serialize_to_snake_case_names() {
+        let layers = [
+            (XpileContractLayer::LanguageSemantics, "language_semantics"),
+            (XpileContractLayer::Translation, "translation"),
+            (XpileContractLayer::Architectural, "architectural"),
+            (XpileContractLayer::HybridPipeline, "hybrid_pipeline"),
+            (XpileContractLayer::CompileTime, "compile_time"),
+        ];
+        for (layer, name) in layers {
+            assert_eq!(serde_yaml::to_string(&layer).unwrap().trim(), name);
+        }
+        assert_eq!(
+            serde_yaml::to_string(&XpileContractLane::Code)
+                .unwrap()
+                .trim(),
+            "code"
+        );
+        assert_eq!(
+            serde_yaml::to_string(&XpileContractLane::Proof)
+                .unwrap()
+                .trim(),
+            "proof"
+        );
+    }
+
+    #[test]
+    fn format_serializes_each_variant_to_its_snake_case_name() {
+        let formats = [
+            (ContractFormat::LatexMath, "latex_math"),
+            (ContractFormat::LeanTheorem, "lean_theorem"),
+            (ContractFormat::MdBook, "md_book"),
+            (ContractFormat::Coq, "coq"),
+            (ContractFormat::Agda, "agda"),
+            (ContractFormat::Isabelle, "isabelle"),
+        ];
+        for (format, name) in formats {
+            assert_eq!(serde_yaml::to_string(&format).unwrap().trim(), name);
+        }
+    }
+
+    #[test]
+    fn contract_yaml_reads_depends_on_and_references_keys() {
+        let yaml = "id: C-XPILE-A\nlayer: translation\nlane: code\n\
+                    depends_on: [C-XPILE-B]\nreferences: [\"doi:10.1/x\"]\n";
+        let contract: Contract = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(contract.id.as_str(), "C-XPILE-A");
+        assert_eq!(contract.layer, XpileContractLayer::Translation);
+        assert_eq!(contract.lane, XpileContractLane::Code);
+        assert_eq!(contract.depends_on, vec![ContractId::new("C-XPILE-B")]);
+        assert_eq!(contract.references, vec!["doi:10.1/x".to_string()]);
+    }
 }
