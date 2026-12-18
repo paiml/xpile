@@ -394,4 +394,32 @@ mod tests {
             Err(FrontendError::Unimplemented(m)) if m == "plain"
         ));
     }
+
+    #[test]
+    fn parse_and_lower_errors_display_their_kind_prefix() {
+        assert_eq!(
+            FrontendError::Parse("unexpected `}`".to_string()).to_string(),
+            "parse error: unexpected `}`"
+        );
+        assert_eq!(
+            FrontendError::Lower("closure capture".to_string()).to_string(),
+            "lowering error: closure capture"
+        );
+    }
+
+    #[test]
+    fn unimplemented_error_display_names_the_frontend_gap() {
+        assert_eq!(
+            FrontendError::Unimplemented("no lowering for .mk".to_string()).to_string(),
+            "unimplemented frontend: no lowering for .mk"
+        );
+    }
+
+    #[test]
+    fn io_error_converts_with_from_and_displays_the_inner_message() {
+        let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
+        let err = FrontendError::from(io);
+        assert!(matches!(err, FrontendError::Io(_)));
+        assert_eq!(err.to_string(), "io error: no such file");
+    }
 }
