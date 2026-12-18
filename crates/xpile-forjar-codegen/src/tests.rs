@@ -276,6 +276,49 @@ fn sanitize_name_trims_leading_replaced_characters() {
     assert_eq!(sanitize_name("  web"), "web");
 }
 
+/// Pins `yaml_scalar` directly: a backslash and a double quote are escaped,
+/// and the input `a"b\c` becomes the scalar `"a\"b\\c"`.
+#[test]
+fn yaml_scalar_escapes_backslash_and_double_quote() {
+    assert_eq!(yaml_scalar("a\"b\\c"), "\"a\\\"b\\\\c\"");
+    assert_eq!(yaml_scalar("plain"), "\"plain\"");
+}
+
+/// A `Backslash`-quoted arg with content `ab` renders as `\a\b`. The emitted
+/// scalar must escape those backslashes so the parsed command is `echo \a\b`.
+#[test]
+fn backslash_quoted_arg_round_trips_through_yaml() {
+    let m = shell_module(
+        "esc",
+        vec![cmd(
+            "echo",
+            vec![Expr::QuotedString {
+                content: "ab".into(),
+                quoting: QuotingStrategy::Backslash,
+            }],
+        )],
+    );
+    let yaml = emit_manifest(&m).expect("backslash-quoted arg lowers");
+    let v = parse_yaml(&yaml);
+    assert_eq!(
+        v["resources"]["esc-task"]["command"].as_str(),
+        Some("echo \\a\\b")
+    );
+}
+
+/// A plain literal arg `a\nb` (a backslash followed by `n`) must survive the
+/// YAML round trip as `printf a\nb`, not become a newline.
+#[test]
+fn literal_backslash_in_command_survives_the_yaml_round_trip() {
+    let m = shell_module("esc2", vec![cmd("printf", vec![lit("a\\nb")])]);
+    let yaml = emit_manifest(&m).expect("literal backslash arg lowers");
+    let v = parse_yaml(&yaml);
+    assert_eq!(
+        v["resources"]["esc2-task"]["command"].as_str(),
+        Some("printf a\\nb")
+    );
+}
+
 // ─── honest refusals (never wrong YAML) ─────────────────────────────
 
 #[test]
