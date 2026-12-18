@@ -339,4 +339,30 @@ mod tests {
         // The fixture arity is reflected.
         assert!(h.contains(&format!("const int n = {};", FIXTURE_INPUT.len())));
     }
+
+    #[test]
+    fn new_engine_is_two_way_and_default_is_the_same() {
+        assert!(!PtxDiffExecEngine::new().three_way);
+        assert!(!PtxDiffExecEngine::default().three_way);
+    }
+
+    #[test]
+    fn new_three_way_turns_on_the_third_toolchain_flag() {
+        assert!(PtxDiffExecEngine::new_three_way().three_way);
+    }
+
+    #[test]
+    fn each_engine_gets_its_own_scratch_directory_under_temp_dir() {
+        let a = PtxDiffExecEngine::new();
+        let b = PtxDiffExecEngine::new_three_way();
+        assert_ne!(a.work_dir, b.work_dir);
+        assert!(a.work_dir.starts_with(std::env::temp_dir()));
+        assert!(b.work_dir.starts_with(std::env::temp_dir()));
+        assert!(a
+            .work_dir
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("xpile-ptx-diffexec-"));
+    }
 }
