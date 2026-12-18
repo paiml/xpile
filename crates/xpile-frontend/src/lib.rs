@@ -416,10 +416,18 @@ mod tests {
     }
 
     #[test]
-    fn io_error_converts_with_from_and_displays_the_inner_message() {
-        let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
+    fn io_error_from_keeps_the_original_kind_and_message() {
+        let io = std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "source file is not readable",
+        );
         let err = FrontendError::from(io);
-        assert!(matches!(err, FrontendError::Io(_)));
-        assert_eq!(err.to_string(), "io error: no such file");
+        match &err {
+            FrontendError::Io(inner) => {
+                assert_eq!(inner.kind(), std::io::ErrorKind::PermissionDenied);
+            }
+            other => panic!("expected FrontendError::Io, got {other:?}"),
+        }
+        assert_eq!(err.to_string(), "io error: source file is not readable");
     }
 }
