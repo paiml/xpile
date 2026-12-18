@@ -394,4 +394,40 @@ mod tests {
             Err(FrontendError::Unimplemented(m)) if m == "plain"
         ));
     }
+
+    #[test]
+    fn parse_and_lower_errors_display_their_kind_prefix() {
+        assert_eq!(
+            FrontendError::Parse("unexpected `}`".to_string()).to_string(),
+            "parse error: unexpected `}`"
+        );
+        assert_eq!(
+            FrontendError::Lower("closure capture".to_string()).to_string(),
+            "lowering error: closure capture"
+        );
+    }
+
+    #[test]
+    fn unimplemented_error_display_names_the_frontend_gap() {
+        assert_eq!(
+            FrontendError::Unimplemented("no lowering for .mk".to_string()).to_string(),
+            "unimplemented frontend: no lowering for .mk"
+        );
+    }
+
+    #[test]
+    fn io_error_from_keeps_the_original_kind_and_message() {
+        let io = std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "source file is not readable",
+        );
+        let err = FrontendError::from(io);
+        match &err {
+            FrontendError::Io(inner) => {
+                assert_eq!(inner.kind(), std::io::ErrorKind::PermissionDenied);
+            }
+            other => panic!("expected FrontendError::Io, got {other:?}"),
+        }
+        assert_eq!(err.to_string(), "io error: source file is not readable");
+    }
 }
