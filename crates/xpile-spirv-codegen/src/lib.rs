@@ -689,4 +689,33 @@ mod tests {
         assert!(err.contains("is not hex"), "{err}");
         assert!(err.contains("`0723020g`"), "{err}");
     }
+
+    #[test]
+    fn spirv_looks_real_requires_the_magic_as_the_first_word() {
+        assert!(spirv_looks_real(&[SPIRV_MAGIC]));
+        assert!(!spirv_looks_real(&[]));
+        assert!(!spirv_looks_real(&[0xdead_beef, SPIRV_MAGIC]));
+    }
+
+    #[test]
+    fn validate_spirv_accepts_a_minimal_header_with_a_nonzero_bound() {
+        assert_eq!(validate_spirv(&[SPIRV_MAGIC, 0x0001_0300, 0, 1, 0]), Ok(()));
+    }
+
+    #[test]
+    fn validate_spirv_refuses_a_header_shorter_than_five_words() {
+        let short = [SPIRV_MAGIC, 0x0001_0300, 0, 1];
+        assert!(matches!(
+            validate_spirv(&short),
+            Err(SpirvCompileError::SpvEmit(msg)) if msg.contains("truncated SPIR-V header")
+        ));
+    }
+
+    #[test]
+    fn validate_spirv_refuses_a_zero_id_bound() {
+        assert!(matches!(
+            validate_spirv(&[SPIRV_MAGIC, 0x0001_0300, 0, 0, 0]),
+            Err(SpirvCompileError::SpvEmit(msg)) if msg.contains("id-bound is zero")
+        ));
+    }
 }
