@@ -57,8 +57,9 @@ fn shell_boundaries_wrap_each_symbol_in_entry_order() {
         .find("pub fn beta_shim(args: &[&str])")
         .expect("beta wrapper is emitted");
     assert!(beta < alpha);
-    assert!(out.contains("::std::process::Command::new(\"alpha\").args(args).output()"));
-    assert!(out.contains("::std::process::Command::new(\"beta\").args(args).output()"));
+    // Each wrapper runs its own symbol: look only inside that wrapper.
+    assert!(out[beta..alpha].contains("::std::process::Command::new(\"beta\").args(args).output()"));
+    assert!(out[alpha..].contains("::std::process::Command::new(\"alpha\").args(args).output()"));
 }
 
 #[test]
