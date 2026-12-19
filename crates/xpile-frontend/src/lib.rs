@@ -298,8 +298,12 @@ pub fn render_frontend_roster(frontends: &[std::sync::Arc<dyn Frontend>]) -> Str
 
 #[cfg(test)]
 mod tests {
-    use super::{AliasSemantics, Frontend, FrontendError, LoweringProfile, SpellingScope};
+    use super::{
+        render_frontend_roster, AliasSemantics, Frontend, FrontendError, LoweringProfile,
+        SpellingScope,
+    };
     use std::path::Path;
+    use std::sync::Arc;
     use xpile_meta_hir::Module;
 
     struct Plain;
@@ -429,5 +433,57 @@ mod tests {
             other => panic!("expected FrontendError::Io, got {other:?}"),
         }
         assert_eq!(err.to_string(), "io error: source file is not readable");
+    }
+
+    struct Routed;
+
+    impl Frontend for Routed {
+        fn name(&self) -> &'static str {
+            "routed"
+        }
+
+        fn extensions(&self) -> &[&'static str] {
+            &["ruchy"]
+        }
+
+        fn refused_claims(&self) -> &[&'static str] {
+            &["*.ruchy"]
+        }
+
+        fn parse_and_lower(&self, _path: &Path, _source: &str) -> Result<Module, FrontendError> {
+            Err(FrontendError::Unimplemented("routed".to_string()))
+        }
+    }
+
+    #[test]
+    fn roster_of_no_frontends_renders_the_empty_string() {
+        assert_eq!(render_frontend_roster(&[]), "");
+    }
+
+    #[test]
+    fn roster_joins_frontends_in_order_with_one_newline_and_no_trailing_one() {
+        let frontends: Vec<Arc<dyn Frontend>> = vec![Arc::new(Plain), Arc::new(Mixed)];
+        assert_eq!(
+            render_frontend_roster(&frontends),
+            "    - plain     LOWERS: *.py, *.pyi\n    - mixed     LOWERS: *.py   ROUTED but REFUSED (no parser): *.pyi, Makefile"
+        );
+    }
+
+    #[test]
+    fn roster_line_has_no_refused_suffix_when_nothing_is_refused() {
+        let frontends: Vec<Arc<dyn Frontend>> = vec![Arc::new(Plain)];
+        assert_eq!(
+            render_frontend_roster(&frontends),
+            "    - plain     LOWERS: *.py, *.pyi"
+        );
+    }
+
+    #[test]
+    fn roster_line_shows_none_for_lowers_when_every_glob_is_refused() {
+        let frontends: Vec<Arc<dyn Frontend>> = vec![Arc::new(Routed)];
+        assert_eq!(
+            render_frontend_roster(&frontends),
+            "    - routed    LOWERS: (none)   ROUTED but REFUSED (no parser): *.ruchy"
+        );
     }
 }
