@@ -18,8 +18,9 @@ fn rule() -> FfiReturnCastRepair {
 
 #[test]
 fn return_cast_fires_on_e0308_and_casts_to_the_native_field() {
+    // No `mismatched types` text in this stderr: only the `E0308` code can match.
     let symptom = Symptom::BuildError {
-        stderr: "error[E0308]: mismatched types".to_string(),
+        stderr: "error[E0308]: expected `u8`, found `i64`".to_string(),
     };
     assert_eq!(rule().apply(&symptom, SHIM).as_deref(), Some(SHIM_CAST_U8));
 }
