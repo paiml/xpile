@@ -600,11 +600,13 @@ fn add_one(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     #[test]
-    fn validate_wgsl_ignores_whole_line_comments_when_looking_for_markers() {
-        // Each case hides required markers inside a whole-line `//` comment.
-        // The first case hides both `@compute` and `@workgroup_size(`, so the
+    fn validate_wgsl_skips_lines_starting_with_slashes_when_looking_for_markers() {
+        // Lines are as `str::lines` splits them (LF or CRLF). A line whose
+        // trimmed text starts with `//` is skipped. Each case puts its required
+        // markers only on such a line, so they are reported as missing. The
+        // first case hides both `@compute` and `@workgroup_size(`, so the
         // compute entry is reported. The second hides `@workgroup_size(` and
-        // the third hides `fn`, and each is reported as missing.
+        // the third hides `fn`.
         assert_eq!(
             validate_wgsl("// @compute @workgroup_size(1)\nfn k() {}\n"),
             Err(WgslValidationError::MissingComputeEntry)
