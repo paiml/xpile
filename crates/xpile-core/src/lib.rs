@@ -608,4 +608,22 @@ mod tests {
         assert!(s.frontends.is_empty());
         assert!(s.backends.is_empty());
     }
+
+    #[test]
+    fn default_session_frontends_are_listed_in_registration_order() {
+        // The exact frontend sequence of `default_session`, compared as a
+        // whole vector, so reordering these registrations changes the result.
+        let s = default_session();
+        let names: Vec<&str> = s.frontends.iter().map(|f| f.name()).collect();
+        assert_eq!(names, vec!["python", "c", "ruchy", "bashrs", "wasm"]);
+    }
+
+    #[test]
+    fn default_session_contract_backends_are_listed_in_registration_order() {
+        // The exact proof-lane backend sequence of `default_session`:
+        // lean-theorem is registered before latex.
+        let s = default_session();
+        let names: Vec<&str> = s.contract_backends.iter().map(|b| b.name()).collect();
+        assert_eq!(names, vec!["lean-theorem", "latex"]);
+    }
 }
