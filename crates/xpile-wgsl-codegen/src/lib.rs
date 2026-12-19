@@ -598,4 +598,36 @@ fn add_one(@builtin(global_invocation_id) gid: vec3<u32>) {
         assert_eq!(noncomment_lines("").count(), 0);
         assert_eq!(noncomment_lines("\n  \n").count(), 0);
     }
+
+    #[test]
+    fn validate_wgsl_ignores_whole_line_comments_when_looking_for_markers() {
+        // Each case hides exactly one required marker inside a `//` line,
+        // so the check must report that marker as missing.
+        assert_eq!(
+            validate_wgsl("// @compute @workgroup_size(1)\nfn k() {}\n"),
+            Err(WgslValidationError::MissingComputeEntry)
+        );
+        assert_eq!(
+            validate_wgsl("@compute\n// @workgroup_size(64)\nfn k() {}\n"),
+            Err(WgslValidationError::MissingWorkgroupSize)
+        );
+        assert_eq!(
+            validate_wgsl("@compute @workgroup_size(1)\n// fn k() {}\n"),
+            Err(WgslValidationError::MissingFn)
+        );
+    }
+
+    #[test]
+    fn validate_wgsl_reports_compute_entry_then_workgroup_size_then_fn() {
+        // Both inputs miss several parts. Each is reported by the first
+        // missing part in the order compute, workgroup size, fn.
+        assert_eq!(
+            validate_wgsl("fn k() {}\n"),
+            Err(WgslValidationError::MissingComputeEntry)
+        );
+        assert_eq!(
+            validate_wgsl("@compute\n"),
+            Err(WgslValidationError::MissingWorkgroupSize)
+        );
+    }
 }
