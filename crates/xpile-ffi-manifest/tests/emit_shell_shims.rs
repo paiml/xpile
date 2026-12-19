@@ -43,6 +43,7 @@ fn shell_boundaries_emit_no_extern_block_and_no_abi_note() {
     let out = two_shell_boundaries();
 
     assert!(!out.contains("unsafe extern"));
+    assert!(!out.contains("extern \"C\""));
     assert!(!out.contains("// ABI note:"));
 }
 
