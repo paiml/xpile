@@ -18,7 +18,7 @@
 
 ## Tools
 
-- **`pv`** — `/home/noah/.cargo/bin/pv` (v0.32.0 at time of writing)
+- **`pv`** — the provable-contracts CLI (v0.32.0 at time of writing)
   - 34 subcommands: `validate`, `scaffold`, `kani`, `probar`, `generate`, `lint`, `score`, `query`, `codegen`, `kaizen`, `coverage`, `graph`, `lean`, `roofline`, `audit`, `diff`, `coq`, `fuzz`, `mirai`, …
   - Canonical spec: `provable-contracts/docs/specifications/pv-spec.md`
 - **`pmat`** — Pragmatic Multi-language Agent Toolkit
