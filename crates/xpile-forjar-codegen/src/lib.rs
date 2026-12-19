@@ -1,14 +1,13 @@
 //! forjar.yaml IaC backend — the BACKEND-ONLY forjar integration
 //! (PMAT-953).
 //!
-//! `/home/noah/src/forjar` is a paiml sibling: a single-binary pure-Rust
+//! `forjar` is a paiml sibling project: a single-binary pure-Rust
 //! IaC execution engine (`forjar.yaml → DAG → plan → guarded bash → apply`).
 //! It is a *consumer/runtime*, NOT a transpiler — so the integration is
 //! **backend-only** (a new [`Target::ForjarYaml`] emitting forjar.yaml
 //! text), exactly like bashrs-backend's Makefile/Dockerfile output lane,
 //! and explicitly NOT a merge/federation (no IR to share; a runtime dep
-//! would recreate the build/MSRV coupling the bashrs reversal killed). See
-//! the `project-forjar-output-backend` memory for the full decision.
+//! would recreate the build/MSRV coupling the bashrs reversal killed).
 //!
 //! ## What it lowers (clean cells only)
 //!
