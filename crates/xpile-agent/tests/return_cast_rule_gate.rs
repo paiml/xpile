@@ -10,10 +10,17 @@ const SHIM: &str = "pub fn shim(x: u8) -> u8 {\n    let __r = x;\n    __r\n}\n";
 /// `SHIM` after the return cast is inserted with `native = "u8"`.
 const SHIM_CAST_U8: &str = "pub fn shim(x: u8) -> u8 {\n    let __r = x;\n    __r as u8\n}\n";
 
-fn rule() -> FfiReturnCastRepair {
+/// `SHIM` after the return cast is inserted with `native = "i64"`.
+const SHIM_CAST_I64: &str = "pub fn shim(x: u8) -> u8 {\n    let __r = x;\n    __r as i64\n}\n";
+
+fn rule_with(native: &str) -> FfiReturnCastRepair {
     FfiReturnCastRepair {
-        native: "u8".to_string(),
+        native: native.to_string(),
     }
+}
+
+fn rule() -> FfiReturnCastRepair {
+    rule_with("u8")
 }
 
 #[test]
@@ -31,7 +38,11 @@ fn return_cast_fires_on_mismatched_types_text_without_an_error_code() {
     let symptom = Symptom::BuildError {
         stderr: "mismatched types: expected `u8`, found `i64`".to_string(),
     };
-    assert_eq!(rule().apply(&symptom, SHIM).as_deref(), Some(SHIM_CAST_U8));
+    // A second native value, so a cast type fixed in the rule cannot pass both tests.
+    assert_eq!(
+        rule_with("i64").apply(&symptom, SHIM).as_deref(),
+        Some(SHIM_CAST_I64)
+    );
 }
 
 #[test]
