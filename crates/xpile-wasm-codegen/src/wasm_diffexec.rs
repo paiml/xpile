@@ -431,6 +431,26 @@ mod tests {
     }
 
     #[test]
+    fn parse_interp_output_trims_spaces_around_f64_value() {
+        // Spaces before and after the `f64:` value are dropped before parsing,
+        // so the padded token yields the same value as the unpadded one.
+        let stdout = "e0() => f64:   2.5   \n";
+        let v = WasmDiffExecEngine::parse_interp_output(stdout, "general").unwrap();
+        assert_eq!(v, vec![2.5]);
+    }
+
+    #[test]
+    fn parse_interp_output_empty_f64_token_is_error_naming_side() {
+        // A line whose `f64:` value is empty is an error, not a skipped line,
+        // and the message names the empty token and the side it came from.
+        let err = WasmDiffExecEngine::parse_interp_output("e0() => f64:\n", "general").unwrap_err();
+        assert!(
+            err.contains("parse f64 `` from general interp output"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
     fn execute_and_compare_refuses_a_spirv_hardware_profile_before_any_run() {
         // `Target::Wasm` carries no HwProfile, so a config that sets one is
         // refused by `execute_and_compare` itself. The sources are empty: the
