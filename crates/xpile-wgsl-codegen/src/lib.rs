@@ -598,4 +598,45 @@ fn add_one(@builtin(global_invocation_id) gid: vec3<u32>) {
         assert_eq!(noncomment_lines("").count(), 0);
         assert_eq!(noncomment_lines("\n  \n").count(), 0);
     }
+
+    #[test]
+    fn validate_wgsl_skips_lines_starting_with_slashes_when_looking_for_markers() {
+        // Lines are as `str::lines` splits them (LF or CRLF). A line whose
+        // trimmed text starts with `//` is skipped. Each case puts its required
+        // markers only on such a line, so they are reported as missing. The
+        // first case hides both `@compute` and `@workgroup_size(`, so the
+        // compute entry is reported. The second hides `@workgroup_size(` and
+        // the third hides `fn`.
+        assert_eq!(
+            validate_wgsl("// @compute @workgroup_size(1)\nfn k() {}\n"),
+            Err(WgslValidationError::MissingComputeEntry)
+        );
+        assert_eq!(
+            validate_wgsl("@compute\n// @workgroup_size(64)\nfn k() {}\n"),
+            Err(WgslValidationError::MissingWorkgroupSize)
+        );
+        assert_eq!(
+            validate_wgsl("@compute @workgroup_size(1)\n// fn k() {}\n"),
+            Err(WgslValidationError::MissingFn)
+        );
+    }
+
+    #[test]
+    fn validate_wgsl_reports_compute_entry_then_workgroup_size_then_fn() {
+        // Each input misses several parts and is reported by the first
+        // missing part in the order compute, workgroup size, fn.
+        assert_eq!(
+            validate_wgsl("fn k() {}\n"),
+            Err(WgslValidationError::MissingComputeEntry)
+        );
+        assert_eq!(
+            validate_wgsl("@compute\n"),
+            Err(WgslValidationError::MissingWorkgroupSize)
+        );
+        // Compute entry and fn both missing, workgroup size present.
+        assert_eq!(
+            validate_wgsl("@workgroup_size(1)\n"),
+            Err(WgslValidationError::MissingComputeEntry)
+        );
+    }
 }
