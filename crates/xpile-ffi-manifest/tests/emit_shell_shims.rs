@@ -20,8 +20,9 @@ fn shell_entry(symbol: &str) -> FfiEntry {
 
 fn two_shell_boundaries() -> String {
     let mut manifest = FfiManifest::new();
-    manifest.register(shell_entry("alpha"));
+    // Registered out of alphabetical order, so sorting by name would show.
     manifest.register(shell_entry("beta"));
+    manifest.register(shell_entry("alpha"));
     manifest
         .emit_rust_shims(&[])
         .expect("shell shims emit without any defining module")
@@ -55,7 +56,7 @@ fn shell_boundaries_wrap_each_symbol_in_entry_order() {
     let beta = out
         .find("pub fn beta_shim(args: &[&str])")
         .expect("beta wrapper is emitted");
-    assert!(alpha < beta);
+    assert!(beta < alpha);
     assert!(out.contains("::std::process::Command::new(\"alpha\").args(args).output()"));
     assert!(out.contains("::std::process::Command::new(\"beta\").args(args).output()"));
 }
@@ -70,6 +71,6 @@ fn shell_boundaries_output_starts_with_header_citation_and_allow_line() {
          // xpile-contract: C-FFI-SHELL-SUBPROCESS\n\
          #![allow(dead_code)]\n\
          \n\
-         /// Shell boundary `alpha`"
+         /// Shell boundary `beta`"
     ));
 }
