@@ -678,6 +678,55 @@ fn frontend_parse_and_lower_recovers_module_name() {
     assert_eq!(lifted.name, "named_mod");
 }
 
+fn named_id_wat() -> String {
+    let m = module(
+        "named_mod",
+        vec![func(
+            "id",
+            vec![p("x", Type::I64)],
+            Type::I64,
+            Block {
+                stmts: vec![],
+                trailing_return: ident("x"),
+            },
+        )],
+    );
+    emit(&m)
+}
+
+#[test]
+fn frontend_parse_and_lower_falls_back_to_file_stem_without_source_header() {
+    // With the `;; source module:` comment replaced by an unrelated comment,
+    // no name is recovered and the file stem names the lifted module.
+    let wat = named_id_wat().replace(";; source module: named_mod", ";; name not recorded");
+    let lifted = WasmFrontend::new()
+        .parse_and_lower(Path::new("/tmp/whatever.wat"), &wat)
+        .expect("parse_and_lower should succeed");
+    assert_eq!(lifted.name, "whatever");
+}
+
+#[test]
+fn frontend_parse_and_lower_ignores_a_blank_source_module_comment() {
+    // A `;; source module:` comment with an empty name is not a name, so the
+    // file stem is used instead of an empty module name.
+    let wat = named_id_wat().replace(";; source module: named_mod", ";; source module:");
+    let lifted = WasmFrontend::new()
+        .parse_and_lower(Path::new("/tmp/whatever.wat"), &wat)
+        .expect("parse_and_lower should succeed");
+    assert_eq!(lifted.name, "whatever");
+}
+
+#[test]
+fn frontend_parse_and_lower_uses_a_later_source_module_comment_after_a_blank_one() {
+    // The blank comment on the first line is skipped; the named comment
+    // after it supplies the module name.
+    let wat = format!(";; source module:\n{}", named_id_wat());
+    let lifted = WasmFrontend::new()
+        .parse_and_lower(Path::new("/tmp/whatever.wat"), &wat)
+        .expect("parse_and_lower should succeed");
+    assert_eq!(lifted.name, "named_mod");
+}
+
 // ─── PMAT-1392: the `i32.const` bool-encoding boundary ──────────────
 //
 // Until PMAT-1392 the lift folded EVERY nonzero `i32.const` to `true`
