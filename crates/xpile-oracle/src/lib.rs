@@ -608,6 +608,45 @@ mod tests {
     }
 
     #[test]
+    fn python_oracle_run_main_reports_nonzero_exit_as_capture_error_with_stderr() {
+        if !PythonOracle::available() {
+            eprintln!("warning: python3 not on PATH; skipping CPython run_main error test");
+            return;
+        }
+        let src = "def main() -> None:\n    raise ValueError('boom')";
+        match PythonOracle::new().run_main(src) {
+            Err(OracleError::Capture(msg)) => {
+                assert!(msg.starts_with("python3 exited"), "got: {msg}");
+                assert!(msg.contains("ValueError: boom"), "got: {msg}");
+            }
+            other => panic!("expected a capture error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn python_oracle_run_main_strips_trailing_newlines_and_keeps_interior_blank_lines() {
+        if !PythonOracle::available() {
+            eprintln!("warning: python3 not on PATH; skipping CPython trailing-newline test");
+            return;
+        }
+        // Interior blank line is kept; the three trailing newlines are removed.
+        let src = "def main() -> None:\n    print('a')\n    print()\n    print('b')\n    print()\n    print()";
+        let out = PythonOracle::new().run_main(src).expect("python3 runs");
+        assert_eq!(out, "a\n\nb");
+    }
+
+    #[test]
+    fn python_oracle_run_main_returns_empty_string_when_main_prints_nothing() {
+        if !PythonOracle::available() {
+            eprintln!("warning: python3 not on PATH; skipping CPython empty-output test");
+            return;
+        }
+        let src = "def main() -> None:\n    pass";
+        let out = PythonOracle::new().run_main(src).expect("python3 runs");
+        assert_eq!(out, "");
+    }
+
+    #[test]
     fn c_extension_oracle_compiles_runs_and_captures() {
         if !CExtensionOracle::available() {
             eprintln!("warning: cc not on PATH; skipping C-extension capture test");
