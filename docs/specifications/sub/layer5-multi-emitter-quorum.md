@@ -210,7 +210,7 @@ A future contributor or refactor weakens the substrate if any of the following h
 
 ## Cross-references
 
-- **§14.4 N-of-M oracle quorum**: ruchy 5.0 §14 (`/home/noah/src/ruchy/docs/specifications/sub/provability-roadmap.md`)
+- **§14.4 N-of-M oracle quorum**: ruchy 5.0 §14 (`docs/specifications/sub/provability-roadmap.md` in the ruchy repo)
 - **Audit-design.md §4** (Fixture Overfitting): the "Run=1 demo fixture" caveat this design closes
 - **`C-COMPILE-RUST-TO-PTX-MMA`**: `contracts/compile-rust-to-ptx-mma-v1.yaml`
 - **Existing Diamond proofs**: PMAT-218/231/242/248 in `contracts/lean/CompileRustToPtxMma.lean`

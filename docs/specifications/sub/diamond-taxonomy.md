@@ -667,7 +667,7 @@ Live state can be queried via `xpile diamond` (PMAT-249).
 ## Cross-references
 
 - **Spec section in xpile-spec.md**: §28 (this file is the canonical body)
-- **Tier definition source**: ruchy 5.0 §14.10.5 (`/home/noah/src/ruchy/docs/specifications/sub/provability-roadmap.md`)
+- **Tier definition source**: ruchy 5.0 §14.10.5 (`docs/specifications/sub/provability-roadmap.md` in the ruchy repo)
 - **CI gate**: `crates/xpile/tests/diamond_coverage.rs` (PMAT-251)
 - **Reporter**: `xpile diamond` (PMAT-249, `crates/xpile/src/main.rs`)
 - **Lean theorems**: `contracts/lean/*.lean` (search for `_diamond`)
