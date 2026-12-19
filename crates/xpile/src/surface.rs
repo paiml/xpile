@@ -346,4 +346,16 @@ mod tests {
         let out = build_surface(&Command::new("x"), &[]).unwrap();
         assert!(out.is_empty());
     }
+
+    #[test]
+    fn build_surface_skips_the_generated_help_subcommand() {
+        let mut cli = Command::new("x")
+            .subcommand(Command::new("b"))
+            .subcommand(Command::new("a"));
+        cli.build();
+        assert!(cli.get_subcommands().any(|s| s.get_name() == "help"));
+        let out = build_surface(&cli, &[("a", Intent::Ask), ("b", Intent::Observe)]).unwrap();
+        let names: Vec<_> = out.iter().map(|(n, ..)| n.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+    }
 }
