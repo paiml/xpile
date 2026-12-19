@@ -729,4 +729,20 @@ mod tests {
         let out = capture_cpython_hybrid_ref(py, &c, &bindings).expect("captures CPython ref");
         assert_eq!(out, "49");
     }
+
+    #[test]
+    fn python_and_c_oracles_report_their_language_names() {
+        assert_eq!(PythonOracle::new().language(), "python");
+        assert_eq!(CExtensionOracle::new("square_sum").language(), "c");
+    }
+
+    #[test]
+    fn language_names_are_reported_through_the_oracle_trait_object() {
+        let oracles: Vec<Box<dyn Oracle>> = vec![
+            Box::new(PythonOracle::new()),
+            Box::new(CExtensionOracle::new("f")),
+        ];
+        let names: Vec<&str> = oracles.iter().map(|o| o.language()).collect();
+        assert_eq!(names, ["python", "c"]);
+    }
 }
