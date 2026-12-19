@@ -430,6 +430,33 @@ mod tests {
         );
     }
 
+    #[test]
+    fn execute_and_compare_refuses_a_spirv_hardware_profile_before_any_run() {
+        // `Target::Wasm` carries no HwProfile, so a config that sets one is
+        // refused by `execute_and_compare` itself. The sources are empty: the
+        // refusal returns before any WAT is assembled or executed.
+        let module = Module {
+            name: "test".into(),
+            source_lang: SourceLang::Rust,
+            items: vec![],
+            ffi_boundaries: vec![],
+        };
+        let config = BackendConfig {
+            target: xpile_backend::Target::Wasm,
+            profile: xpile_backend::Profile::RustOut,
+            hardware: Some(xpile_backend::HwProfile::Spirv { version: (1, 3) }),
+            emit_contracts: true,
+        };
+        let err = WasmDiffExecEngine::new()
+            .execute_and_compare("", "", &module, &config, 0.0)
+            .expect_err("a hardware profile must be a configuration error, not a run");
+        assert!(
+            err.contains("requires no HwProfile (Target::Wasm)"),
+            "got: {err}"
+        );
+        assert!(err.contains("Spirv"), "got: {err}");
+    }
+
     /// PMAT-976: the CPython-equivalent expected vector for the witness
     /// kernel `out = 2*x + 1` over [`FIXTURE_INPUT`] — the trusted reference
     /// the REAL emitted WAT's executed output must match. (CPython:
