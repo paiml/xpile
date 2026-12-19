@@ -128,4 +128,18 @@ fn version_is_checked_before_target_and_target_before_address_and_entry() {
         validate_ptx(no_target_no_address, "sm_80"),
         Err(PtxValidationError::MissingTarget)
     );
+    let wrong_target_bare_entry =
+        ".version 8.0\n.target sm_90\n.address_size 64\n.entry k() { ret; }\n";
+    assert_eq!(
+        validate_ptx(wrong_target_bare_entry, "sm_80"),
+        Err(PtxValidationError::TargetMismatch {
+            expected: "sm_80".to_string(),
+            found: "sm_90".to_string(),
+        })
+    );
+    let no_address_bare_entry = ".version 8.0\n.target sm_80\n.entry k() { ret; }\n";
+    assert_eq!(
+        validate_ptx(no_address_bare_entry, "sm_80"),
+        Err(PtxValidationError::MissingAddressSize)
+    );
 }
