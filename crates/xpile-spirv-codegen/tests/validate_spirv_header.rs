@@ -1,9 +1,10 @@
 //! Boundary pins for `validate_spirv`, the CPU-only SPIR-V header gate.
 //!
-//! `offline_validate.rs` only feeds it real naga output and one non-magic
-//! word stream. These tests pin the two branches it never reaches with a
-//! boundary input: the 5-word header length floor, and the id-bound check at
-//! word 3.
+//! The unit tests in `src/lib.rs` already cover a 4-word refusal, a 5-word
+//! pass and a zero bound with word 4 equal to zero. These tests add what they
+//! leave open: the word count reported in the refusal message (1, 3 and 4
+//! words), a zero id-bound with a non-zero word 4 (so a read of the wrong
+//! word is caught), and non-zero bounds of 7, 42 and 1000.
 
 use xpile_spirv_codegen::{validate_spirv, SpirvCompileError, SPIRV_MAGIC};
 
