@@ -110,6 +110,16 @@ fn logical_or_is_the_condition_of_a_conditional_expression() {
             else_expr: Box::new(lit(6)),
         }
     );
+    // A longer chain is still the whole condition: `1 || 0 || 7 ? 5 : 6`
+    // is `((1 || 0) || 7) ? 5 : 6`.
+    assert_eq!(
+        returned("1 || 0 || 7 ? 5 : 6"),
+        Expr::IfExpr {
+            cond: Box::new(bin(BinOp::Or, bin(BinOp::Or, lit(1), lit(0)), lit(7))),
+            then_expr: Box::new(lit(5)),
+            else_expr: Box::new(lit(6)),
+        }
+    );
     assert_eq!(
         returned("0 && 4 ? 8 : 9"),
         Expr::IfExpr {
