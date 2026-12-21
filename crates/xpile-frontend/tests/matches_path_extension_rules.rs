@@ -1,8 +1,7 @@
 //! Pins the default `Frontend::matches_path` extension rule: the LAST
 //! extension must equal one of `extensions()` exactly, case-sensitively, and
-//! a dotfile with no stem has no extension. Dispatch routes every file
-//! through this predicate, so a looser or stricter match silently sends a
-//! file to the wrong frontend (or to no frontend at all).
+//! a dotfile has no extension. A looser or stricter match would claim a
+//! file for the wrong frontend, or for none.
 
 use std::path::Path;
 use xpile_frontend::{Frontend, FrontendError};
