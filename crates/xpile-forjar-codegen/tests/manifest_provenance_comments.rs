@@ -8,7 +8,7 @@
 //!   that produced it: `(single bare command → task)` for one command, and
 //!   `(script body → file)` / `(run the materialised script)` for a body.
 //!
-//! The YAML parser drops comments, and the other tests only check keys, so
+//! The YAML parser drops comments, and no other test asserts on a comment, so
 //! none of these lines was pinned before. Each assertion is checked on two
 //! different module names or command lists, and each branch is checked on
 //! both sides of the one-command boundary.
