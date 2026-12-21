@@ -33,9 +33,17 @@ fn negated_float_default_takes_the_float_type() {
 
 #[test]
 fn negated_float_default_is_float_for_a_second_input() {
-    // A different literal, so a hardcoded answer fails one of the two.
+    // A second float literal with a different value.
     let src = "def g(y=-0.25):\n    return y\n";
     assert_eq!(first_param_type(src, "g"), Type::F64);
+}
+
+#[test]
+fn negated_int_default_keeps_the_int_type() {
+    // The inner literal decides the type, so a negated int stays I64: an
+    // arm that answered F64 for every negated literal would fail here.
+    let src = "def k(w=-1):\n    return w\n";
+    assert_eq!(first_param_type(src, "k"), Type::I64);
 }
 
 #[test]
