@@ -1,7 +1,8 @@
 //! Pins the header and binary-row layout written by the public
 //! `spirv_text_summary`.
 //!
-//! Each computed value is checked with two different inputs, and the row
+//! The version and word-count headers are each checked with two different
+//! inputs, the magic line is checked with `SPIRV_MAGIC`, and the row
 //! boundary is checked one word on each side of eight.
 
 use xpile_spirv_codegen::{spirv_text_summary, SPIRV_MAGIC, SUMMARY_BINARY_LINE_PREFIX};
