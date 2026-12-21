@@ -2,13 +2,14 @@
 //! reaches:
 //!
 //! - a SHELL-origin `while` loop is refused as a conditional / idempotence
-//!   guard (the `Stmt::While` arm of `render_command_sequence`), and it is
-//!   refused with the same guard message as a `Stmt::If`;
+//!   guard (the `Stmt::While` pattern of the `Stmt::If | Stmt::While` arm of
+//!   `render_command_sequence`), and it is refused with the same guard
+//!   message as a `Stmt::If`;
 //! - a pipeline whose stage is not a `Stmt::Cmd` is refused rather than
 //!   rendered (the `let … else` arm of `render_pipeline`).
 //!
-//! Each refusal is checked on two different inputs, so a hardcoded message
-//! or a hardcoded module name cannot satisfy both.
+//! Each refusal is checked on two different inputs (loop condition and
+//! body, or the position of the non-command stage).
 
 use xpile_forjar_codegen::emit_manifest;
 use xpile_meta_hir::{Block, Expr, Function, Item, Module, SourceLang, Stmt, Type};
@@ -40,8 +41,7 @@ fn echo(word: &str) -> Stmt {
 
 #[test]
 fn shell_while_loop_is_refused_as_a_conditional_guard() {
-    // Two different loop conditions and bodies, so the refusal cannot be a
-    // hardcoded string that happens to match one of them.
+    // Two different loop conditions and bodies.
     let cases = [
         ("polling", Expr::LitBool(true), "sleep 1"),
         ("draining", Expr::LitBool(false), "rm-item"),
