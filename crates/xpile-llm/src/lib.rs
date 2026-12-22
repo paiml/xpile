@@ -1,9 +1,9 @@
-//! LLM invocation + content-addressed cache.
+//! Content-addressed cache key and error types for LLM calls.
 //!
-//! Cache key is `sha256(source_bytes || xpile_version || model_id || skills_hash)`.
-//! On cache hit, returns the exact bytes stored — byte-identical across
-//! runs and machines. This is what makes the stochastic agent loop
-//! reproducible at the artifact level.
+//! Cache key is the SHA-256 of `source_bytes`, a `0x00` byte, `xpile_version`,
+//! a `0x00` byte, `model_id`, a `0x00` byte and `skills_hash`, in that order.
+//! Equal inputs give equal keys on every run and machine. This crate does not
+//! call a model or store or look up cached responses.
 //!
 //! See `contracts/xpile-determinism-v1.yaml` (TODO).
 
