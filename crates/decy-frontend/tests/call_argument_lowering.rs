@@ -1,8 +1,9 @@
 //! `CFrontend::parse_and_lower` lowers a C call `callee(args)` to
 //! `Expr::Call` with the callee's name and its arguments in source order.
 //! An empty argument list gives no arguments, one argument gives one, and a
-//! third argument is kept rather than dropped. Each shape is pinned on two
-//! different inputs, and the argument order is checked by swapping operands.
+//! third argument is kept rather than dropped. Each of those shapes is pinned on
+//! two different inputs, the argument order is checked by swapping operands, and
+//! the last test covers one binary-expression and one nested-call argument.
 
 use decy_frontend::CFrontend;
 use std::path::Path;
