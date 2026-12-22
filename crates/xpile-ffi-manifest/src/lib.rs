@@ -1390,8 +1390,8 @@ pub fn defining_function<'a>(modules: &'a [Module], entry: &FfiEntry) -> Option<
 
 /// PMAT-931 (HUNT correctness — the PMAT-930 `c_double` two-arg divergence):
 /// after reconciliation, re-type the FFI call sites of every reconciled symbol
-/// whose `to_lang` definition returns `Type::F64` so the float-repr path is
-/// selected in the calling (Python) module.
+/// whose `to_lang` definition returns `Type::F64` or `Type::F32` so the
+/// float-repr path is selected in the calling (Python) module.
 ///
 /// The Python frontend lowers `app.py` BEFORE the C sibling is dispatched, so a
 /// call to a `double`-returning C symbol is typed with the unknown-callee I64
@@ -1399,10 +1399,10 @@ pub fn defining_function<'a>(modules: &'a [Module], entry: &FfiEntry) -> Option<
 /// Python's `10.0`) and `let r: float = scale2(...)` emit `let r: i64` (rustc
 /// E0308). This walks each non-`to_lang` module and corrects those sites via
 /// [`xpile_meta_hir::retype_ffi_float_call_sites`]. Idempotent / no-op when no
-/// reconciled symbol returns F64.
+/// reconciled symbol returns F64 or F32.
 pub fn retype_float_ffi_sites(manifest: &FfiManifest, modules: &mut [Module]) {
     // The set of reconciled FFI symbols whose defining (to_lang) function
-    // returns F64 — these are the call sites the calling module mistyped.
+    // returns F64 or F32 — these are the call sites the calling module mistyped.
     let float_symbols: std::collections::HashSet<String> = manifest
         .entries
         .iter()
