@@ -2797,9 +2797,11 @@ fn collect_contract_ids(contracts_dir: &Path) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// Extract a contract's `metadata.id:` value. Strategy: find the
-/// `metadata:` block (must be at column 0), then look for the first
-/// `  id:` line within it. Returns `None` if missing or malformed.
+/// Extract a contract's `metadata.id:` value. Strategy: find the `metadata:`
+/// block (must be at column 0; it ends at the next top-level key), then take
+/// the first line in it that starts with `id:` after any indentation and whose
+/// value, with surrounding quotes removed, is non-empty. Returns `None` if
+/// there is none.
 fn extract_metadata_id(contents: &str) -> Option<String> {
     let mut lines = contents.lines().skip_while(|l| !l.starts_with("metadata:"));
     lines.next()?; // the `metadata:` line itself
