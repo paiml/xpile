@@ -2720,8 +2720,9 @@ fn load_contract_corpus(contracts_dir: &Path) -> Result<(CorpusSource, Vec<(Stri
 }
 
 /// Every `*.yaml` file directly under `dir`, as `(file name, contents)`,
-/// sorted by name. Directory-level I/O errors, unreadable or non-UTF-8
-/// files, and non-UTF-8 file names return an error naming the path.
+/// sorted by name. Errors reading `dir` or one of its entries are returned
+/// without the path. Unreadable or non-UTF-8 files, and non-UTF-8 file names,
+/// return an error naming the path.
 fn read_yaml_dir(dir: &Path) -> Result<Vec<(String, String)>> {
     let mut out: Vec<(String, String)> = Vec::new();
     for entry in std::fs::read_dir(dir)? {
