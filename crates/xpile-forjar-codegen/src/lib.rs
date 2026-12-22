@@ -347,7 +347,8 @@ fn render_arg(e: &Expr) -> Result<String, BackendError> {
 }
 
 /// Sanitize a module name into a forjar stack/resource id: lowercase, with
-/// every non-`[a-z0-9-]` char collapsed to `-`. Guarantees a non-empty id.
+/// each non-`[a-z0-9-]` char replaced by one `-` (runs are not merged), then
+/// leading and trailing `-` trimmed. Guarantees a non-empty id.
 fn sanitize_name(raw: &str) -> String {
     let collapsed: String = raw
         .chars()
