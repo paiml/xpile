@@ -69,6 +69,18 @@ fn early_return_in_else_block_is_not_the_trailing_return() {
     assert_eq!(then_a.len(), 1, "the then-block keeps its assignment");
     assert_eq!(returned_int(&else_a[0]), 5);
     assert_eq!(returned_int(&else_b[0]), 12);
+    // The function's own trailing return is still `return 0;`, untouched by
+    // the early return inside the else block.
+    for m in [&five, &twelve] {
+        let Item::Function(func) = &m.items[0] else {
+            unreachable!("the fixture is a single function")
+        };
+        assert!(
+            matches!(func.body.trailing_return, Expr::LitInt(0)),
+            "trailing return stays `return 0;`, got {:?}",
+            func.body.trailing_return
+        );
+    }
 }
 
 #[test]
