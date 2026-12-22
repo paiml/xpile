@@ -217,9 +217,9 @@ pub fn spirv_looks_real(words: &[u32]) -> bool {
 }
 
 /// Structural well-formedness gate on emitted SPIR-V words (CPU-only, no
-/// GPU): a non-empty word stream whose first word is the SPIR-V magic and
-/// whose declared bound (word 3) is non-zero. Mirrors the WGSL
-/// `validate_wgsl` offline gate.
+/// GPU): a stream of at least five words (the SPIR-V header) whose first word
+/// is the SPIR-V magic and whose declared bound (word 3) is non-zero. Mirrors
+/// the WGSL `validate_wgsl` offline gate.
 pub fn validate_spirv(words: &[u32]) -> Result<(), SpirvCompileError> {
     if words.first().copied() != Some(SPIRV_MAGIC) {
         return Err(SpirvCompileError::SpvEmit(format!(
