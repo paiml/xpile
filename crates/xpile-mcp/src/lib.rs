@@ -1,8 +1,9 @@
 //! MCP (Model Context Protocol) server.
 //!
-//! Exposes xpile's transpile / repair / inspect tools to IDE
+//! Planned: expose xpile's transpile / repair / inspect tools to IDE
 //! assistants like Claude Code, mirroring the pattern in
-//! `depyler-mcp` and `decy-mcp`.
+//! `depyler-mcp` and `decy-mcp`. Not implemented yet: [`McpServer`] only
+//! stores a bind address; it registers no tools and starts no transport.
 //!
 //! TODO: wire up actual MCP transport (likely PMCP SDK).
 
