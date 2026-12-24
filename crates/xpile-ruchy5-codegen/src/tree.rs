@@ -1,5 +1,15 @@
 //! The forms of Ruchy 5 that can be printed. Names are written as given.
 
+/// A type, by the name Ruchy gives it.
+pub struct Ty(pub(crate) &'static str);
+
+impl Ty {
+    pub const INT: Ty = Ty("Int");
+    pub const F64: Ty = Ty("f64");
+    pub const F32: Ty = Ty("f32");
+    pub const BOOL: Ty = Ty("Bool");
+}
+
 /// A binary operator: its text and how tightly it binds.
 #[derive(Clone, Copy)]
 pub struct Op(pub(crate) &'static str, pub(crate) u8);
@@ -32,4 +42,25 @@ pub enum Expr {
     Binary(Op, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
+}
+
+pub enum Stmt {
+    /// `let`, or `let mut` when the flag is true.
+    Let(bool, String, Ty, Expr),
+    Assign(String, Expr),
+    /// An empty second block means there is no `else`.
+    If(Expr, Vec<Stmt>, Vec<Stmt>),
+    While(Expr, Vec<Stmt>),
+    /// `for name in low..high do`.
+    For(String, Expr, Expr, Vec<Stmt>),
+    /// An expression on its own line: the value of a block when it is last.
+    Value(Expr),
+}
+
+pub struct Function {
+    pub comments: Vec<String>,
+    pub name: String,
+    pub params: Vec<(String, Ty)>,
+    pub ret: Ty,
+    pub body: Vec<Stmt>,
 }

@@ -1,9 +1,10 @@
-use crate::tree::Expr;
+use crate::tree::{Expr, Function, Stmt};
 
 // How tightly a text binds, above the levels of `Op`. Zero is for `if` and
 // unary minus, which are bare only where nothing surrounds them.
 const BARE: u8 = 0;
 const COMPARISON: u8 = 3;
+const SUM: u8 = 4;
 const CALL: u8 = 6;
 const ATOM: u8 = 7;
 
@@ -52,4 +53,61 @@ pub fn expr(e: &Expr, min: u8) -> String {
     } else {
         text
     }
+}
+
+fn line(out: &mut String, depth: usize, text: &str) {
+    *out += &format!("{}{text}\n", "  ".repeat(depth));
+}
+
+fn block(out: &mut String, depth: usize, stmts: &[Stmt]) {
+    if stmts.is_empty() {
+        line(out, depth, "()");
+    }
+    stmts.iter().for_each(|s| stmt(out, depth, s));
+}
+
+/// A body always goes on its own lines: `then x := 1` on one line is an error.
+fn stmt(out: &mut String, depth: usize, s: &Stmt) {
+    match s {
+        Stmt::Let(mutable, name, ty, value) => {
+            let m = if *mutable { "mut " } else { "" };
+            let text = format!("let {m}{name} : {} := {}", ty.0, expr(value, BARE));
+            line(out, depth, &text);
+        }
+        Stmt::Assign(name, v) => line(out, depth, &format!("{name} := {}", expr(v, BARE))),
+        Stmt::If(c, then, other) => {
+            line(out, depth, &format!("if {} then", expr(c, 1)));
+            block(out, depth + 1, then);
+            if !other.is_empty() {
+                line(out, depth, "else");
+                block(out, depth + 1, other);
+            }
+        }
+        Stmt::While(c, body) => {
+            line(out, depth, &format!("while {} do", expr(c, 1)));
+            block(out, depth + 1, body);
+        }
+        Stmt::For(name, low, high, body) => {
+            let (low, high) = (expr(low, SUM), expr(high, SUM));
+            line(out, depth, &format!("for {name} in {low}..{high} do"));
+            block(out, depth + 1, body);
+        }
+        Stmt::Value(v) => line(out, depth, &expr(v, BARE)),
+    }
+}
+
+/// The program as Ruchy 5 text.
+pub fn print(functions: &[Function]) -> String {
+    let mut out = String::new();
+    for f in functions {
+        for part in f.comments.iter().flat_map(|c| c.split(['\n', '\r'])) {
+            line(&mut out, 0, &format!("-- {part}"));
+        }
+        let params = f.params.iter().map(|(n, t)| format!(" ({n} : {})", t.0));
+        let params: String = params.collect();
+        let head = format!("def {}{params} : {} :=", f.name, f.ret.0);
+        line(&mut out, 0, &head);
+        block(&mut out, 1, &f.body);
+    }
+    out
 }

@@ -41,7 +41,7 @@ members = [
 ]
 
 [workspace.package]
-# RELEASE BUMP TOUCHES 35 LINES, NOT THIS ONE (PMAT-1408). Every
+# RELEASE BUMP TOUCHES 36 LINES, NOT THIS ONE (PMAT-1408). Every
 # intra-workspace path-dep below repeats this number, because a
 # `[workspace.dependencies]` entry cannot inherit `[workspace.package].version`
 # (inheritance flows workspace -> member only). Through v0.1.617 they said
@@ -49,7 +49,7 @@ members = [
 # satisfied by 0.1.617, so every dry-run packaged clean while the published
 # manifests let a resolver pair releases 605 apart. Bump the version below AND
 # every path-dep `version =` in [workspace.dependencies] in the same edit; a
-# global replace of the old version string across this file does all 35.
+# global replace of the old version string across this file does all 36.
 # `crates/xpile/tests/publish_manifest_integrity.rs` reds if they diverge.
 version = "0.1.619"
 edition = "2021"
@@ -153,7 +153,7 @@ codegen-units = 1
 
 # Dev/test RAM diet (CB-2130..CB-2132): drop full DWARF (`debug = 2`) and
 # incremental caches on dev builds while keeping line-tables-only for
-# workspace crates and stripping dependency DWARF across the 31-crate workspace.
+# workspace crates and stripping dependency DWARF across the 32-crate workspace.
 [profile.dev]
 debug = "line-tables-only"
 incremental = false

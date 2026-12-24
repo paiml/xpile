@@ -3,7 +3,7 @@
 mod print;
 pub mod tree;
 
-pub use print::expr;
+pub use print::{expr, print};
 
 #[cfg(test)]
 mod tests;
