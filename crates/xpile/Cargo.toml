@@ -47,7 +47,7 @@ categories = ["development-tools", "command-line-utilities", "compilers"]
 # has none of them, the operator's has all of them, and nothing compared the
 # two. `exclude` is SUBTRACTIVE and safe; `include` is AUTHORITATIVE and would
 # re-break PMAT-1407 — see `tests/packaged_contracts.rs` test 3, which bans it.
-exclude = ["contracts/.pv/**"]
+exclude = ["contracts/.pv/**", "tests/ruchy5_self_check/**"]
 
 [[bin]]
 name = "xpile"
@@ -85,6 +85,8 @@ anyhow         = { workspace = true }
 clap           = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
+# ruchy5_self_check translates what it writes with the Ruchy 5 writer.
+xpile-ruchy5-codegen = { workspace = true }
 # PMAT-484: contract_via_roles.rs parses the PTX contract YAML to
 # validate the structured compile_targets.via_roles records.
 serde_yaml              = { workspace = true }

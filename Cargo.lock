@@ -1632,6 +1632,7 @@ dependencies = [
  "xpile-meta-hir",
  "xpile-oracle",
  "xpile-ptx-codegen",
+ "xpile-ruchy5-codegen",
  "xpile-rust-codegen",
  "xpile-spirv-codegen",
  "xpile-wgsl-codegen",
