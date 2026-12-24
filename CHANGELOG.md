@@ -20,7 +20,7 @@ Work merged after the `v0.1.619` tag is cut lands here.
   so `changelog_freshness` and `changelog_release_membership_witness` both hold
   before the tag exists (PMAT-1496).
 
-## [0.1.619] - 2026-11-15
+## [0.1.619] - 2026-12-26
 
 ### Added since the version bump
 
@@ -33,15 +33,27 @@ Work merged after the `v0.1.619` tag is cut lands here.
 
 - Fail closed on unreadable comply walk entries (#2252), contract YAML (#2241)
   and quorum scan roots (#2247). Roadmap ids match as whole tokens (#2254).
+- Shell input: an unquoted `$((` still open at end of line in a command word,
+  assignment, `for` item or `case` word is refused, and a `|` inside an
+  unquoted, closed `$((...))` no longer splits a pipeline (#2471).
 - Gates: rustdoc, stale doc sentinel and cargo-deny errors (#2216), nightly
   variable scans (#2227, #2240, #2243), `pv` obligation binding (#2224).
 - Dependencies: `serde_json` advisories (#2222), RUSTSEC-2024-0449 re-review
   (#2202), per-crate licence exceptions (#2249).
 - Speed: lighter test builds (#2206, #2223) and tag indexing (#2217).
-- CI: a nightly binary was added (#2211) and retired (#2218).
+- CI: a nightly binary was added (#2211) and retired (#2218). Workflows run with
+  a read-only token by default (#2468), the cargo-deny, forjar and pv pins were
+  raised (#2470), the rustdoc witness sees warnings under CI colour (#2473), and
+  `workspace-test` fails without a working python3 (3.9 or newer) or C compiler
+  instead of skipping those tests (#2474).
 - Docs: README rewrite, shape and links (#2201, #2212, #2260, #2281); crate,
   spec and test comments corrected to match the code (#2255 and others).
-- Tests: 193 commits since the bump have a `test` subject.
+- Tests: 194 commits since the bump have a `test` subject.
+- Shell input: text after a closing `done` or `fi` is lowered or refused, not dropped (#2472). Newly refused:
+  a pipe, redirect, `&`, `&&` or `||` on the closed block; and a `\;`, or a `;` inside `${...}`, that would be
+  split on a line in a block or `case` arm, or on a line that closes a block, including
+  `find ... -exec ... {} \;` in a block. Some input that was lowered correctly before is now refused, for
+  example `echo '${'; echo b` in a block.
 
 ### A roadmap preamble mention is no longer an Extrinsic vote (Refs #2124, PMAT-1390)
 
@@ -3597,7 +3609,7 @@ need one skip there.
 
 ### Known divergences
 
-Items 1-5 and 8 are behavioural; 6 and 7 are metric. This list was checked
+Items 1-5, 8 and 9 are behavioural; 6 and 7 are metric. This list was checked
 against the source, its pinning tests and open issues, not re-run.
 
 **1. WASM: `abs` and `<<` can wrap.** In WASM `+`, `-`, `*` and unary `-` trap on i64 overflow, but
@@ -3611,8 +3623,9 @@ CPython raises `UnboundLocalError`.
 
 **4. Set order.** Set iteration follows insertion order, not CPython's hash order.
 
-**5. Unclosed shell arithmetic.** An unclosed `$((...))` whose inner parentheses end in `))` is accepted
-instead of refused (#2455).
+**5. Unclosed shell arithmetic.** Since #2471 an unclosed `$((...))` is refused in a command word, assignment,
+`for` item or `case` word. It is still accepted inside double quotes, in `if`, `elif`, `while` and `until`
+conditions, and in `case` patterns (#2455).
 
 **6. Quorum totals.** Do not read a quorum total as that many contracts executed: only
 `C-COMPILE-RUST-TO-WASM` and `C-WASM-HEAP` are heavily executed. Run
@@ -3623,6 +3636,10 @@ instead of refused (#2455).
 
 **8. C integer widths.** In the C lane, an `int` parameter widens to `i64` in a `long` function
 and becomes `u32` in an `unsigned` one, where a negative argument cannot be passed.
+
+**9. Shell input misread without an error.** `echo "a"#b` is emitted as `echo "a"`, `x=#abc` as `x=`,
+and `echo a # x | echo RUN` as `echo a | echo RUN`, which runs the commented command. More cases are
+listed in #2476.
 
 ## [0.1.618] - 2026-07-31
 

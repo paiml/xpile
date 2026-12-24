@@ -40,6 +40,12 @@
 //! ⚠️ It builds into its OWN target directory. `cargo doc` on the same
 //! workspace from inside `cargo test` contends on the target-dir lock and
 //! deadlocks; a separate `CARGO_TARGET_DIR` is what makes this runnable at all.
+//!
+//! ⚠️ It reads TEXT, so the text must be plain. The CI workflow sets
+//! `CARGO_TERM_COLOR: always`, the child cargo inherited it, every warning line
+//! began with an escape code instead of `warning:`, and this gate passed while
+//! the build gave real warnings. The child now runs with colour off, and output
+//! that still carries an escape code, or shows no doc build, is an error.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -56,6 +62,18 @@ fn repo_root() -> PathBuf {
 fn parse_rustdoc_output(success: bool, text: &str) -> Result<Vec<String>, String> {
     if !success {
         return Err(format!("cargo doc failed to run:\n{text}"));
+    }
+    if text.contains('\u{1b}') {
+        return Err(format!(
+            "cargo doc output carries escape codes, which hide `warning:` lines:\n{text}"
+        ));
+    }
+    // Cargo prints both on a fresh build and on a fully cached one.
+    let shows = |status: &str| text.lines().any(|l| l.trim_start().starts_with(status));
+    if !(shows("Finished ") && shows("Generated ")) {
+        return Err(format!(
+            "cargo doc printed no `Finished` and `Generated` lines, so nothing shows it ran:\n{text}"
+        ));
     }
     Ok(text
         .lines()
@@ -85,6 +103,7 @@ fn run_rustdoc_once() -> &'static Result<(Vec<String>, PathBuf), String> {
             .current_dir(&root)
             .env("CARGO_TARGET_DIR", &target)
             .env("RUSTDOCFLAGS", "-W warnings")
+            .env("CARGO_TERM_COLOR", "never")
             .output()
             .map_err(|e| format!("spawn cargo doc: {e}"))?;
         let text = format!(
@@ -142,4 +161,29 @@ fn parse_rustdoc_output_fails_closed_on_nonzero_exit_with_warning_substring() {
         res.is_err(),
         "non-zero `cargo doc` exit must return Err even when output contains the substring `warning`, got: {res:?}"
     );
+}
+
+#[test]
+fn parse_rustdoc_output_reads_warnings_only_from_plain_output_of_a_build() {
+    let ran = "    Finished `dev` profile in 0.09s\n   Generated t/doc/a/index.html\n";
+    let warning = "warning: public documentation for `a` links to private item `b`";
+
+    let plain = parse_rustdoc_output(true, &format!("{warning}\n{ran}"));
+    assert_eq!(plain, Ok(vec![warning.to_string()]));
+    assert_eq!(parse_rustdoc_output(true, ran), Ok(Vec::new()));
+
+    let coloured = "\u{1b}[1m\u{1b}[33mwarning\u{1b}[0m\u{1b}[1m: public documentation";
+    let res = parse_rustdoc_output(true, &format!("{coloured}\n{ran}"));
+    assert!(
+        res.is_err(),
+        "coloured output must not read as clean: {res:?}"
+    );
+
+    for silent in ["", "    Finished `dev` profile in 0.09s\n"] {
+        let res = parse_rustdoc_output(true, silent);
+        assert!(
+            res.is_err(),
+            "no sign of a doc build in {silent:?}: {res:?}"
+        );
+    }
 }

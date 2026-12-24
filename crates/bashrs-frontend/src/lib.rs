@@ -34,1462 +34,32 @@
 //! `xpile info` and the book do not print them flush with the three
 //! extensions that work.
 
+mod block;
+mod case;
+mod flat;
+mod keywords;
+mod pipes;
+mod segments;
+mod splice;
+mod tokenizer;
+mod words;
+
+use crate::block::parse_block;
+use crate::case::parse_case;
+use crate::flat::lower_flat_line;
+use crate::keywords::{control_flow_keyword, first_word};
+use crate::splice::splice_line_continuations;
+#[cfg(test)]
+use crate::{
+    pipes::line_has_unambiguous_pipe,
+    tokenizer::{tokenize_line, RawToken},
+    words::{is_posix_identifier, lower_raw_token, lower_token},
+};
 use std::path::Path;
 use xpile_frontend::{Frontend, FrontendError};
-use xpile_meta_hir::{
-    Block, CaseArm, Expr, Function, Item, LoopKind, Module, QuotingStrategy, SourceLang, Stmt, Type,
-};
-
-/// PMAT-049: raw token produced by the bashrs-frontend tokenizer.
-/// Distinguishes barewords from quoted strings so the downstream
-/// lowering can produce the right `Expr` variant (LitStr / ShellVar
-/// for barewords, QuotedString for quoted regions).
-#[derive(Debug, Clone, PartialEq)]
-enum RawToken {
-    /// Whitespace-separated bareword. Forwarded to `lower_token`
-    /// which further distinguishes `$NAME` (ShellVar) from
-    /// everything else (LitStr).
-    Bare(String),
-    /// `'...'` — single-quoted region. No expansion / no escapes
-    /// inside (POSIX semantics). Lowers to
-    /// `Expr::QuotedString { quoting: Single }`.
-    SingleQuoted(String),
-    /// `"..."` — double-quoted region. Variable expansion happens
-    /// at shell-execution time (preserved as-is in content at
-    /// v0.1.0; future PR adds an Expr-template variant). Lowers
-    /// to `Expr::QuotedString { quoting: Double }`.
-    DoubleQuoted(String),
-    /// `$(cmd args...)` — command substitution. PMAT-050. Inner
-    /// content is the substring between the matching parentheses
-    /// (no nesting allowed at v0.1.0). Lowers to
-    /// `Expr::CommandSubstitution(Box<Stmt::Cmd>)` by recursively
-    /// tokenizing + parsing the inner content as a single Cmd.
-    CommandSubst(String),
-}
-
-/// PMAT-049: tokenize a non-empty trimmed shell line into raw
-/// tokens. Recognises single and double quotes; bareword regions
-/// are split on whitespace. Returns an error on unterminated
-/// quotes — POSIX sh rejects those too.
-///
-/// What's deliberately NOT here (v0.2.0 source fold delivers):
-///   * Escape sequences (`\"` / `\'` / `\\`) — quotes don't have
-///     escapes inside themselves at v0.1.0; double quotes don't
-///     interpret `\$` etc.
-///   * String concatenation (`foo"bar"` → one token `foobar`) —
-///     v0.1.0 requires quotes to appear at token boundaries.
-///   * Inline `#` comments — `echo hi # noisy` is treated as 3
-///     bareword tokens including the `#` (existing behaviour).
-fn tokenize_line(line: &str) -> Result<Vec<RawToken>, FrontendError> {
-    let mut tokens: Vec<RawToken> = Vec::new();
-    let mut current: String = String::new();
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            // PMAT-054: inline `#` comment. POSIX shell strips
-            // `#` to end-of-line *when it appears at a word
-            // boundary* (i.e., not adjacent to a bareword). So
-            // `echo hi # noisy` strips ` # noisy`, but `echo a#b`
-            // keeps `a#b` as one token. Quoted regions are
-            // unaffected (the `#` inside `"..."` or `'...'` is
-            // literal — handled by the quote arms below before
-            // we ever reach this match).
-            //
-            // What we DON'T handle yet: `#` inside backslash escape
-            // (POSIX corner case; v0.2.0 source fold).
-            '#' if current.is_empty() => {
-                // Drain the rest of the input — everything after
-                // is comment.
-                for _ in chars.by_ref() {}
-                break;
-            }
-            c if c.is_whitespace() => {
-                if !current.is_empty() {
-                    tokens.push(RawToken::Bare(std::mem::take(&mut current)));
-                }
-            }
-            // PMAT-053: backtick `` `cmd` `` command substitution.
-            // Semantically identical to `$(cmd)` (POSIX older
-            // syntax). Reuses `RawToken::CommandSubst` so the
-            // lowering path is unchanged. No nesting supported at
-            // v0.1.0 (POSIX backticks technically allow it via
-            // backslash-escaping but it's a horror-show; the v0.2.0
-            // bashrs source fold will handle the corner cases).
-            '`' => {
-                if !current.is_empty() {
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has a backtick adjacent to a bareword \
-                         (e.g., `foo`bar``); v0.1.0 requires backticks at token boundaries"
-                    )));
-                }
-                let mut content = String::new();
-                let mut closed = false;
-                for inner in chars.by_ref() {
-                    if inner == '`' {
-                        closed = true;
-                        break;
-                    }
-                    content.push(inner);
-                }
-                if !closed {
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has an unterminated backtick substitution"
-                    )));
-                }
-                tokens.push(RawToken::CommandSubst(content));
-            }
-            // PMAT-050: `$(cmd)` command substitution. Recognised as
-            // an atomic token; inner content is captured verbatim
-            // and lowered into Stmt::Cmd by `lower_raw_token`.
-            // Nested `$(...)` is rejected at v0.1.0.
-            //
-            // PMAT-090: `$((...))` arithmetic expansion is a
-            // syntactically distinct form. The current logic peeks
-            // PAST the first `(` to see if the second char is also
-            // `(`. If so, we capture the entire `$((...))` as a
-            // single Bare token (LitStr-passthrough at v0.1.0); the
-            // structured `Expr::ArithExpansion { expr }` variant is
-            // XPILE-BASHRS-ARITH-EXPANSION-001 future work. The
-            // shell at execution time correctly interprets the
-            // emitted `$((...))` as arithmetic — same byte-level
-            // round-trip preservation as PMAT-085..089.
-            '$' if chars.peek() == Some(&'(') => {
-                if !current.is_empty() {
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has `$(` adjacent to a bareword \
-                         (e.g., `foo$(bar)`); v0.1.0 requires `$(...)` at token boundaries"
-                    )));
-                }
-                chars.next(); // consume the first `(`
-                              // PMAT-090: distinguish `$((` (arithmetic) from
-                              // `$(` (command substitution). The arithmetic form
-                              // is captured verbatim as a Bare token; the
-                              // command-substitution form continues into the
-                              // existing path.
-                if chars.peek() == Some(&'(') {
-                    // Arithmetic expansion. Consume the second `(`
-                    // and read until matching `))`. We track paren
-                    // depth so nested parens inside the arithmetic
-                    // expression (e.g., `$(((1 + 2) * 3))`) parse
-                    // correctly.
-                    chars.next(); // consume the second `(`
-                    let mut buf = String::from("$((");
-                    let mut depth: usize = 2; // we've opened two `(`
-                    for inner in chars.by_ref() {
-                        if inner == '(' {
-                            depth += 1;
-                            buf.push(inner);
-                        } else if inner == ')' {
-                            depth -= 1;
-                            buf.push(inner);
-                            if depth == 0 {
-                                // Closed the outer `))` — done.
-                                break;
-                            }
-                        } else {
-                            buf.push(inner);
-                        }
-                    }
-                    if !buf.ends_with("))") {
-                        return Err(FrontendError::Lower(format!(
-                            "shell line `{line}` has an unterminated `$((...))` arithmetic expansion"
-                        )));
-                    }
-                    tokens.push(RawToken::Bare(buf));
-                    continue;
-                }
-                let mut content = String::new();
-                let mut closed = false;
-                for inner in chars.by_ref() {
-                    if inner == '(' {
-                        return Err(FrontendError::Lower(format!(
-                            "shell line `{line}` has nested `$(...)` — v0.1.0 supports only one level"
-                        )));
-                    }
-                    if inner == ')' {
-                        closed = true;
-                        break;
-                    }
-                    content.push(inner);
-                }
-                if !closed {
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has an unterminated `$(...)` substitution"
-                    )));
-                }
-                tokens.push(RawToken::CommandSubst(content));
-            }
-            '\'' => {
-                if !current.is_empty() {
-                    // String concatenation isn't supported at v0.1.0.
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has a single quote adjacent to a bareword \
-                         (e.g., `foo'bar'`); v0.1.0 requires quotes at token boundaries"
-                    )));
-                }
-                let mut content = String::new();
-                let mut closed = false;
-                for inner in chars.by_ref() {
-                    if inner == '\'' {
-                        closed = true;
-                        break;
-                    }
-                    content.push(inner);
-                }
-                if !closed {
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has an unterminated single quote"
-                    )));
-                }
-                tokens.push(RawToken::SingleQuoted(content));
-            }
-            '"' => {
-                if !current.is_empty() {
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has a double quote adjacent to a bareword \
-                         (e.g., `foo\"bar\"`); v0.1.0 requires quotes at token boundaries"
-                    )));
-                }
-                // PMAT-056: inside double quotes, POSIX recognises
-                // backslash as an escape for `$`, `` ` ``, `"`, `\`,
-                // and newline. We preserve escapes *verbatim* in the
-                // content (don't decode) so the round-trip stays
-                // information-lossless — this matters because `$`
-                // and `\$` mean different things at shell-execution
-                // time (the former triggers variable expansion; the
-                // latter is literal). If we decoded escapes here we
-                // couldn't distinguish them on the render side.
-                //
-                // The escape recognition is load-bearing for
-                // termination: `\"` must NOT close the string.
-                //
-                // Single quotes (the arm above) deliberately do NOT
-                // handle escapes — POSIX says single quotes are
-                // fully literal (no `\'` even allowed).
-                let mut content = String::new();
-                let mut closed = false;
-                while let Some(inner) = chars.next() {
-                    if inner == '\\' {
-                        // Push the backslash AND the next char
-                        // (whatever it is) verbatim. If next is one
-                        // of the POSIX double-quote escapes, this
-                        // means the inner `"` won't close the
-                        // string. Other backslashes are preserved
-                        // per POSIX rules.
-                        content.push('\\');
-                        if let Some(next) = chars.next() {
-                            content.push(next);
-                        }
-                        continue;
-                    }
-                    if inner == '"' {
-                        closed = true;
-                        break;
-                    }
-                    content.push(inner);
-                }
-                if !closed {
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has an unterminated double quote"
-                    )));
-                }
-                tokens.push(RawToken::DoubleQuoted(content));
-            }
-            other => current.push(other),
-        }
-    }
-    if !current.is_empty() {
-        tokens.push(RawToken::Bare(current));
-    }
-    Ok(tokens)
-}
-
-/// PMAT-049 + PMAT-050: convert a raw token to the appropriate Expr
-/// variant. PMAT-050 adds `RawToken::CommandSubst` recursion —
-/// the inner content of `$(cmd args)` is re-tokenized and lowered
-/// into a `Stmt::Cmd` that becomes
-/// `Expr::CommandSubstitution(Box<Stmt::Cmd>)`.
-fn lower_raw_token(t: &RawToken) -> Result<Expr, FrontendError> {
-    match t {
-        RawToken::Bare(s) => Ok(lower_token(s)),
-        RawToken::SingleQuoted(s) => Ok(Expr::QuotedString {
-            content: s.clone(),
-            quoting: QuotingStrategy::Single,
-        }),
-        RawToken::DoubleQuoted(s) => Ok(Expr::QuotedString {
-            content: s.clone(),
-            quoting: QuotingStrategy::Double,
-        }),
-        RawToken::CommandSubst(inner) => {
-            // Recursively tokenize the inner content as a single Cmd.
-            // Empty `$()` is rejected since shell `$()` requires a
-            // command to substitute.
-            let trimmed = inner.trim();
-            if trimmed.is_empty() {
-                return Err(FrontendError::Lower(
-                    "command substitution `$()` is empty; v0.1.0 requires \
-                     `$(cmd ...)` with a non-empty inner command"
-                        .into(),
-                ));
-            }
-            let raw = tokenize_line(trimmed)?;
-            let mut iter = raw.iter();
-            let Some(first) = iter.next() else {
-                return Err(FrontendError::Lower(
-                    "command substitution inner tokenized to zero tokens".into(),
-                ));
-            };
-            let program = match first {
-                RawToken::Bare(s) => s.clone(),
-                _ => {
-                    return Err(FrontendError::Lower(format!(
-                        "command substitution `$({inner})` starts with a quoted / nested \
-                         token; v0.1.0 requires the inner program to be a bareword"
-                    )));
-                }
-            };
-            let args: Vec<Expr> = iter.map(lower_raw_token).collect::<Result<Vec<_>, _>>()?;
-            Ok(Expr::CommandSubstitution(Box::new(Stmt::Cmd {
-                program,
-                args,
-            })))
-        }
-    }
-}
-
-/// PMAT-088: detect whether a shell line has an *unambiguous* pipe
-/// (single `|`) for `Stmt::Pipeline` parsing, distinguishing it from
-/// `||` (short-circuit OR). Returns `true` iff the line contains at
-/// least one `|` character that is NOT part of a `||` pair.
-///
-/// The check is a single linear scan: walk char-by-char, and for
-/// each `|` look at the immediate neighbours. A `|` is a real pipe
-/// iff neither the previous nor the next char is also `|`. A `|`
-/// that's part of `||` is logical-OR, not a pipe.
-///
-/// Edge case: `cmd1 ||| cmd2` (three pipes in a row) is invalid
-/// POSIX; our scan sees the middle `|` flanked by `||` on both
-/// sides which fails the unambiguous-pipe check, so the whole line
-/// falls through to LitStr-args. That's the right behavior since
-/// the input is ill-formed; the shell will reject it at execution
-/// time if executed.
-///
-/// What's deliberately NOT handled (v0.2.0 source fold):
-///   * Pipes inside quoted regions (`echo "a | b"` should NOT be
-///     a pipeline). Current behavior is a known v0.1.0 limitation
-///     called out in the PMAT-041 doc comment above.
-fn line_has_unambiguous_pipe(line: &str) -> bool {
-    let chars: Vec<char> = line.chars().collect();
-    for (i, &c) in chars.iter().enumerate() {
-        if c != '|' {
-            continue;
-        }
-        let prev_is_pipe = i > 0 && chars[i - 1] == '|';
-        let next_is_pipe = i + 1 < chars.len() && chars[i + 1] == '|';
-        if !prev_is_pipe && !next_is_pipe {
-            return true;
-        }
-    }
-    false
-}
-
-/// PMAT-086: splice POSIX backslash-newline line continuations.
-/// In POSIX shell, a `\` immediately followed by a newline (with
-/// no intervening characters) is removed entirely — both the
-/// backslash and the newline disappear, joining the surrounding
-/// text into a single logical line. Indentation on the next line
-/// is preserved as whitespace within the logical line (the shell
-/// then re-tokenizes on whitespace, so leading whitespace is
-/// equivalent to a token separator).
-///
-/// Semantics:
-///   `foo \` + `\nbar`   → `foo bar`   (POSIX: `\<newline>` removes both, indent is whitespace)
-///   `foo\\` + `\nbar`   → `foo\\` then `bar` on next line (escaped backslash, not continuation)
-///   `foo \ ` + `\nbar`  → `foo \ ` then `bar` (backslash followed by space, not newline)
-///
-/// What this DOESN'T handle (v0.2.0 source fold):
-///   * Backslash-newline inside single quotes: POSIX preserves
-///     these literally (single quotes don't interpret backslashes).
-///     At v0.1.0 our splice runs on the raw source before any
-///     quote-aware tokenization, so it incorrectly joins backslash-
-///     newline inside single quotes too. Real-world shell scripts
-///     rarely put literal backslash-newlines inside single quotes,
-///     so the cost is bounded.
-///   * Inside heredocs: heredoc bodies are also unaffected by
-///     line continuation in POSIX; v0.1.0 has no heredoc support
-///     yet (XPILE-BASHRS-HEREDOC-001), so this concern is moot.
-fn splice_line_continuations(source: &str) -> String {
-    // We walk the source char by char. When we see `\` followed
-    // by `\n`, we drop both. When we see `\\` followed by `\n`,
-    // we keep the first `\` (it's an escaped backslash) and drop
-    // the second `\` + `\n` only if there's a third `\`... actually
-    // POSIX is simpler: `\<newline>` always removes both, but
-    // `\\<newline>` means literal-backslash followed by newline-
-    // ending-the-line. So the rule is: count consecutive
-    // backslashes immediately before a newline; if odd, the last
-    // one is a continuation marker (drop it + the newline); if
-    // even, keep them all and keep the newline.
-    let mut out = String::with_capacity(source.len());
-    let chars: Vec<char> = source.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\\' {
-            // Count run of backslashes starting at i.
-            let mut run = 0;
-            while i + run < chars.len() && chars[i + run] == '\\' {
-                run += 1;
-            }
-            // After the run, do we have a newline?
-            let after = i + run;
-            if after < chars.len() && chars[after] == '\n' {
-                // Odd run → last backslash is a continuation.
-                // Emit (run - 1) backslashes, drop the last + newline.
-                // Even run → all backslashes are literal pairs;
-                // emit them all, keep the newline.
-                if run % 2 == 1 {
-                    for _ in 0..run - 1 {
-                        out.push('\\');
-                    }
-                    // Skip the trailing backslash + newline.
-                    i = after + 1;
-                    continue;
-                } else {
-                    for _ in 0..run {
-                        out.push('\\');
-                    }
-                    out.push('\n');
-                    i = after + 1;
-                    continue;
-                }
-            } else {
-                // No trailing newline — backslash run is literal.
-                for _ in 0..run {
-                    out.push('\\');
-                }
-                i = after;
-                continue;
-            }
-        }
-        out.push(c);
-        i += 1;
-    }
-    out
-}
-
-/// PMAT-045: lower a single bashrs-frontend token to an `Expr`. The
-/// token is the substring between whitespace boundaries (the
-/// parser is otherwise naive at v0.1.0 — no quoting awareness, no
-/// nested-substitution awareness; that's the v0.2.0 source fold).
-///
-/// Recognition table:
-///   * `$NAME` / `${NAME}` (where NAME is `[A-Za-z_][A-Za-z0-9_]*`)
-///     → `Expr::ShellVar(NAME)`. POSIX-legal identifier check is
-///     load-bearing — `$1`, `$@`, `$*`, `$?` are *not* recognised
-///     at v0.1.0 (positional/special params are XPILE-BASHRS-MERGER-***+).
-///   * Everything else → `Expr::LitStr(token)`.
-fn lower_token(tok: &str) -> Expr {
-    if let Some(rest) = tok.strip_prefix('$') {
-        // PMAT-055: check for POSIX special parameters first (one
-        // char immediately after `$`). They take precedence over
-        // identifier matching because `$0` would otherwise fail
-        // the leading-digit check in is_posix_identifier.
-        if let Some(name) = recognise_shell_special(rest) {
-            return Expr::ShellSpecial(name);
-        }
-        let name = if let Some(stripped) = rest.strip_prefix('{') {
-            // `${NAME}` — accept iff the trailing char is `}` AND
-            // the contents are a POSIX-legal identifier.
-            match stripped.strip_suffix('}') {
-                Some(inner) if is_posix_identifier(inner) => inner,
-                _ => return Expr::LitStr(tok.to_string()),
-            }
-        } else if is_posix_identifier(rest) {
-            rest
-        } else {
-            return Expr::LitStr(tok.to_string());
-        };
-        Expr::ShellVar(name.to_string())
-    } else {
-        Expr::LitStr(tok.to_string())
-    }
-}
-
-/// PMAT-055: recognise a POSIX shell special parameter. Returns
-/// `Some(name)` for `$1`..`$9`, `$0`, `$@`, `$*`, `$#`, `$?`, `$$`,
-/// `$!`, `$-`. The accepted token must be EXACTLY `$<one-char>` —
-/// no trailing alphanumerics (those would conflict with shell var
-/// names like `$10` which POSIX treats as `${1}0`, requiring braces).
-fn recognise_shell_special(rest: &str) -> Option<String> {
-    if rest.len() != 1 {
-        return None;
-    }
-    let c = rest.chars().next()?;
-    if matches!(c, '0'..='9' | '@' | '*' | '#' | '?' | '$' | '!' | '-') {
-        Some(c.to_string())
-    } else {
-        None
-    }
-}
-
-/// True iff `s` is a POSIX-legal shell variable name (letter or
-/// underscore followed by zero or more alphanumerics or underscores).
-/// Rejects `$1`, `$@`, `$*`, `$?` etc. — special parameters are
-/// XPILE-BASHRS-MERGER-***+.
-fn is_posix_identifier(s: &str) -> bool {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
-        _ => return false,
-    }
-    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// PMAT-989: POSIX shell control-flow keywords. A line that opens,
-/// closes, or chains a compound command — loops (`for`/`while`/
-/// `until`/`do`/`done`), conditionals (`if`/`then`/`elif`/`else`/
-/// `fi`), and `case` (`case`/`esac`) — is NOT part of the
-/// flat-command subset this frontend supports.
-///
-/// Historically the hand-rolled parser silently SHREDDED these:
-/// `for i in 1 2 3; do echo $i; done` became four independent
-/// bareword `Stmt::Cmd`s (`for`, `do`, `echo`, `done`) with the
-/// loop structure destroyed and no diagnostic. That is a
-/// correctness hazard — the lowered IR claims to be the script but
-/// has none of its control flow. We now REFUSE such input with a
-/// hard `FrontendError` rather than mislower it.
-///
-/// `in` is intentionally NOT in this set as a standalone reserved
-/// word: it is only a keyword inside a `for`/`case` header, both of
-/// which are already caught by the leading-keyword check. Treating
-/// a bare `in` line as control-flow would over-reject (e.g. a
-/// program literally named `in`), and a real `for … in …` header
-/// is caught by its `for` prefix.
-const CONTROL_FLOW_KEYWORDS: &[&str] = &[
-    "for", "while", "until", "do", "done", "if", "then", "elif", "else", "fi", "case", "esac",
-];
-
-/// PMAT-989: does this logical line participate in shell
-/// control-flow? Returns the offending keyword if so.
-///
-/// Detects both shapes that the old parser shredded:
-///   * Multi-line bodies, where each keyword sits alone on its own
-///     line (`for …` / `do` / `echo $i` / `done`): the standalone
-///     `do` / `done` / `then` / `fi` / `else` / `esac` lines and
-///     the leading `for` / `while` / `until` / `if` / `elif` /
-///     `case` are caught.
-///   * Single-line compound commands
-///     (`for i in 1 2 3; do echo $i; done`): the `; do`, `; done`,
-///     `; then`, `; fi`, etc. segments are caught by scanning the
-///     `;`/`&&`/`||`-and-whitespace-delimited words for a keyword.
-///
-/// The check is deliberately conservative about false positives:
-/// it only treats a keyword as control-flow when it appears as a
-/// whole word at a command position (start of the line, or right
-/// after a `;` / `&` / `|` separator). A keyword used as a mere
-/// argument (`grep -w done file`, `echo if`) is left alone.
-fn control_flow_keyword(line: &str) -> Option<&'static str> {
-    // Split the line into command-position segments. A command
-    // position is the start of the line and anything immediately
-    // following a `;`, `&`, or `|` separator. The first whole word
-    // of any such segment being a control-flow keyword means the
-    // line participates in a compound command.
-    for segment in line.split([';', '&', '|']) {
-        let first_word = segment.split_whitespace().next().unwrap_or("");
-        if let Some(kw) = CONTROL_FLOW_KEYWORDS.iter().find(|kw| **kw == first_word) {
-            return Some(kw);
-        }
-    }
-    None
-}
-
-/// The first whitespace-delimited word of a (already-trimmed) line,
-/// or `""` if the line is blank. Used for command-position keyword
-/// checks (`for` / `do` / `done`).
-fn first_word(s: &str) -> &str {
-    s.split_whitespace().next().unwrap_or("")
-}
-
-/// PMAT-1268: lower a single FLAT (non-control-flow) shell line to a
-/// `Stmt`. Extracted verbatim from `parse_and_lower`'s inline body so
-/// that `for`-loop bodies and the top-level walk share one lowering
-/// path (the same DRY move PMAT-974 made on the backend's
-/// `render_stmt_lines`).
-///
-/// Preconditions the caller guarantees: `line` is already trimmed,
-/// non-empty, not a comment/shebang, and NOT shell control-flow
-/// (`control_flow_keyword(line)` is `None`). Returns `Ok(None)` only
-/// for a line that tokenizes to zero tokens (defensive; the caller's
-/// filtering makes this unreachable in practice).
-///
-/// PMAT-1371: this is the ONE chokepoint for flat-line refusals. Both
-/// call sites route through it — `parse_segment_seq` for loop / `if` /
-/// `case`-arm bodies and the top-level walk in `parse_and_lower` — so a
-/// guard here covers nested and top-level occurrences alike. A here-doc
-/// operator always appears on the COMMAND line, which reaches this
-/// function before any of the here-doc's body lines are processed, so
-/// refusing here happens before the body can be mis-read as commands.
-fn lower_flat_line(line: &str) -> Result<Option<Stmt>, FrontendError> {
-    // PMAT-1371: REFUSE here-documents. There is NO here-doc handling in
-    // this frontend at all: `parse_and_lower` trims every source line and
-    // drops every blank one globally, so a here-doc BODY is re-tokenized
-    // as ordinary commands and space-joined by the backend. That produced
-    // the worst failure shape in the repo — exit 0, `bash -n` on the
-    // output CLEAN, and a semantically WRONG script: `cat <<EOF` over
-    // "  keep  me" / "" / "after blank" emitted a here-doc whose body had
-    // its leading and internal whitespace collapsed and its blank line
-    // deleted. Nothing downstream catches that, and here-docs are how
-    // shell emits config files, SQL, YAML and usage text. Inside an
-    // indented block the backend's `indent_body` additionally tab-prefixed
-    // the terminator, yielding "here-document delimited by end-of-file".
-    // Fixing the global trim is not an option — it ripples through every
-    // parser path. So: refuse, and leave here-docs to v0.2.0.
-    //
-    // Detection is on TOKENS, never the raw line: `echo "a << b"`
-    // round-trips CORRECTLY today, and a `line.contains("<<")` guard would
-    // regress it. Only an unquoted (`Bare`) token can carry the redirection
-    // operator — a `DoubleQuoted` / `SingleQuoted` / `CommandSubst` token is
-    // literal text.
-    //
-    // PMAT-1377: the scan is `contains("<<")`, NOT `starts_with("<<")`.
-    // The `starts_with` form shipped at PMAT-1371 only saw the
-    // SPACE-SEPARATED spelling `cat <<EOF`, because the v0.1.0 tokenizer
-    // splits on whitespace ALONE — it does not split operators off a word.
-    // So three ordinary spellings walked straight past the guard and
-    // reproduced the exact defect PMAT-1371 was written to close:
-    //
-    //   * `cat<<EOF`     -> one token `cat<<EOF`  (no space before the operator)
-    //   * `cat 0<<EOF`   -> one token `0<<EOF`    (an explicit fd number)
-    //   * `cat<<-EOF`    -> one token `cat<<-EOF` (both at once)
-    //
-    // Each exited 0. Flat, the emitted script passed `bash -n` CLEAN and
-    // executed DIFFERENTLY (a body of "  keep  me" / "" / "after blank"
-    // came back as "keep me" / "after blank" — leading and internal
-    // whitespace collapsed, blank line deleted). Nested in a `for`/`if`
-    // body it was worse: `indent_body` tab-prefixed the terminator, so the
-    // emitted script did not even parse ("here-document delimited by
-    // end-of-file"). Both are witnessed below.
-    //
-    // The ONE `<<` that is not a redirection is the arithmetic LEFT SHIFT
-    // inside `$((…))`, which PMAT-090 captures VERBATIM as a single `Bare`
-    // token opening with `$((`. `echo $((1 << 2))` and the tight
-    // `$((1<<2))` both round-trip today, so that shape is exempted BEFORE
-    // the operator scan rather than being caught and refused. (The
-    // ASSIGNMENT form `x=$((1<<2))` never reaches the scan at all: the
-    // full-line tokenize trips the "adjacent to a bareword" rule and the
-    // guard fails open, exactly as designed below.) An escaped `a\<\<b`
-    // also survives — the backslashes sit between the two `<`, so the
-    // token does not contain the two-character operator.
-    //
-    // A tokenizer ERROR is deliberately NOT treated as a here-doc: the
-    // v0.1.0 tokenizer rejects shapes that the assignment branch below
-    // handles from `value_part` alone (`NAME="Noah Gift"` trips the
-    // adjacent-quote rule), so failing open here preserves those working
-    // paths and lets the existing code report its own, more specific error.
-    if let Ok(tokens) = tokenize_line(line) {
-        if let Some(op) = tokens.iter().find_map(|t| match t {
-            // PMAT-1377: `$((…))` arithmetic expansion — `<<` here is a left
-            // shift, not a redirection. Skip it and keep scanning.
-            RawToken::Bare(s) if s.starts_with("$((") => None,
-            RawToken::Bare(s) if s.contains("<<") => Some(s.clone()),
-            _ => None,
-        }) {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: here-document redirection in token `{op}` is not modelled \
-                 (v0.2.0); refusing rather than silently rewriting the here-doc body. The \
-                 frontend trims every line and drops blank lines, so a here-doc body would \
-                 round-trip with its whitespace collapsed — a SILENT semantic change in a \
-                 script that still passes `bash -n`. Offending line `{line}`."
-            )));
-        }
-    }
-
-    // PMAT-1371: a bare `&` in command position. Emitted verbatim before
-    // this refusal, giving `bash -n` "syntax error near unexpected token
-    // `&'". This is defence-in-depth for the `;&` shred path above and
-    // independently covers a stray `&` on its own line. It must stay
-    // narrow: a TRAILING `&` is POSIX background-execution and round-trips
-    // correctly today (`sleep 0 &`), so only `&` in COMMAND position —
-    // where no command word precedes it — refuses.
-    if first_word(line) == "&" {
-        return Err(FrontendError::Parse(format!(
-            "bashrs-frontend: `&` in command position is not a command; refusing rather than \
-             emitting it verbatim (the emitted script would fail `bash -n` with \
-             \"syntax error near unexpected token `&'\"). Offending line `{line}`."
-        )));
-    }
-
-    // PMAT-051: detect `NAME=value` variable assignment at
-    // the start of a line. Recognises the canonical POSIX
-    // form: one bareword token whose name part is a
-    // POSIX-legal identifier, immediately followed by `=`,
-    // immediately followed by the value (the rest of the
-    // first token; further whitespace-separated tokens on
-    // the line are NOT supported at v0.1.0 — that'd be the
-    // `VAR=val cmd args` "exported once for next command"
-    // POSIX form). Whitespace around `=` is disallowed by
-    // POSIX, and we follow.
-    if let Some(eq_idx) = line.find('=') {
-        let name_part = &line[..eq_idx];
-        let value_part = &line[eq_idx + 1..];
-        if is_posix_identifier(name_part) {
-            // Tokenize the value_part so we can distinguish:
-            //   - exactly one token → `Stmt::ShellAssign`
-            //   - multiple tokens → POSIX's
-            //     `VAR=val cmd args` "exported for next
-            //     command" form (not supported at v0.1.0)
-            // This is quoting-aware — `NAME="Noah Gift"` is
-            // one (DoubleQuoted) token, not two barewords.
-            let value_tokens = tokenize_line(value_part)?;
-            match value_tokens.len() {
-                0 => {
-                    // `NAME=` with empty value — POSIX-legal,
-                    // means unset / empty. We model as
-                    // LitStr("").
-                    return Ok(Some(Stmt::ShellAssign {
-                        name: name_part.to_string(),
-                        value: Expr::LitStr(String::new()),
-                    }));
-                }
-                1 => {
-                    let value_expr = lower_raw_token(&value_tokens[0])?;
-                    return Ok(Some(Stmt::ShellAssign {
-                        name: name_part.to_string(),
-                        value: value_expr,
-                    }));
-                }
-                _ => {
-                    // Multi-token RHS = the
-                    // `VAR=val cmd args` POSIX form.
-                    // Reject at v0.1.0 — it's a less-used
-                    // idiom and supporting it correctly
-                    // requires modelling temporary-export
-                    // semantics. Fall through is *not*
-                    // safe (the line doesn't pipe or
-                    // bareword-command cleanly); error
-                    // explicitly.
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has `VAR=val cmd args` shape — \
-                         v0.1.0 supports only single-value assignments \
-                         (`VAR=value` on its own line)"
-                    )));
-                }
-            }
-        }
-    }
-
-    // PMAT-041: detect pipeline via `|` separator between
-    // command stages. A line without `|` produces a single
-    // `Stmt::Cmd`; a line with `|` produces a `Stmt::Pipeline`
-    // whose stages are each a Cmd built from that segment's
-    // tokens. The split is naive (no quoting awareness yet)
-    // — `echo "a | b" | cat` is parsed as three stages, not
-    // two with embedded pipe; that improves at v0.2.0 with
-    // the real bashrs parser.
-    //
-    // PMAT-088: distinguish single `|` (pipe) from `||`
-    // (short-circuit OR). A line that contains `||` but NOT
-    // a single `|` falls through to `Stmt::Cmd` so the
-    // `||` tokens survive as ordinary `LitStr` args. The
-    // shell at execution time re-interprets `||` as a
-    // short-circuit operator. The control-structure-faithful
-    // representation (`Stmt::ShortCircuit { lhs, op, rhs }`)
-    // is XPILE-BASHRS-LOGICAL-OPS-001 future work.
-    if line_has_unambiguous_pipe(line) {
-        let mut stages: Vec<Stmt> = Vec::new();
-        for segment in line.split('|') {
-            let trimmed = segment.trim();
-            if trimmed.is_empty() {
-                // Reject `cmd | | cmd` and `| cmd` /
-                // `cmd |` shapes — they're either empty
-                // stages or trailing/leading pipes that
-                // POSIX sh would reject too.
-                return Err(FrontendError::Lower(format!(
-                    "shell pipeline at line `{line}` has an empty stage \
-                     (leading, trailing, or `| |`); each stage must be a \
-                     non-empty command"
-                )));
-            }
-            // PMAT-049: quoting-aware tokenizer. The program
-            // name must be a Bare token (a quoted program
-            // name is unusual and unsupported at v0.1.0).
-            let raw_tokens = tokenize_line(trimmed)?;
-            let mut iter = raw_tokens.iter();
-            let Some(first) = iter.next() else {
-                continue;
-            };
-            let program = match first {
-                RawToken::Bare(s) => s.clone(),
-                _ => {
-                    return Err(FrontendError::Lower(format!(
-                        "shell pipeline stage `{trimmed}` starts with a quoted \
-                         program name; v0.1.0 requires the program to be a \
-                         bareword token"
-                    )));
-                }
-            };
-            let args: Vec<Expr> = iter.map(lower_raw_token).collect::<Result<Vec<_>, _>>()?;
-            stages.push(Stmt::Cmd { program, args });
-        }
-        if stages.len() < 2 {
-            // Containing `|` but yielding fewer than 2 stages
-            // means the user wrote a degenerate pipeline
-            // (e.g., `||` is shell-OR, which we don't support;
-            // also rejected above as empty-stage). Defensive
-            // belt-and-braces.
-            return Err(FrontendError::Lower(format!(
-                "shell pipeline at line `{line}` parses to {} stage(s); \
-                 need ≥2 (use a single command without `|` for one-stage \
-                 invocations)",
-                stages.len()
-            )));
-        }
-        return Ok(Some(Stmt::Pipeline { stages }));
-    }
-
-    // PMAT-049: quoting-aware tokenizer. Same logic as the
-    // pipeline-stage version above.
-    let raw_tokens = tokenize_line(line)?;
-    let mut iter = raw_tokens.iter();
-    let Some(first) = iter.next() else {
-        return Ok(None);
-    };
-    let program = match first {
-        RawToken::Bare(s) => s.clone(),
-        _ => {
-            return Err(FrontendError::Lower(format!(
-                "shell line `{line}` starts with a quoted program name; \
-                 v0.1.0 requires the program to be a bareword token"
-            )));
-        }
-    };
-    let args: Vec<Expr> = iter.map(lower_raw_token).collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(Stmt::Cmd { program, args }))
-}
-
-/// PMAT-1268: parse a `for VAR in ITEMS` header segment into its
-/// loop variable and item `Expr`s. `header` is the command-position
-/// segment BEFORE the `do` keyword (structural `;`/newline splitting
-/// already stripped any `; do …` tail). Refuses — never shreds —
-/// anything outside the slice-1 subset.
-fn parse_for_header(header: &str) -> Result<(String, Vec<Expr>), FrontendError> {
-    let tokens = tokenize_line(header)?;
-    let mut it = tokens.iter();
-    // tokens[0] must be the bareword `for` (the caller only reaches
-    // here for a `for`-first line, but re-check defensively).
-    match it.next() {
-        Some(RawToken::Bare(w)) if w == "for" => {}
-        _ => {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: malformed `for` header `{header}` (expected `for`)"
-            )));
-        }
-    }
-    let var = match it.next() {
-        Some(RawToken::Bare(v)) if is_posix_identifier(v) => v.clone(),
-        other => {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: `for` loop variable must be a POSIX identifier, \
-                 got {other:?} in header `{header}`"
-            )));
-        }
-    };
-    match it.next() {
-        Some(RawToken::Bare(w)) if w == "in" => {}
-        None => {
-            // `for x; do …` iterates the positional parameters
-            // (`"$@"`). That's a distinct semantics we don't model
-            // at slice 1 — refuse rather than guess an item list.
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: `for {var}` without an explicit `in <items>` iterates \
-                 the positional parameters (`$@`) — unsupported at this slice; \
-                 use `for {var} in <items>; do … done`"
-            )));
-        }
-        other => {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: expected `in` after `for {var}`, got {other:?}"
-            )));
-        }
-    }
-    let mut items: Vec<Expr> = Vec::new();
-    for tok in it {
-        // A stray `do` in the item list means the header was not
-        // separated from `do` by `;` or a newline (invalid POSIX);
-        // refuse rather than fold `do` into the item list.
-        if let RawToken::Bare(w) = tok {
-            if w == "do" {
-                return Err(FrontendError::Parse(format!(
-                    "bashrs-frontend: `for` header `{header}` is not separated from `do` \
-                     by `;` or a newline; write `for {var} in …; do` or put `do` on its \
-                     own line"
-                )));
-            }
-        }
-        items.push(lower_raw_token(tok)?);
-    }
-    Ok((var, items))
-}
-
-/// PMAT-1276: parse a loop HEADER segment (everything before `do`)
-/// into its `LoopKind`, dispatching on the leading keyword.
-///
-///   * `for VAR in ITEMS` → `LoopKind::For` (via `parse_for_header`).
-///   * `while COND` / `until COND` → `LoopKind::While`/`Until` whose
-///     condition is captured VERBATIM as an opaque `Expr::LitStr`.
-///     This matches the IR's documented v0.1.0 posture — the loop
-///     condition is OPAQUE; the backend prints it back byte-for-byte
-///     (`render_arg(LitStr(s)) == s`). We deliberately do NOT model
-///     the `[ … ]` test structurally (that's the v0.2.0 real parser).
-fn parse_loop_header(header: &str) -> Result<LoopKind, FrontendError> {
-    match first_word(header) {
-        "for" => {
-            let (var, items) = parse_for_header(header)?;
-            Ok(LoopKind::For { var, items })
-        }
-        kw @ ("while" | "until") => {
-            // Condition = everything after the leading keyword, kept
-            // verbatim as an opaque LitStr (round-trips through the
-            // backend unchanged). `$VAR` refs inside stay literal in
-            // the string; the shell expands them at run time.
-            let cond_text = header
-                .strip_prefix(kw)
-                .expect("first_word matched implies a prefix")
-                .trim();
-            if cond_text.is_empty() {
-                return Err(FrontendError::Parse(format!(
-                    "bashrs-frontend: `{kw}` loop has an empty condition; \
-                     write `{kw} <cond>; do … done`"
-                )));
-            }
-            let cond = Expr::LitStr(cond_text.to_string());
-            Ok(if kw == "while" {
-                LoopKind::While { cond }
-            } else {
-                LoopKind::Until { cond }
-            })
-        }
-        other => Err(FrontendError::Parse(format!(
-            "bashrs-frontend: unrecognized loop header keyword `{other}` in `{header}`"
-        ))),
-    }
-}
-
-/// PMAT-1268/1276: parse a POSIX `for`/`while`/`until` loop beginning
-/// at `lines[start]` (lines are pre-trimmed). Returns the built
-/// `Stmt::ShellLoop` and the index of the line AFTER the matching
-/// `done`.
-///
-/// SLICE SCOPE (honest boundary):
-///   - `for VAR in ITEMS; do FLAT-BODY done` (PMAT-1268).
-///   - `while COND; do FLAT-BODY done` / `until COND; do … done`
-///     (PMAT-1276) — COND is captured verbatim as an opaque
-///     `Expr::LitStr` (see `parse_loop_header`); the `[ … ]` test is
-///     NOT modelled structurally.
-///
-/// Both dialects require a FLAT body (Cmd / Pipeline / ShellAssign).
-/// NESTED control-flow inside the body (another loop, or `if`/`case`)
-/// is REFUSED, as are trailing constructs after `done` (redirects,
-/// `&`, chained commands). `if`/`case` headers themselves are still
-/// refused by the caller. The structural `;`/newline split of the loop
-/// skeleton is not quoting-aware — a `;` inside a quoted item /
-/// condition mis-splits, but that degrades to a tokenizer error
-/// (unbalanced quote) and thus a clean REFUSE, never a silent shred.
-/// PMAT-1281: collect ONE loop region — from the header line `start`
-/// through its depth-matched `done` — into a command-position SEGMENT
-/// stream, and return that stream plus the index of the LINE just past
-/// the matching `done`.
-///
-/// The region's lines are split on `;` (the same loop-scoped `;`
-/// handling the pre-1281 flat parser used — the TOP level stays
-/// line-based, so top-level `;`-as-literal and quoted `;` are
-/// unaffected). A leading `do` carrying an inline first body command
-/// (`do echo $i`, or even `do for j …`) is normalised into a standalone
-/// `do` segment followed by its remainder, so `parse_loop_at` /
-/// `parse_segment_seq` see a keyword-at-front stream and handle
-/// arbitrarily NESTED loops by recursion. Depth tracks
-/// `for`/`while`/`until` openers (+1) against `done` (-1); the region
-/// ends when depth returns to 0.
-///
-/// Note (pre-existing edge, unchanged): if the matching `done` sits
-/// mid-line with content after it on the same physical line
-/// (`… done; echo after`), that trailing content is not collected —
-/// the caller resumes at the next line. This matched the pre-1281
-/// single-`done` behaviour.
-fn collect_block_region(
-    lines: &[&str],
-    start: usize,
-) -> Result<(Vec<String>, usize), FrontendError> {
-    let mut segs: Vec<String> = Vec::new();
-    let mut depth: i32 = 0;
-    let mut li = start;
-    let mut next_line: Option<usize> = None;
-    // Push a segment and account for its depth effect; returns true if
-    // this segment is the region-closing terminator (depth back to 0).
-    // Block OPENERS `for`/`while`/`until`/`if` push depth; CLOSERS
-    // `done` (loop) / `fi` (if) pop it. `do`/`then`/`else` are
-    // depth-neutral mid-block keywords.
-    fn account(segs: &mut Vec<String>, depth: &mut i32, s: &str) -> bool {
-        segs.push(s.to_string());
-        match first_word(s) {
-            "for" | "while" | "until" | "if" => {
-                *depth += 1;
-                false
-            }
-            "done" | "fi" => {
-                *depth -= 1;
-                *depth == 0
-            }
-            _ => false,
-        }
-    }
-    'outer: while li < lines.len() {
-        let line = lines[li];
-        li += 1;
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        for raw in line.split(';') {
-            let s = raw.trim();
-            if s.is_empty() || s.starts_with('#') {
-                continue;
-            }
-            // Normalise a leading block-body keyword (`do`/`then`/`else`)
-            // carrying an inline first body command into `<kw>`,
-            // `<rest>` — the rest may itself be a nested block header or
-            // a flat command, handled uniformly by the recursive parser.
-            let fw = first_word(s);
-            if matches!(fw, "do" | "then" | "else") && s != fw {
-                segs.push(fw.to_string());
-                let rest = s[fw.len()..].trim();
-                if !rest.is_empty() && account(&mut segs, &mut depth, rest) {
-                    next_line = Some(li);
-                    break 'outer;
-                }
-                continue;
-            }
-            if account(&mut segs, &mut depth, s) {
-                next_line = Some(li);
-                break 'outer;
-            }
-        }
-    }
-    match next_line {
-        Some(n) => Ok((segs, n)),
-        None => {
-            let (kind, term) = if first_word(lines[start]) == "if" {
-                ("if", "fi")
-            } else {
-                ("loop", "done")
-            };
-            Err(FrontendError::Parse(format!(
-                "bashrs-frontend: unterminated `{}` block starting at `{}` — no matching `{term}`",
-                kind, lines[start]
-            )))
-        }
-    }
-}
-
-/// PMAT-1268/1276/1281/1283: parse the control-flow BLOCK beginning at
-/// line `start` — a `for`/`while`/`until` loop or an `if` conditional.
-/// Collects the block region (depth-matched through its `done`/`fi`) and
-/// parses it — including any NESTED blocks in the body — returning the
-/// built `Stmt` and the index of the LINE just past the terminator.
-fn parse_block(lines: &[&str], start: usize) -> Result<(Stmt, usize), FrontendError> {
-    let (segs, next_line) = collect_block_region(lines, start)?;
-    let (stmt, _seg_end) = if first_word(&segs[0]) == "if" {
-        parse_if_at(&segs, 0)?
-    } else {
-        parse_loop_at(&segs, 0)?
-    };
-    Ok((stmt, next_line))
-}
-
-/// PMAT-1281: parse a sequence of command-position segments (from
-/// `flatten_to_segments`) into `Stmt`s by recursive descent, starting
-/// at `pos`. When `in_loop` is true we are inside a `do … done` body:
-/// a `done` segment terminates the sequence (its index + 1 is returned
-/// so the caller resumes just past it); when false (top level) a stray
-/// `done` is an error. Loop headers recurse into `parse_loop_at`, so
-/// NESTING is handled to arbitrary depth (each loop consumes its own
-/// matching `done`). `if`/`case` (and any stray control keyword) still
-/// REFUSE — never shred.
-fn parse_segment_seq<'a>(
-    segs: &'a [String],
-    pos: usize,
-    terminators: &[&str],
-) -> Result<(Vec<Stmt>, usize, Option<&'a str>), FrontendError> {
-    let mut stmts: Vec<Stmt> = Vec::new();
-    let mut i = pos;
-    while i < segs.len() {
-        let seg = &segs[i];
-        let fw = first_word(seg);
-        // A terminator keyword ends this sequence; return WITHOUT
-        // consuming it (the caller consumes / dispatches). For block
-        // closers (`done`/`fi`) require no trailing content.
-        if terminators.contains(&fw) {
-            if (fw == "done" || fw == "fi") && seg.as_str() != fw {
-                return Err(FrontendError::Parse(format!(
-                    "bashrs-frontend: `{fw}` has trailing content `{seg}` \
-                     (redirects / chained commands after `{fw}` are not supported); \
-                     refusing rather than dropping it"
-                )));
-            }
-            return Ok((stmts, i, Some(fw)));
-        }
-        match fw {
-            "for" | "while" | "until" => {
-                let (loop_stmt, next) = parse_loop_at(segs, i)?;
-                stmts.push(loop_stmt);
-                i = next;
-            }
-            "if" => {
-                let (if_stmt, next) = parse_if_at(segs, i)?;
-                stmts.push(if_stmt);
-                i = next;
-            }
-            "do" | "done" | "then" | "elif" | "else" | "fi" => {
-                // A structural keyword that is NOT an expected terminator
-                // here — a stray `done`/`fi`/`elif`/`else` with no open
-                // block expecting it (well-formed loop/if/elif chains are
-                // consumed by `parse_loop_at`/`parse_if_at`). Refuse —
-                // never shred.
-                return Err(FrontendError::Parse(format!(
-                    "bashrs-frontend: stray shell keyword `{fw}` in `{seg}` — no open \
-                     block expects it here; refusing rather than shredding into barewords"
-                )));
-            }
-            "case" | "esac" => {
-                // `case`/`esac` IS supported at TOP LEVEL (PMAT-1285); only
-                // a `case` NESTED inside a loop/if body refuses — this
-                // `;`-segment-split context would mangle the arm `;;`
-                // terminators (v0.2.0 work).
-                return Err(FrontendError::Parse(format!(
-                    "bashrs-frontend: shell `case`/`esac` is top-level only — a `case` \
-                     nested inside a loop/if body is not supported (the `;`-segment \
-                     split would mangle arm `;;` terminators); refusing rather than \
-                     shredding `{seg}` into barewords."
-                )));
-            }
-            _ => {
-                // First word isn't a control keyword, but one can hide
-                // AFTER a `&&`/`||`/`|` our `;`-only split didn't separate
-                // (e.g. `echo a && if …`). Refuse rather than let
-                // `lower_flat_line` shred it into barewords.
-                if let Some(kw) = control_flow_keyword(seg) {
-                    return Err(FrontendError::Parse(format!(
-                        "bashrs-frontend: shell control-flow keyword `{kw}` after a \
-                         `&&`/`||`/`|` in `{seg}` — compound control-flow is not supported; \
-                         refusing rather than shredding into barewords."
-                    )));
-                }
-                if let Some(stmt) = lower_flat_line(seg)? {
-                    stmts.push(stmt);
-                }
-                i += 1;
-            }
-        }
-    }
-    if !terminators.is_empty() {
-        return Err(FrontendError::Parse(format!(
-            "bashrs-frontend: unterminated block — reached end of input expecting one of \
-             {terminators:?}"
-        )));
-    }
-    Ok((stmts, i, None))
-}
-
-/// PMAT-1268/1276/1281: parse one loop whose header is `segs[start]`
-/// (`for`/`while`/`until`). Expects `segs[start + 1]` to be the `do`
-/// keyword; the body is parsed recursively (so a NESTED block is
-/// handled) up to the matching `done`. Returns the `Stmt::ShellLoop`
-/// and the index just past that `done`.
-fn parse_loop_at(segs: &[String], start: usize) -> Result<(Stmt, usize), FrontendError> {
-    let kw = first_word(&segs[start]);
-    let kind = parse_loop_header(&segs[start])?;
-    if start + 1 >= segs.len() || first_word(&segs[start + 1]) != "do" {
-        return Err(FrontendError::Parse(format!(
-            "bashrs-frontend: `{kw}` loop header `{}` must be followed by `do`",
-            &segs[start]
-        )));
-    }
-    let (body, done_idx, _term) = parse_segment_seq(segs, start + 2, &["done"])?;
-    Ok((Stmt::ShellLoop { kind, body }, done_idx + 1))
-}
-
-/// PMAT-1283: parse one `if COND; then … [else …] fi` conditional whose
-/// header is `segs[start]` (`if COND`). The condition is captured
-/// verbatim as an opaque `Expr::LitStr` (same posture as loop
-/// conditions). The then/else bodies are parsed recursively — so a
-/// NESTED loop / conditional in either branch is handled — and each
-/// consumes up to its terminator. Returns the `Stmt::ShellIf` and the
-/// index just past the matching `fi`.
-fn parse_if_at(segs: &[String], start: usize) -> Result<(Stmt, usize), FrontendError> {
-    // The opener is `if` (top of a chain) or `elif` (a recursive
-    // continuation). PMAT-1284: `elif` is DESUGARED into a nested
-    // `Stmt::ShellIf` living in the parent's `else_body`, so the whole
-    // `if … elif … [else …] fi` chain shares one `Stmt::ShellIf` shape
-    // (no new IR); the backend re-sugars a lone-`ShellIf` else-body back
-    // to `elif`. The chain closes on a single `fi`.
-    let opener = first_word(&segs[start]);
-    debug_assert!(opener == "if" || opener == "elif");
-    let cond_text = segs[start]
-        .strip_prefix(opener)
-        .expect("caller dispatched on the opener keyword")
-        .trim();
-    if cond_text.is_empty() {
-        return Err(FrontendError::Parse(format!(
-            "bashrs-frontend: `{opener}` has an empty condition; write \
-             `{opener} <cond>; then …`"
-        )));
-    }
-    let cond = Expr::LitStr(cond_text.to_string());
-    if start + 1 >= segs.len() || first_word(&segs[start + 1]) != "then" {
-        return Err(FrontendError::Parse(format!(
-            "bashrs-frontend: `{opener} {cond_text}` must be followed by `then`"
-        )));
-    }
-    // then-body runs until `elif` / `else` / `fi`.
-    let (then_body, t_idx, term) = parse_segment_seq(segs, start + 2, &["elif", "else", "fi"])?;
-    match term {
-        Some("fi") => Ok((
-            Stmt::ShellIf {
-                cond,
-                then_body,
-                else_body: Vec::new(),
-            },
-            t_idx + 1,
-        )),
-        Some("elif") => {
-            // Recurse: the `elif` opens a nested conditional whose own
-            // `else`/`elif`/`fi` continues (and closes) the chain.
-            let (nested, next) = parse_if_at(segs, t_idx)?;
-            Ok((
-                Stmt::ShellIf {
-                    cond,
-                    then_body,
-                    else_body: vec![nested],
-                },
-                next,
-            ))
-        }
-        Some("else") => {
-            // else-body runs until `fi`.
-            let (else_body, f_idx, _) = parse_segment_seq(segs, t_idx + 1, &["fi"])?;
-            Ok((
-                Stmt::ShellIf {
-                    cond,
-                    then_body,
-                    else_body,
-                },
-                f_idx + 1,
-            ))
-        }
-        _ => Err(FrontendError::Parse(format!(
-            "bashrs-frontend: `{opener}` without a matching `fi`"
-        ))),
-    }
-}
-
-/// PMAT-1285: build the command-position segment stream for a piece of
-/// shell TEXT (a `case`-arm body) — split on `;` and newline, drop
-/// blank / comment segments, normalise a leading `do`/`then`/`else`
-/// carrying an inline first command. Mirrors `collect_block_region`'s
-/// per-line segmenting (minus the depth bookkeeping), so an arm body
-/// feeds the same recursive `parse_segment_seq` and can therefore carry
-/// a nested loop / conditional.
-fn segments_of(text: &str) -> Vec<String> {
-    let mut segs: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        for raw in line.split(';') {
-            let s = raw.trim();
-            if s.is_empty() || s.starts_with('#') {
-                continue;
-            }
-            let fw = first_word(s);
-            if matches!(fw, "do" | "then" | "else") && s != fw {
-                segs.push(fw.to_string());
-                let rest = s[fw.len()..].trim();
-                if !rest.is_empty() {
-                    segs.push(rest.to_string());
-                }
-            } else {
-                segs.push(s.to_string());
-            }
-        }
-    }
-    segs
-}
-
-/// PMAT-1285: parse a TOP-LEVEL `case WORD in PAT) BODY ;; … esac`
-/// beginning at line `start`, returning the built `Stmt::ShellCase` and
-/// the index of the LINE just past the matching `esac`.
-///
-/// SLICE-1 SCOPE (honest boundary): only a TOP-LEVEL `case` — a `case`
-/// nested inside a loop / `if` body is refused by `parse_segment_seq`
-/// (the `;`-segment split there would mangle the arm `;;` separators).
-/// Arm BODIES may themselves contain nested loops / conditionals (they
-/// parse through the shared `parse_segment_seq`). The structural splits
-/// (`;;` between arms, first `)` ending a pattern list) are not
-/// quoting-aware; a `;;` / `)` inside a quoted pattern or a `$(…)`
-/// mis-splits, but that degrades to a downstream parse error → clean
-/// REFUSE, never a silent shred. `;&` / `;;&` (bash fall-through) is
-/// REFUSED (PMAT-1371), not shredded — it is still unmodelled, but the
-/// refusal is explicit rather than a bare `&` emitted into the arm body.
-fn parse_case(lines: &[&str], start: usize) -> Result<(Stmt, usize), FrontendError> {
-    // Collect region lines [start ..= matching `esac`], case-depth aware
-    // (a nested `case` opener raises depth so the OUTER `esac` closes the
-    // region; the nested `case` is then refused when its arm body is
-    // parsed).
-    let mut region: Vec<&str> = Vec::new();
-    let mut depth: i32 = 0;
-    let mut li = start;
-    let mut next_line: Option<usize> = None;
-    'outer: while li < lines.len() {
-        let line = lines[li];
-        li += 1;
-        region.push(line);
-        for part in line.split([';', '&', '|']) {
-            match first_word(part.trim()) {
-                "case" => depth += 1,
-                "esac" => {
-                    depth -= 1;
-                    if depth == 0 {
-                        next_line = Some(li);
-                        break 'outer;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    let Some(next) = next_line else {
-        return Err(FrontendError::Parse(format!(
-            "bashrs-frontend: unterminated `case` starting at `{}` — no matching `esac`",
-            lines[start]
-        )));
-    };
-
-    // Region text: `case WORD in <arms> esac`. Strip the `case` head and
-    // the `esac` tail; split off the header `WORD in`.
-    let joined = region.join("\n");
-    let rest = joined
-        .trim_start()
-        .strip_prefix("case")
-        .expect("caller dispatched on first_word == \"case\"")
-        .trim_start();
-    // WORD is the first whitespace-delimited token; `in` must follow.
-    let word_tok = rest.split_whitespace().next().unwrap_or("");
-    if word_tok.is_empty() {
-        return Err(FrontendError::Parse(
-            "bashrs-frontend: `case` has no word to match; write `case WORD in … esac`".to_string(),
-        ));
-    }
-    let after_word = rest[word_tok.len()..].trim_start();
-    let arms_and_esac = match after_word.strip_prefix("in") {
-        Some(a) if a.is_empty() || a.starts_with(char::is_whitespace) => a.trim_start(),
-        _ => {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: `case {word_tok}` must be followed by `in`"
-            )));
-        }
-    };
-    let arms_text = match arms_and_esac.trim_end().strip_suffix("esac") {
-        Some(a) => a.trim_end(),
-        None => {
-            return Err(FrontendError::Parse(
-                "bashrs-frontend: malformed `case` — `esac` terminator not found where expected"
-                    .to_string(),
-            ));
-        }
-    };
-
-    // PMAT-1371: REFUSE bash's fall-through arm terminators `;&` and `;;&`
-    // rather than shredding them. This guard MUST run BEFORE the `;;` split
-    // below: that split consumes the `;;` of `;;&` and leaves a bare `&`
-    // glued to the NEXT arm's pattern, so a guard placed after it would see
-    // only the `;&` form. Before this refusal both forms exited 0 and emitted
-    // a bare `&` as a command (arm `a) echo A ;& b) echo B ;;` swallowed arm
-    // `b` into arm `a`'s body); `bash -n` on the output failed with
-    // "syntax error near unexpected token `&'".
-    //
-    // ONE `find(";&")` catches BOTH forms because `;;&` contains `;&` at
-    // offset 1. A `;&` inside a quoted pattern or body does not reach here:
-    // the (deliberately non-quoting-aware) `;`-segment split already refuses
-    // such an arm downstream, so this guard widens no refusal surface.
-    if let Some(off) = arms_text.find(";&") {
-        let form = if arms_text[..off].ends_with(';') {
-            ";;&"
-        } else {
-            ";&"
-        };
-        return Err(FrontendError::Parse(format!(
-            "bashrs-frontend: bash `case` fall-through `{form}` is not modelled (v0.2.0); \
-             refusing rather than shredding it into barewords. Terminate the arm with `;;`."
-        )));
-    }
-
-    // The matched word, lowered through the quoting-aware tokenizer
-    // (so `$x` → `ShellVar`, `"$x"` → a QuotedString, …). Exactly one
-    // token is expected.
-    let word_tokens = tokenize_line(word_tok)?;
-    let word = match word_tokens.as_slice() {
-        [tok] => lower_raw_token(tok)?,
-        _ => {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: `case` word `{word_tok}` must be a single token"
-            )));
-        }
-    };
-
-    // Arms: split on `;;`; each chunk is `PAT1|PAT2) BODY`.
-    let mut arms: Vec<CaseArm> = Vec::new();
-    for chunk in arms_text.split(";;") {
-        let chunk = chunk.trim();
-        if chunk.is_empty() {
-            continue;
-        }
-        let Some(paren) = chunk.find(')') else {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: `case` arm `{chunk}` has no `)` after its pattern list"
-            )));
-        };
-        let pat_part = chunk[..paren].trim();
-        let body_text = chunk[paren + 1..].trim();
-        if pat_part.is_empty() {
-            return Err(FrontendError::Parse(
-                "bashrs-frontend: `case` arm has an empty pattern list before `)`".to_string(),
-            ));
-        }
-        let patterns: Vec<String> = pat_part
-            .split('|')
-            .map(|p| p.trim().to_string())
-            .filter(|p| !p.is_empty())
-            .collect();
-        if patterns.is_empty() {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: `case` arm pattern list `{pat_part}` is empty"
-            )));
-        }
-        // Arm body — parsed through the shared recursive segment parser
-        // (so a nested loop / conditional in the arm composes; a nested
-        // `case` refuses).
-        let (body, _end, _term) = parse_segment_seq(&segments_of(body_text), 0, &[])?;
-        arms.push(CaseArm { patterns, body });
-    }
-
-    if arms.is_empty() {
-        return Err(FrontendError::Parse(
-            "bashrs-frontend: `case … in … esac` has no arms".to_string(),
-        ));
-    }
-
-    Ok((Stmt::ShellCase { word, arms }, next))
-}
+use xpile_meta_hir::{Block, Expr, Function, Item, Module, SourceLang, Stmt, Type};
+#[cfg(test)]
+use xpile_meta_hir::{LoopKind, QuotingStrategy};
 
 /// PMAT-1420: name the BUILD-DRIVER dialect a path claims, if any.
 ///
@@ -1514,6 +84,151 @@ fn build_driver_dialect(path: &Path) -> Option<&'static str> {
         Some("Makefile") => Some("Makefile"),
         Some("Dockerfile") => Some("Dockerfile"),
         _ => None,
+    }
+}
+
+/// PMAT-1420: the refusal of a path that `build_driver_dialect` names.
+fn refuse_build_driver_dialect(path: &Path) -> Result<(), FrontendError> {
+    // PMAT-1420: REFUSE the build-driver dialects this frontend
+    // ROUTES but does not implement. `sub/bashrs-merger.md`
+    // advertised "`Makefile`, `*.mk` → bashrs-frontend (Makefile
+    // dialect)"; no such dialect exists, so every recipe line was
+    // lowered as a top-level POSIX command and the target/recipe
+    // structure — the whole point of a Makefile — was discarded.
+    //
+    // MEASURED, not asserted (`Makefile` with `all:`/`clean:`/
+    // `test:` recipes, exit 0 on BOTH sides, `sh -n` clean):
+    //   make            -> prints "building",  out.txt EXISTS
+    //   emitted `sh`    -> prints "building"
+    //                             + "running-tests", out.txt GONE
+    // because the emit runs EVERY recipe unconditionally, in one
+    // shell, in file order — including the `clean` target `make`
+    // was never asked for. `--target forjar` then wraps that same
+    // script in a `type: file` at /usr/local/bin/<n>.sh mode 0755
+    // plus a `type: task` that RUNS it. A tab-significant,
+    // target-scoped, lazily-expanded language does not become a
+    // shell script by being trimmed line-by-line: `$(RM) x` is
+    // variable expansion in make and COMMAND SUBSTITUTION in sh.
+    //
+    // Refusing (PMAT-1371/1377's here-doc precedent) rather than
+    // coercing, per PMAT-1395: making shredded output *run* is how
+    // a silent wrong answer gets installed. Over-refusal bound is
+    // structural, not a guess — `shell_artifact_policy_witness.rs`
+    // invariant 1 derives from `git ls-files` that ZERO
+    // Makefile/Dockerfile is tracked, so this arm cannot regress a
+    // tracked artifact.
+    if let Some(dialect) = build_driver_dialect(path) {
+        return Err(FrontendError::Parse(format!(
+            "bashrs-frontend: `{}` is a {dialect}, and there is no {dialect} dialect — \
+                 this frontend is a POSIX-shell line parser. Lowering it as shell discards \
+                 the target/recipe structure and runs every recipe unconditionally (a \
+                 `clean:` target executes even when only `all` was requested), so it \
+                 REFUSES rather than silently shredding. The {dialect} dialect is v0.2.0 \
+                 work; see docs/specifications/sub/bashrs-merger.md.",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Lower the trimmed logical lines of a script, in order.
+fn lower_lines(trimmed_lines: &[&str]) -> Result<Vec<Stmt>, FrontendError> {
+    let mut trimmed_lines = trimmed_lines.to_vec();
+    let mut stmts: Vec<Stmt> = Vec::new();
+    let mut i = 0;
+    while i < trimmed_lines.len() {
+        let line = trimmed_lines[i];
+        // Blank lines and comment lines are skipped. So is a shebang: not a
+        // command, just an interpreter directive.
+        if line.is_empty() || line.starts_with('#') {
+            i += 1;
+            continue;
+        }
+        let (stmt, next) = lower_line_at(&mut trimmed_lines, i)?;
+        stmts.extend(stmt);
+        i = next;
+    }
+    Ok(stmts)
+}
+
+/// The statement that starts at `trimmed_lines[i]`, a line that is
+/// neither blank nor a comment, and the index of the line to read next.
+fn lower_line_at(
+    trimmed_lines: &mut [&str],
+    i: usize,
+) -> Result<(Option<Stmt>, usize), FrontendError> {
+    let line = trimmed_lines[i];
+    if matches!(first_word(line), "for" | "while" | "until" | "if") {
+        let (block_stmt, close_line, rest) = parse_block(trimmed_lines, i)?;
+        trimmed_lines[close_line] = rest;
+        return Ok((Some(block_stmt), close_line));
+    }
+    // PMAT-1285: a top-level `case WORD in … esac`. It needs raw
+    // lines (the `;`-segment split would mangle arm `;;`), so it
+    // is parsed here rather than through the segment machinery;
+    // a `case` nested in a loop/if body is refused downstream.
+    if first_word(line) == "case" {
+        let (case_stmt, next) = parse_case(trimmed_lines, i)?;
+        return Ok((Some(case_stmt), next));
+    }
+    // PMAT-989: REFUSE the remaining shell control-flow (`case`,
+    // and any stray `do`/`done`/`then`/`elif`/`else`/`fi`/`esac`
+    // keyword, or a for/while/until/if keyword appearing after a
+    // `;` on a compound line rather than at line start) instead
+    // of silently shredding it into barewords. `case` (and
+    // `elif` chains) are the v0.2.0 job.
+    if let Some(kw) = control_flow_keyword(line) {
+        return Err(FrontendError::Parse(format!(
+            "bashrs-frontend: unsupported shell control-flow (a `case` nested in a \
+                     block body, a stray `esac`/`elif`/`then`/`fi`/`do`/`done`, or a \
+                     control-flow keyword after a `;` on a compound line) — top-level \
+                     `for`/`while`/`until` loops, `if`/`then`/`elif`/`else`, and `case` \
+                     are handled, but the rest refuses rather than silently shredding into \
+                     barewords. Offending keyword `{kw}` at line `{line}`."
+        )));
+    }
+    // Flat (non-control-flow) command line.
+    Ok((lower_flat_line(line)?, i + 1))
+}
+
+/// Wrap the statements of the script at `path` in its `Module`.
+fn module_of(path: &Path, stmts: Vec<Stmt>) -> Module {
+    // Wrap the parsed command sequence in a synthetic `main`
+    // function whose body holds the Stmt::Cmds. The function's
+    // return type is `Type::I64` representing the script's exit
+    // status; the trailing return literal `0` means "exit 0 by
+    // default". This is the simplest meta-HIR shape that lets
+    // shell scripts coexist with the existing function-centric
+    // Module structure; if Layer B grows a richer `Item` taxonomy
+    // (e.g., `Item::ShellScript`), this synthetic wrapper goes
+    // away.
+    let module_name = path
+        .file_stem()
+        .or_else(|| path.file_name())
+        .and_then(|s| s.to_str())
+        .unwrap_or("unknown")
+        .to_string();
+    let items = if stmts.is_empty() {
+        // Empty file → still emit an empty `main` so the module
+        // structure stays uniform. bashrs-backend handles both
+        // shapes.
+        Vec::new()
+    } else {
+        vec![Item::Function(Function {
+            name: "main".to_string(),
+            params: Vec::new(),
+            return_type: Type::I64,
+            body: Block {
+                stmts,
+                trailing_return: Expr::LitInt(0),
+            },
+        })]
+    };
+    Module {
+        name: module_name,
+        source_lang: SourceLang::Shell,
+        items,
+        ffi_boundaries: Vec::new(),
     }
 }
 
@@ -1581,45 +296,7 @@ impl Frontend for BashrsFrontend {
     }
 
     fn parse_and_lower(&self, path: &Path, source: &str) -> Result<Module, FrontendError> {
-        // PMAT-1420: REFUSE the build-driver dialects this frontend
-        // ROUTES but does not implement. `sub/bashrs-merger.md`
-        // advertised "`Makefile`, `*.mk` → bashrs-frontend (Makefile
-        // dialect)"; no such dialect exists, so every recipe line was
-        // lowered as a top-level POSIX command and the target/recipe
-        // structure — the whole point of a Makefile — was discarded.
-        //
-        // MEASURED, not asserted (`Makefile` with `all:`/`clean:`/
-        // `test:` recipes, exit 0 on BOTH sides, `sh -n` clean):
-        //   make            -> prints "building",  out.txt EXISTS
-        //   emitted `sh`    -> prints "building"
-        //                             + "running-tests", out.txt GONE
-        // because the emit runs EVERY recipe unconditionally, in one
-        // shell, in file order — including the `clean` target `make`
-        // was never asked for. `--target forjar` then wraps that same
-        // script in a `type: file` at /usr/local/bin/<n>.sh mode 0755
-        // plus a `type: task` that RUNS it. A tab-significant,
-        // target-scoped, lazily-expanded language does not become a
-        // shell script by being trimmed line-by-line: `$(RM) x` is
-        // variable expansion in make and COMMAND SUBSTITUTION in sh.
-        //
-        // Refusing (PMAT-1371/1377's here-doc precedent) rather than
-        // coercing, per PMAT-1395: making shredded output *run* is how
-        // a silent wrong answer gets installed. Over-refusal bound is
-        // structural, not a guess — `shell_artifact_policy_witness.rs`
-        // invariant 1 derives from `git ls-files` that ZERO
-        // Makefile/Dockerfile is tracked, so this arm cannot regress a
-        // tracked artifact.
-        if let Some(dialect) = build_driver_dialect(path) {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: `{}` is a {dialect}, and there is no {dialect} dialect — \
-                 this frontend is a POSIX-shell line parser. Lowering it as shell discards \
-                 the target/recipe structure and runs every recipe unconditionally (a \
-                 `clean:` target executes even when only `all` was requested), so it \
-                 REFUSES rather than silently shredding. The {dialect} dialect is v0.2.0 \
-                 work; see docs/specifications/sub/bashrs-merger.md.",
-                path.display()
-            )));
-        }
+        refuse_build_driver_dialect(path)?;
         // PMAT-039: minimum-viable Layer B parser. Each non-empty,
         // non-comment line is split by whitespace; the first token
         // becomes `Stmt::Cmd::program`, the rest become
@@ -1650,100 +327,8 @@ impl Frontend for BashrsFrontend {
         // arbitrarily NESTED loops — via the recursive segment parser,
         // returning the LINE index just past the matching `done`.
         let trimmed_lines: Vec<&str> = spliced.lines().map(str::trim).collect();
-        let mut stmts: Vec<Stmt> = Vec::new();
-        let mut i = 0;
-        while i < trimmed_lines.len() {
-            let line = trimmed_lines[i];
-            if line.is_empty() {
-                i += 1;
-                continue;
-            }
-            if line.starts_with("#!") {
-                // Shebang. Skip — not a command, just an interpreter directive.
-                i += 1;
-                continue;
-            }
-            if line.starts_with('#') {
-                // Comment line.
-                i += 1;
-                continue;
-            }
-            if matches!(first_word(line), "for" | "while" | "until" | "if") {
-                let (block_stmt, next) = parse_block(&trimmed_lines, i)?;
-                stmts.push(block_stmt);
-                i = next;
-                continue;
-            }
-            // PMAT-1285: a top-level `case WORD in … esac`. It needs raw
-            // lines (the `;`-segment split would mangle arm `;;`), so it
-            // is parsed here rather than through the segment machinery;
-            // a `case` nested in a loop/if body is refused downstream.
-            if first_word(line) == "case" {
-                let (case_stmt, next) = parse_case(&trimmed_lines, i)?;
-                stmts.push(case_stmt);
-                i = next;
-                continue;
-            }
-            // PMAT-989: REFUSE the remaining shell control-flow (`case`,
-            // and any stray `do`/`done`/`then`/`elif`/`else`/`fi`/`esac`
-            // keyword, or a for/while/until/if keyword appearing after a
-            // `;` on a compound line rather than at line start) instead
-            // of silently shredding it into barewords. `case` (and
-            // `elif` chains) are the v0.2.0 job.
-            if let Some(kw) = control_flow_keyword(line) {
-                return Err(FrontendError::Parse(format!(
-                    "bashrs-frontend: unsupported shell control-flow (a `case` nested in a \
-                     block body, a stray `esac`/`elif`/`then`/`fi`/`do`/`done`, or a \
-                     control-flow keyword after a `;` on a compound line) — top-level \
-                     `for`/`while`/`until` loops, `if`/`then`/`elif`/`else`, and `case` \
-                     are handled, but the rest refuses rather than silently shredding into \
-                     barewords. Offending keyword `{kw}` at line `{line}`."
-                )));
-            }
-            // Flat (non-control-flow) command line.
-            if let Some(stmt) = lower_flat_line(line)? {
-                stmts.push(stmt);
-            }
-            i += 1;
-        }
-
-        // Wrap the parsed command sequence in a synthetic `main`
-        // function whose body holds the Stmt::Cmds. The function's
-        // return type is `Type::I64` representing the script's exit
-        // status; the trailing return literal `0` means "exit 0 by
-        // default". This is the simplest meta-HIR shape that lets
-        // shell scripts coexist with the existing function-centric
-        // Module structure; if Layer B grows a richer `Item` taxonomy
-        // (e.g., `Item::ShellScript`), this synthetic wrapper goes
-        // away.
-        let module_name = path
-            .file_stem()
-            .or_else(|| path.file_name())
-            .and_then(|s| s.to_str())
-            .unwrap_or("unknown")
-            .to_string();
-        let items = if stmts.is_empty() {
-            // Empty file → still emit an empty `main` so the module
-            // structure stays uniform. bashrs-backend handles both
-            // shapes.
-            Vec::new()
-        } else {
-            vec![Item::Function(Function {
-                name: "main".to_string(),
-                params: Vec::new(),
-                return_type: Type::I64,
-                body: Block {
-                    stmts,
-                    trailing_return: Expr::LitInt(0),
-                },
-            })]
-        };
-        Ok(Module {
-            name: module_name,
-            source_lang: SourceLang::Shell,
-            items,
-            ffi_boundaries: Vec::new(),
-        })
+        let stmts = lower_lines(&trimmed_lines)?;
+        Ok(module_of(path, stmts))
     }
 }
 
@@ -3633,7 +2218,7 @@ for i in 1 2 3; do
 
     #[test]
     fn parse_and_lower_refuses_done_with_trailing_content() {
-        // `done > file` / `done; echo x` (redirect or chained command
+        // `done > file` / `done && x` (redirect or chained command
         // after `done`) is out of slice-1 scope — refuse rather than
         // drop the trailing construct.
         let err = BashrsFrontend

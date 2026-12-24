@@ -50,3 +50,97 @@ fn closed_arithmetic_expansion_lowers_to_one_verbatim_word() {
         );
     }
 }
+
+#[test]
+fn open_expansion_whose_inner_parens_end_in_two_closers_is_refused() {
+    // Each of the first four ends in `))` while the outer `$((` is still
+    // open. The last closes every paren but splits the closing `))`.
+    for source in [
+        "echo $((1 + (2))\n",
+        "echo $(((1 + 2))\n",
+        "echo $((1 + ((2))\n",
+        "x=$((1 + (2))\n",
+        "echo $((1) )\n",
+    ] {
+        let err = BashrsFrontend
+            .parse_and_lower(Path::new("/tmp/arith-open.sh"), source)
+            .expect_err("an unterminated `$((...))` must be REFUSED");
+        let msg = format!("{err:?}");
+        assert!(
+            msg.contains("unterminated `$((...))` arithmetic expansion"),
+            "refusal must name the unterminated arithmetic expansion for {source:?}, got: {msg}"
+        );
+    }
+}
+
+#[test]
+fn closed_nested_arithmetic_expansion_stays_one_verbatim_word() {
+    for want in [
+        "$((1 + (2)))",
+        "$(((1 + 2) * 3))",
+        "$(((1) + (2)))",
+        "$((2 * (3 + (4 - 1))))",
+    ] {
+        // A trailing word shows the expansion stops at its own `))`.
+        let mut want_stmt = echo(want);
+        if let Stmt::Cmd { args, .. } = &mut want_stmt {
+            args.push(Expr::LitStr("done_".to_string()));
+        }
+        assert_eq!(lower_one(&format!("echo {want} done_\n")), want_stmt);
+    }
+}
+
+fn lower_one(source: &str) -> Stmt {
+    let module = BashrsFrontend
+        .parse_and_lower(Path::new("/tmp/arith-pipe.sh"), source)
+        .unwrap_or_else(|e| panic!("must LOWER, {source:?}: {e:?}"));
+    let Item::Function(f) = &module.items[0] else {
+        unreachable!("test fixture has no module constants")
+    };
+    assert_eq!(f.body.stmts.len(), 1, "one statement for {source:?}");
+    f.body.stmts[0].clone()
+}
+
+fn echo(word: &str) -> Stmt {
+    Stmt::Cmd {
+        program: "echo".to_string(),
+        args: vec![Expr::LitStr(word.to_string())],
+    }
+}
+
+#[test]
+fn pipe_inside_arithmetic_expansion_does_not_split_the_line() {
+    for want in ["$(( (2 * (3 + 1)) | 1 ))", "$(( ((1)) | 2 ))", "$((1 | 2))"] {
+        assert_eq!(lower_one(&format!("echo {want}\n")), echo(want));
+    }
+}
+
+#[test]
+fn pipe_after_arithmetic_expansion_still_splits_the_line() {
+    let cat = Stmt::Cmd {
+        program: "cat".to_string(),
+        args: vec![],
+    };
+    for want in ["$((1 | 2))", "$((1 || 0))"] {
+        assert_eq!(
+            lower_one(&format!("echo {want} | cat\n")),
+            Stmt::Pipeline {
+                stages: vec![echo(want), cat.clone()],
+            }
+        );
+    }
+}
+
+#[test]
+fn quoted_or_commented_opener_does_not_hide_a_pipe() {
+    for source in [
+        "echo '$((' | cat '))'\n",
+        "echo \"$((\" | cat \"))\"\n",
+        "echo # $(( | cat ))\n",
+    ] {
+        assert!(
+            matches!(lower_one(source), Stmt::Pipeline { ref stages } if stages.len() == 2),
+            "two stages for {source:?}"
+        );
+    }
+}
