@@ -602,6 +602,9 @@ fn liveness_probe_fails_closed_when_cargo_deny_errors_without_citing_id() {
         res.is_err(),
         "a cargo-deny failure that does not cite the removed advisory id must fail closed (Err), not report the exemption as live: {res:?}"
     );
+    // An option this cargo-deny does not know is an error, never "cited".
+    let unknown = "error: unexpected argument '--disable-fetch' found\n";
+    assert!(classify_liveness_probe("RUSTSEC-2024-0436", false, unknown).is_err());
     assert_eq!(
         classify_liveness_probe("RUSTSEC-2024-0436", true, "advisories ok\n"),
         Ok(false)
@@ -616,15 +619,19 @@ fn liveness_probe_fails_closed_when_cargo_deny_errors_without_citing_id() {
     );
 }
 
-/// Arguments of one removal probe; the database is fetched once beforehand.
+/// The one fetch before the probes. `index` is what downloads the crates of
+/// every target, which the offline probes read; `db` alone does not.
+const FETCH_ARGS: [&str; 3] = ["fetch", "db", "index"];
+
+/// Arguments of one removal probe, without the network: see [`FETCH_ARGS`].
 fn probe_args(manifest: &Path, cfg: &Path) -> Vec<std::ffi::OsString> {
     vec![
         "--manifest-path".into(),
         manifest.as_os_str().to_os_string(),
-        "check".into(),
-        "--disable-fetch".into(),
-        "-c".into(),
+        "--offline".into(),
+        "--config".into(),
         cfg.as_os_str().to_os_string(),
+        "check".into(),
         "advisories".into(),
     ]
 }
@@ -632,10 +639,12 @@ fn probe_args(manifest: &Path, cfg: &Path) -> Vec<std::ffi::OsString> {
 #[test]
 fn per_exemption_probe_disables_redundant_db_fetches() {
     let args = probe_args(Path::new("Cargo.toml"), Path::new("deny-test.toml"));
+    let at = |word: &str| args.iter().position(|a| a == word);
     assert!(
-        args.iter().any(|a| a == "--disable-fetch"),
-        "per-exemption liveness probes should pass --disable-fetch after a single fetch, got: {args:?}"
+        at("--offline").is_some_and(|offline| Some(offline) < at("check")),
+        "per-exemption liveness probes should pass --offline before check, got: {args:?}"
     );
+    assert_eq!(FETCH_ARGS, ["fetch", "db", "index"]);
 }
 
 /// A DEAD exemption — one whose removal changes nothing — is a scheduled
@@ -669,18 +678,18 @@ fn no_exemption_is_dead() {
     let root = repo_root();
     let manifest = root.join("Cargo.toml");
     // Refresh the advisory database ONCE before launching parallel per-exemption
-    // probes with `--disable-fetch`, avoiding N redundant network fetches while
+    // probes with `--offline`, avoiding N redundant network fetches while
     // preserving one isolated `cargo deny check` per exemption.
     let fetch = Command::new(&deny_bin)
         .args(["--manifest-path"])
         .arg(&manifest)
-        .args(["fetch", "db"])
+        .args(FETCH_ARGS)
         .current_dir(&root)
         .output()
         .expect("PMAT-2120: cannot run cargo deny fetch");
     assert!(
         fetch.status.success(),
-        "PMAT-2120: `cargo deny fetch db` failed:\n{}{}",
+        "PMAT-2120: `cargo deny fetch db index` failed:\n{}{}",
         String::from_utf8_lossy(&fetch.stdout),
         String::from_utf8_lossy(&fetch.stderr)
     );
