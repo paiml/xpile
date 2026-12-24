@@ -1,5 +1,7 @@
-//! Self-check of the Ruchy 5 writer: the numbers that its programs will use.
+//! Self-check of the Ruchy 5 writer: the numbers and expressions that its
+//! programs will use, each of which xpile must read or refuse by name.
 
+mod expr;
 mod values;
 
 use std::path::Path;
@@ -51,4 +53,31 @@ fn xpile_reads_every_number_that_is_drawn() {
             assert!(why.contains(ACCEPTED), "{python}{why}");
         }
     }
+}
+
+#[test]
+fn xpile_reads_every_expression_that_is_drawn() {
+    let mut r = Rng(7);
+    let types = vec![Ty::Int, Ty::Float, Ty::Bool];
+    let scope = expr::Scope {
+        types: types.clone(),
+        seen: vec![0, 1, 2],
+    };
+    for ty in types.repeat(100) {
+        let drawn = expr::expr(&mut r, &scope, ty, 3);
+        let e = expr::text(&["a", "x", "p"], &drawn);
+        let name = ty.python();
+        let python = format!("def f(a: int, x: float, p: bool) -> {name}:\n    return {e}\n");
+        if let Err(why) = translate(&python) {
+            assert!(why.contains(ACCEPTED), "{python}{why}");
+        }
+    }
+}
+
+#[test]
+fn an_int_step_that_leaves_i64_is_seen() {
+    let a = expr::Node::Var(0);
+    let square = expr::Node::Op("*", vec![a.clone(), a]);
+    assert_eq!(expr::eval(&[Ty::Int], &[3], &square), Some(Some(9)));
+    assert_eq!(expr::eval(&[Ty::Int], &[i64::MAX], &square), None);
 }
