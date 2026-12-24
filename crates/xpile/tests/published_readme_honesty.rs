@@ -64,8 +64,9 @@
 //!
 //! ## Arms
 //!
-//! Six tests. Against the unmodified corpus **four red**; the two that pass are
-//! the controls that make the other four a measurement rather than an argument.
+//! Six tests at first; arm 7 came later. Against the unmodified corpus **four
+//! red**; the two that pass are the controls that make the other four a
+//! measurement rather than an argument.
 //!
 //! 1. `the_packaged_front_page_set_is_derived_and_nonempty` — anti-vacuity on
 //!    the SUBJECT. Members come from `[workspace] members`, not a literal list;
@@ -469,6 +470,21 @@ fn registered_lanes() -> BTreeSet<String> {
         .collect()
 }
 
+/// The static site generator really is used; only the lane sense counts
+/// (`lane_roster_witness.rs`'s carve-out, verbatim).
+fn names_the_site_generator(lower: &str) -> bool {
+    ["mdbook build", "mdbook test", "rust-lang/mdbook"]
+        .iter()
+        .any(|s| lower.contains(s))
+}
+
+/// The paragraph says that the lane `phantom` does not exist.
+fn denies_the_lane(lower: &str, phantom: &str) -> bool {
+    lower.contains(&format!("no {}", phantom.to_ascii_lowercase()))
+        || lower.contains("not implemented")
+        || lower.contains("through v0.1.")
+}
+
 #[test]
 fn no_published_front_page_presents_a_lane_nothing_registers() {
     let registered = registered_lanes();
@@ -493,23 +509,12 @@ fn no_published_front_page_presents_a_lane_nothing_registers() {
         let rel = fp.readme.clone().expect("published() filters to Some");
         for (i, para) in paragraphs(&body) {
             for p in &phantoms {
-                if !para.contains(*p) {
-                    continue;
-                }
                 let lower = para.to_ascii_lowercase();
-                // The static site generator really is used; only the lane sense
-                // counts (`lane_roster_witness.rs`'s carve-out, verbatim).
-                if lower.contains("mdbook build")
-                    || lower.contains("mdbook test")
-                    || lower.contains("rust-lang/mdbook")
-                {
+                if !para.contains(*p) || names_the_site_generator(&lower) {
                     continue;
                 }
                 mentions += 1;
-                let denied = lower.contains(&format!("no {}", p.to_ascii_lowercase()))
-                    || lower.contains("not implemented")
-                    || lower.contains("through v0.1.");
-                if !denied {
+                if !denies_the_lane(&lower, p) {
                     offenders.push(format!(
                         "{rel}:{i}: {} publishes `{p}` as a lane; the live registry is {registered:?}",
                         fp.krate
@@ -708,4 +713,63 @@ fn no_published_front_page_declares_a_stale_release_status() {
         status_versions("Status of the parser: complete\nv1.2.3 elsewhere\n").is_empty(),
         "the extractor fires on prose that merely contains the word `status`"
     );
+}
+
+// ── 7. every link on a front page is absolute ───────────────────────────────
+
+/// Link and image targets that a registry page cannot resolve. crates.io reads a
+/// relative one against the publishing crate's directory, not the repository
+/// root the document was written for (PMAT-1486).
+fn relative_targets(body: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut fenced = false;
+    for (i, line) in body.lines().enumerate() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        if fenced {
+            continue;
+        }
+        // Inline `[a](t)`, reference `[a]: t`, and raw HTML attributes.
+        for opener in ["](", "]: ", "href=\"", "src=\""] {
+            for rest in line.split(opener).skip(1) {
+                let target: String = rest
+                    .chars()
+                    .take_while(|c| !c.is_whitespace() && !matches!(c, ')' | '"'))
+                    .collect();
+                let absolute = ["https://", "http://", "mailto:", "#"]
+                    .iter()
+                    .any(|p| target.starts_with(p));
+                if !absolute {
+                    out.push((i + 1, target));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn no_published_front_page_carries_a_relative_link() {
+    let mut offenders = Vec::new();
+    for (fp, body) in published() {
+        let rel = fp.readme.clone().expect("published() filters to Some");
+        for (line, target) in relative_targets(&body) {
+            offenders.push(format!("{rel}:{line}: {}: `{target}`", fp.krate));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "\na crates.io front page has relative links, broken once published:\n  {}",
+        offenders.join("\n  ")
+    );
+
+    // NEEDLE CONTROL: all four spellings fire, absolute and fenced ones do not.
+    let planted = "[a](docs/a.md) <img src=\"b.svg\"> <a href=\"c\">\n[d]: ../d\n\
+                   [e](https://e) [f](#f)\n```\n[g](g)\n```\n";
+    let found: Vec<String> = relative_targets(planted)
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(found, ["docs/a.md", "c", "b.svg", "../d"]);
 }
