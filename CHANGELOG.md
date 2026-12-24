@@ -12,6 +12,7 @@ Work merged after the `v0.1.619` tag is cut lands here.
 ### A printer for Ruchy 5, not yet reachable
 
 - New crate `xpile-ruchy5-codegen`: syntax tree and printer, on no command-line target.
+- It lowers number expressions of the typed form; other expressions are refused by name.
 
 ### The `[0.1.619]` section is opened by the version bump (Refs #2124, PMAT-1496)
 

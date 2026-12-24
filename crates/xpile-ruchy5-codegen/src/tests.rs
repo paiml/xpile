@@ -63,7 +63,7 @@ fn texts() {
 }
 
 /// Runs `source` with the real ruchy and returns what it prints.
-fn ruchy(source: &str) -> String {
+pub(crate) fn ruchy(source: &str) -> String {
     let ruchy = std::env::var("XPILE_RUCHY5").expect("XPILE_RUCHY5 names ruchy 5.20.0");
     let file = std::env::temp_dir().join(format!("t{}-{}.ruchy", std::process::id(), source.len()));
     std::fs::write(&file, source).unwrap();

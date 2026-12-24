@@ -1836,6 +1836,9 @@ dependencies = [
 [[package]]
 name = "xpile-ruchy5-codegen"
 version = "0.1.619"
+dependencies = [
+ "xpile-meta-hir",
+]
 
 [[package]]
 name = "xpile-rust-codegen"
