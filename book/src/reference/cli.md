@@ -170,7 +170,8 @@ For each contract, tallies votes across the four strata:
   mentioning the contract ID and top-level `*.rs` files under each
   `--witness-dir` that mention it *and* carry a runtime-availability
   probe call (naming the ID alone is not execution)
-- **Extrinsic** — roadmap work items mentioning the contract ID
+- **Extrinsic** — mentions of the contract ID inside roadmap work items.
+  A mention outside every work item (the roadmap preamble) is not a vote
 
 A contract is **QUORUM** when ≥1 vote arrives from ≥3 strata,
 **PARTIAL** at 1–2, **UNVERIFIED** at 0. The command's last line is the
@@ -245,6 +246,10 @@ xpile attestations [--contracts-dir <DIR>] [--roadmap <PATH>]
 
 Feeds the §14.4 quorum's Extrinsic-stratum vote tally alongside
 Semantic (Lean), Symbolic (Kani), and Runtime (diff_exec).
+
+A contract is attested when at least one work item mentions it. A
+contract named only in the roadmap preamble is listed as unattested,
+with its mention count (`preamble_only` in `--json`).
 
 ## `xpile surface`
 

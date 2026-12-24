@@ -9,6 +9,16 @@ meta-HIR and the trait surfaces.
 
 Work merged after the `v0.1.619` tag is cut lands here.
 
+### A roadmap preamble mention is no longer an Extrinsic vote (Refs #2124, PMAT-1390)
+
+- `xpile quorum` counted every mention of a contract ID as an Extrinsic vote,
+  including mentions outside every work item, which `xpile attestations`
+  reported as no attestation. Both now count only mentions inside a work item.
+  On the live roadmap three contracts lose one Extrinsic vote each
+  (`C-PY-INT-ARITH`, `C-PY-FLOAT-ARITH`, `C-XLATE-PY-CLASS-TO-STRUCT`).
+- `attestations` lists a contract named only in the preamble as unattested
+  and discloses its mention count; `--json` adds a `preamble_only` array.
+
 ### The `[0.1.619]` section is opened by the version bump (Refs #2124, PMAT-1496)
 
 - The release commit that bumps the workspace to `0.1.619` promotes the work

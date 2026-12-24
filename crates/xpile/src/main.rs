@@ -120,8 +120,8 @@ enum Cmd {
     /// Report the Extrinsic stratum's per-contract attestation counts
     /// (XPILE-QUORUM-005). Walks `contracts/*.yaml` to discover the
     /// contract ID universe, then scans the roadmap.yaml work-item
-    /// log for mentions of each ID; each occurrence is one human
-    /// attestation. Feeds the §14.4 quorum's Extrinsic-stratum vote
+    /// log for mentions of each ID; each occurrence inside a work item
+    /// is one human attestation. Feeds the §14.4 quorum's Extrinsic vote
     /// tally alongside Semantic (Lean), Symbolic (Kani), and
     /// Runtime (diff_exec).
     Attestations {
@@ -2597,9 +2597,9 @@ struct AttestationMention {
     /// YAML parser counts 68, and the text printer emitted a nameless
     /// `      - ` bullet for the phantom. A preamble mention is a REAL
     /// mention of the contract — it is just not an attestation by a
-    /// work item, so it is retained in `mentions` (and therefore in
-    /// the count `quorum` scores the Extrinsic stratum from) and
-    /// excluded from the work-item tally.
+    /// work item, so it is retained in `mentions` for disclosure and
+    /// excluded from the work-item tally and from the Extrinsic votes
+    /// `quorum` scores.
     work_item: Option<String>,
     line: usize,
     snippet: String,
@@ -2610,10 +2610,13 @@ struct AttestationReport {
     contracts_scanned: usize,
     roadmap_path: PathBuf,
     contracts: Vec<ContractAttestation>,
-    /// Contracts found in `contracts/` whose ID was not referenced
-    /// anywhere in the roadmap. Surface so a future audit can spot
+    /// Contracts found in `contracts/` that no work item in the roadmap
+    /// names. Surface so a future audit can spot
     /// "zombie contracts" — defined but unworked.
     unattested: Vec<String>,
+    /// The `unattested` contracts that the roadmap names only outside
+    /// every work item, with their mention counts.
+    preamble_only: Vec<(String, usize)>,
 }
 
 fn attestations(roadmap_path: &Path, contracts_dir: &Path, json: bool) -> Result<()> {
@@ -2629,9 +2632,13 @@ fn attestations(roadmap_path: &Path, contracts_dir: &Path, json: bool) -> Result
     let roadmap = read_roadmap(roadmap_path)?;
     let mut contracts: Vec<ContractAttestation> = Vec::new();
     let mut unattested: Vec<String> = Vec::new();
+    let mut preamble_only: Vec<(String, usize)> = Vec::new();
     for id in &ids {
         let mentions = scan_roadmap_for_id(&roadmap, id);
-        if mentions.is_empty() {
+        if mentions.iter().all(|m| m.work_item.is_none()) {
+            if !mentions.is_empty() {
+                preamble_only.push((id.clone(), mentions.len()));
+            }
             unattested.push(id.clone());
         } else {
             contracts.push(ContractAttestation {
@@ -2648,6 +2655,7 @@ fn attestations(roadmap_path: &Path, contracts_dir: &Path, json: bool) -> Result
         roadmap_path: roadmap_path.to_path_buf(),
         contracts,
         unattested,
+        preamble_only,
     };
     if json {
         print_attestations_json(&report);
@@ -2924,9 +2932,8 @@ fn print_attestations_text(report: &AttestationReport) {
                 println!("      - {w}");
             }
             // PMAT-1390: preamble mentions are disclosed, not dropped and
-            // not counted. Dropping them would silently lower the mention
-            // total that `quorum` scores the Extrinsic stratum from;
-            // counting them printed a nameless `      - ` bullet.
+            // not counted: they are no work item's vote, and counting them
+            // printed a nameless `      - ` bullet.
             let preamble = c.mentions.iter().filter(|m| m.work_item.is_none()).count();
             if preamble > 0 {
                 println!(
@@ -2939,12 +2946,18 @@ fn print_attestations_text(report: &AttestationReport) {
     if !report.unattested.is_empty() {
         println!();
         println!(
-            "  unattested contracts ({}) — defined under contracts/ but never \
-             referenced in roadmap.yaml:",
+            "  unattested contracts ({}) — defined under contracts/ but named \
+             by no work item in roadmap.yaml:",
             report.unattested.len()
         );
         for u in &report.unattested {
-            println!("    - {u}");
+            match report.preamble_only.iter().find(|(id, _)| id == u) {
+                Some((_, n)) => println!(
+                    "    - {u}  ({n} mention(s) outside every work item — roadmap \
+                     preamble, not an attestation)"
+                ),
+                None => println!("    - {u}"),
+            }
         }
     }
     println!();
@@ -2954,23 +2967,6 @@ fn print_attestations_text(report: &AttestationReport) {
         "totals: {attested}/{} contracts attested, {total_mentions} total mention(s)",
         report.contracts_scanned
     );
-    // PMAT-1390, DISCLOSED RESIDUAL: `attested` still means "mentioned
-    // anywhere in the roadmap", so a contract named ONLY in the preamble
-    // is counted here while carrying zero work-item votes. That is 0 of 35
-    // contracts on the live corpus today, which is why this line does not
-    // print there — but it is a real shape and the reader is told rather
-    // than left to infer it from a `0 work item(s)` row above.
-    let preamble_only = report
-        .contracts
-        .iter()
-        .filter(|c| unique_work_items(&c.mentions).is_empty())
-        .count();
-    if preamble_only > 0 {
-        println!(
-            "note: {preamble_only} of those {attested} are mentioned ONLY outside a work item \
-             (roadmap preamble) and carry ZERO Extrinsic votes."
-        );
-    }
     println!(
         "stratum: Extrinsic — per ruchy 5.0 §14.4, this counts toward the N-of-M oracle quorum \
          alongside Semantic (Lean), Symbolic (Kani), Runtime (diff_exec)."
@@ -2997,7 +2993,8 @@ fn print_attestations_json(report: &AttestationReport) {
 ///       "preamble_mentions": N,
 ///       "mentions": [{"work_item": "..."|null, "line": N, "snippet": "..."}]
 ///     }],
-///     "unattested": ["...", ...]
+///     "unattested": ["...", ...],
+///     "preamble_only": [{"id": "...", "preamble_mentions": N}]
 ///   }
 ///
 /// PMAT-1390: only `snippet` was routed through `escape_json`. `roadmap_path`,
@@ -3062,6 +3059,18 @@ fn render_attestations_json(report: &AttestationReport) -> String {
         .map(|u| format!("\"{}\"", escape_json(u)))
         .collect();
     out.push_str(&unattested_json.join(","));
+    out.push_str("],\"preamble_only\":[");
+    let preamble_json: Vec<String> = report
+        .preamble_only
+        .iter()
+        .map(|(id, n)| {
+            format!(
+                "{{\"id\":\"{}\",\"preamble_mentions\":{n}}}",
+                escape_json(id)
+            )
+        })
+        .collect();
+    out.push_str(&preamble_json.join(","));
     out.push_str("]}\n");
     out
 }
@@ -3198,9 +3207,8 @@ roadmap:
   title: unrelated
 ";
         let mentions = scan_roadmap_for_id(yaml, "C-FOO");
-        // The mention is REAL and is retained — `quorum` scores the
-        // Extrinsic stratum from this count, so dropping it would trade
-        // one wrong number for another.
+        // The mention is REAL and is retained for disclosure; it is no
+        // vote, in this tally or in `quorum`.
         assert_eq!(mentions.len(), 1, "the preamble mention must be retained");
         assert_eq!(
             mentions[0].work_item, None,
@@ -3281,6 +3289,7 @@ roadmap:
                 mentions: scan_roadmap_for_id(roadmap, "C-FOO"),
             }],
             unattested: vec!["C-QUO\"TE".to_string()],
+            preamble_only: vec![("C-QUO\"TE".to_string(), 1)],
         };
         let json = render_attestations_json(&report);
         // The gate: it PARSES. `serde_json` is a dev-dependency of the
@@ -3296,6 +3305,7 @@ roadmap:
         assert_eq!(c["mentions"][1]["work_item"], "P");
         assert_eq!(v["roadmap_path"], "/tmp/we\"ird\\path.yaml");
         assert_eq!(v["unattested"], serde_json::json!(["C-QUO\"TE"]));
+        assert_eq!(v["preamble_only"][0]["id"], "C-QUO\"TE");
     }
 
     #[test]
@@ -3498,7 +3508,11 @@ fn quorum(
     // refusal and only improved the message (see `read_roadmap`).
     let roadmap = read_roadmap(roadmap_path)?;
     for row in rows.iter_mut() {
-        row.extrinsic = scan_roadmap_for_id(&roadmap, &row.id).len();
+        // A vote is a mention inside a work item, as in `attestations`.
+        row.extrinsic = scan_roadmap_for_id(&roadmap, &row.id)
+            .iter()
+            .filter(|m| m.work_item.is_some())
+            .count();
     }
     rows.sort_by(|a, b| {
         // Sort by descending total, then by ID for stable output.
