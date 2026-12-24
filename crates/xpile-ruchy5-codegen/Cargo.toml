@@ -6,4 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "A small syntax tree for Ruchy 5 and its printer. No backend uses it yet."
+description = "A syntax tree for Ruchy 5, its printer and the lowering of number expressions."
+
+[dependencies]
+xpile-meta-hir = { workspace = true }

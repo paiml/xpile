@@ -1,6 +1,7 @@
 //! The forms of Ruchy 5 that can be printed. Names are written as given.
 
 /// A type, by the name Ruchy gives it.
+#[derive(Clone, Copy, PartialEq)]
 pub struct Ty(pub(crate) &'static str);
 
 impl Ty {
