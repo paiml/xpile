@@ -23,6 +23,7 @@ members = [
     # ── code-lane backends ────────────────────────────────────────
     "crates/xpile-rust-codegen",
     "crates/xpile-ruchy-codegen",             # added 2026-05-15
+    "crates/xpile-ruchy5-codegen",
     "crates/xpile-ptx-codegen",               # added 2026-05-15
     "crates/xpile-wgsl-codegen",              # added 2026-05-15
     "crates/xpile-spirv-codegen",             # added 2026-06-25 (PMAT-960 SPIR-V via WGSL→naga→spv)
@@ -119,6 +120,7 @@ xpile-wasm-frontend = { version = "0.1.619", path = "crates/xpile-wasm-frontend"
 # Code lane: backends
 xpile-rust-codegen  = { version = "0.1.619", path = "crates/xpile-rust-codegen" }
 xpile-ruchy-codegen = { version = "0.1.619", path = "crates/xpile-ruchy-codegen" }
+xpile-ruchy5-codegen = { version = "0.1.619", path = "crates/xpile-ruchy5-codegen" }
 xpile-ptx-codegen   = { version = "0.1.619", path = "crates/xpile-ptx-codegen" }
 xpile-wgsl-codegen  = { version = "0.1.619", path = "crates/xpile-wgsl-codegen" }
 xpile-spirv-codegen = { version = "0.1.619", path = "crates/xpile-spirv-codegen" }

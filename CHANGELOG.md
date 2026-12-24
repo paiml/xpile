@@ -9,6 +9,10 @@ meta-HIR and the trait surfaces.
 
 Work merged after the `v0.1.619` tag is cut lands here.
 
+### A printer for Ruchy 5, not yet reachable
+
+- New crate `xpile-ruchy5-codegen`: syntax tree and printer, on no command-line target.
+
 ### The `[0.1.619]` section is opened by the version bump (Refs #2124, PMAT-1496)
 
 - The release commit that bumps the workspace to `0.1.619` promotes the work
