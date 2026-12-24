@@ -398,9 +398,9 @@ fn unreleased_section() -> String {
 fn known_divergences() -> String {
     let un = unreleased_section();
     let a = un
-        .find("### Known divergences")
+        .find("\n### Known divergences")
         .expect("[Unreleased] has a `### Known divergences` section");
-    let rest = &un[a..];
+    let rest = &un[a + 1..]; // a heading line, not a prose mention of it
     let b = rest[1..]
         .find("\n### ")
         .map(|i| i + 1)

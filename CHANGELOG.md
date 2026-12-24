@@ -9,6 +9,36 @@ meta-HIR and the trait surfaces.
 
 Work merged after the `v0.1.619` tag is cut lands here.
 
+### The `[0.1.619]` section is opened by the version bump (Refs #2124, PMAT-1496)
+
+- The release commit that bumps the workspace to `0.1.619` promotes the work
+  recorded below into a `## [0.1.619]` heading and opens this section above it,
+  so `changelog_freshness` and `changelog_release_membership_witness` both hold
+  before the tag exists (PMAT-1496).
+
+## [0.1.619] - 2026-11-15
+
+### Added since the version bump
+
+- `xpile program comply`, a pre-act source check (#2251), with `proof_bindings`
+  and `ledger_rows` rules (#2253) and `--self-test` (#2257).
+- `xpile surface --format json|human` (#2250, documented in #2256) and
+  `xpile diamond --format human|json`, with `--json` kept as an alias (#2258).
+
+### Fixed since the version bump
+
+- Fail closed on unreadable comply walk entries (#2252), contract YAML (#2241)
+  and quorum scan roots (#2247). Roadmap ids match as whole tokens (#2254).
+- Gates: rustdoc, stale doc sentinel and cargo-deny errors (#2216), nightly
+  variable scans (#2227, #2240, #2243), `pv` obligation binding (#2224).
+- Dependencies: `serde_json` advisories (#2222), RUSTSEC-2024-0449 re-review
+  (#2202), per-crate licence exceptions (#2249).
+- Speed: lighter test builds (#2206, #2223) and tag indexing (#2217).
+- CI: a nightly binary was added (#2211) and retired (#2218).
+- Docs: README rewrite, shape and links (#2201, #2212, #2260, #2281); crate,
+  spec and test comments corrected to match the code (#2255 and others).
+- Tests: 193 commits since the bump have a `test` subject.
+
 ### A roadmap preamble mention is no longer an Extrinsic vote (Refs #2124, PMAT-1390)
 
 - `xpile quorum` counted every mention of a contract ID as an Extrinsic vote,
@@ -18,13 +48,6 @@ Work merged after the `v0.1.619` tag is cut lands here.
   (`C-PY-INT-ARITH`, `C-PY-FLOAT-ARITH`, `C-XLATE-PY-CLASS-TO-STRUCT`).
 - `attestations` lists a contract named only in the preamble as unattested
   and discloses its mention count; `--json` adds a `preamble_only` array.
-
-### The `[0.1.619]` section is opened by the version bump (Refs #2124, PMAT-1496)
-
-- The release commit that bumps the workspace to `0.1.619` promotes the work
-  recorded below into a `## [0.1.619]` heading and opens this section above it,
-  so `changelog_freshness` and `changelog_release_membership_witness` both hold
-  before the tag exists (PMAT-1496).
 
 ### `contracts/readme-root.yaml` adds C-README-ROOT, a SHACL shape for the repository README (xpile#2194, PMAT-1461)
 
@@ -38,7 +61,7 @@ Work merged after the `v0.1.619` tag is cut lands here.
   and non-blocking workflow, and recorded `FALSIFY-RDM-001`/`FALSIFY-RDM-002` as declared
   `NO RUNNABLE FALSIFIER` entries pending the README rewrite (xpile#2196, PMAT-2196).
 
-## [0.1.619] - 2026-11-15
+### Re-filed from `[0.1.618]`
 
 Work merged after the `v0.1.618` tag was cut. These entries were written into the
 `[0.1.618]` section because the release commit rolled `[Unreleased]` into it and did
@@ -3539,6 +3562,63 @@ and says plainly that **Friday's operator creates no tag.**
 falsify a claim that leaves the repository.* Package registries, release pages,
 rendered documentation sites and issue templates all republish facts this
 enforcement regime believes it owns.
+
+### What still REFUSES
+
+The main shapes; each refusal names itself when it happens.
+
+- **WASM:** the `emit_surface.refused` rows of
+  `contracts/compile-rust-to-wasm-v1.yaml`: tuples, `print`, lambdas, integers
+  outside i64, `list[str]`, nested lists and dict values, container struct
+  fields, `set[float]`, tuple dict keys, `str(float)`, `list(d)` in a module
+  that removes keys or builds a set, and `round` to digits.
+- **Lean:** non-Python sources, division unless the divisor is a provably
+  non-zero literal, and among others `while`, `print`, `break`, early return
+  and in-place mutation.
+- **Inputs:** Ruchy, Makefile and Dockerfile have no parser.
+- **Shell:** here-documents, `;&`, `;;&` and `case` nested in a loop or `if`.
+  Some shell operators are accepted unmodelled (XPILE-SHELLPASS-001).
+- **C:** pointer-to-pointer, and `return` inside a `while` body.
+
+### What is NOT merge-blocking
+
+Only `gate` and `workspace-test` block a merge, as read with
+`gh api repos/paiml/xpile/rules/branches/main`. `docs`, `kani`, `lake-build`,
+`lean-models`, `license-scan`, `shader-validate` and `wasi` are advisory and run
+only nightly or on dispatch, so a pull request does not run them. The book build
+and the weekly `readme-shape` check block nothing, and the clean-room publish
+check runs only on dispatch or a `v*` tag. A branch need not be up to date to
+merge. `workspace-test` installs no ruchy or Lean toolchain, so witnesses that
+need one skip there.
+
+### Known divergences
+
+Items 1-5 and 8 are behavioural; 6 and 7 are metric. This list was checked
+against the source, its pinning tests and open issues, not re-run.
+
+**1. WASM: `abs` and `<<` can wrap.** In WASM `+`, `-`, `*` and unary `-` trap on i64 overflow, but
+`abs(i64::MIN)` silently returns `i64::MIN`, and `<<` by less than 64 wraps:
+`1 << 63` gives `i64::MIN`, where CPython gives `9223372036854775808`.
+
+**2. A loop that never runs.** In Rust output, a loop that never runs can print a default value where
+CPython raises `UnboundLocalError`.
+
+**3. Mixed lists print as floats.** In Rust output, `xs: list[float] = [1, 2.5]` prints `[1.0, 2.5]`; CPython prints `[1, 2.5]`.
+
+**4. Set order.** Set iteration follows insertion order, not CPython's hash order.
+
+**5. Unclosed shell arithmetic.** An unclosed `$((...))` whose inner parentheses end in `))` is accepted
+instead of refused (#2455).
+
+**6. Quorum totals.** Do not read a quorum total as that many contracts executed: only
+`C-COMPILE-RUST-TO-WASM` and `C-WASM-HEAP` are heavily executed. Run
+`xpile quorum` for the rows.
+
+**7. Witness floors.** Witness floors are lower bounds, not coverage. Derive them with
+`cargo test -p xpile --test witness_floor -- --nocapture`.
+
+**8. C integer widths.** In the C lane, an `int` parameter widens to `i64` in a `long` function
+and becomes `u32` in an `unsigned` one, where a negative argument cannot be passed.
 
 ## [0.1.618] - 2026-07-31
 
