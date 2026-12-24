@@ -192,6 +192,11 @@ jobs:
       # this turns a missing binary into a RED rather than a skip, so dropping the
       # install cannot silently retire the half of the gate that does the measuring.
       XPILE_REQUIRE_CARGO_DENY: "1"
+      # Many tests compare with CPython or need a C compiler, and skip with a
+      # warning without `python3` or `cc`. With these two,
+      # `crates/xpile/tests/required_tools.rs` fails instead.
+      XPILE_REQUIRE_PYTHON: "1"
+      XPILE_REQUIRE_CC: "1"
     steps:
       # fetch-depth: 0 (full history AND tags) is load-bearing, not cosmetic:
       # `crates/xpile/tests/roadmap_registration.rs` (XPILE-LEDGER-001, PMAT-1345)
