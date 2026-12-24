@@ -1,5 +1,7 @@
-//! Self-check of the Ruchy 5 writer: programs written from a seed, and the
-//! comparison of what CPython and Ruchy 5 print for them, by bits.
+//! Self-check of the Ruchy 5 writer: programs written from a seed run under
+//! CPython and under Ruchy 5, and their results are compared by bits.
+//! `XPILE_RUCHY5=<ruchy> cargo test -p xpile --test ruchy5_self_check -- --ignored --nocapture`
+//! `XPILE_SELF_CHECK_SEED` and `XPILE_SELF_CHECK_PROGRAMS` change the run.
 
 mod expr;
 mod make;
@@ -10,9 +12,13 @@ mod values;
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 use values::{Rng, Ty, V};
 use xpile_frontend::Frontend;
 
+const LIMIT: Duration = Duration::from_secs(20);
 /// The one refusal a run accepts: the writer cannot trust such a literal.
 const ACCEPTED: &str = "a returned float literal of 2^53 or more";
 /// Of 100 programs at least this many must be compared.
@@ -45,6 +51,39 @@ fn keys<'a>(types: &[&str], values: impl Iterator<Item = &'a str>) -> Vec<String
     typed
         .map(|(i, v)| key(types.get(i).unwrap_or(&""), v))
         .collect()
+}
+
+fn cpython(source: &str) -> Result<String, String> {
+    let source = source.to_string();
+    let (send, got) = mpsc::channel();
+    std::thread::spawn(move || send.send(xpile_oracle::PythonOracle.run_main(&source)));
+    let done = got.recv_timeout(LIMIT).map_err(|_| "time limit")?;
+    done.map_err(|e| e.to_string())
+}
+
+/// What `ruchy run` prints; `Ok(Err(..))` when it rejects or faults.
+fn ruchy_run(ruchy: &Path, file: &Path) -> Ran {
+    let mut run = Command::new(ruchy);
+    run.arg("run").arg(file);
+    run.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = run
+        .spawn()
+        .map_err(|e| format!("ruchy does not run: {e}"))?;
+    let start = Instant::now();
+    while child.try_wait().map_err(|e| e.to_string())?.is_none() {
+        if start.elapsed() > LIMIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("ruchy: time limit".into());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+    Ok(match out.status.code() {
+        Some(0) => Ok(text(&out.stdout)),
+        code => Err(format!("exit {code:?}: {}", text(&out.stderr))),
+    })
 }
 
 /// What `ruchy_run` returns.
@@ -128,6 +167,55 @@ fn run_all(tools: &mut Tools, dir: &Path, all: &[String]) -> Vec<Checked> {
     let each = all.iter().enumerate();
     each.map(|(i, python)| check(tools, dir, &format!("case{i}"), python))
         .collect()
+}
+
+/// Runs `then` with CPython and the Ruchy 5 of `XPILE_RUCHY5`.
+fn with_real_tools(then: impl FnOnce(&mut Tools)) {
+    let ruchy = ruchy5_support::ruchy5();
+    then(&mut Tools {
+        cpython: &mut cpython,
+        ruchy: &mut |file| ruchy_run(&ruchy, file),
+    });
+}
+
+fn setting(name: &str, default: u64) -> u64 {
+    let Ok(value) = std::env::var(name) else {
+        return default;
+    };
+    value
+        .parse()
+        .unwrap_or_else(|_| panic!("{name} is not a number"))
+}
+
+#[test]
+#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+fn written_programs_give_what_cpython_gives() {
+    let seed = setting("XPILE_SELF_CHECK_SEED", 1);
+    let all = programs(seed, setting("XPILE_SELF_CHECK_PROGRAMS", 1000) as usize);
+    let dir = ruchy5_support::scratch(&format!("ruchy5-self-check-{seed}"));
+    with_real_tools(|tools| {
+        let start = Instant::now();
+        let results = run_all(tools, &dir, &all);
+        let rate = all.len() as f64 / start.elapsed().as_secs_f64();
+        println!("self-check: {:?}, {rate:.0} programs/s", start.elapsed());
+        report(&format!("seed {seed}"), &dir, &results);
+    });
+}
+
+/// The kept cases: each was a difference once, or stands for one kind.
+#[test]
+#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+fn kept_cases_give_what_cpython_gives() {
+    let dir = ruchy5_support::scratch("ruchy5-self-check-cases");
+    let kept = Path::new(ruchy5_support::TESTS).join("ruchy5_self_check/cases");
+    let mut files: Vec<_> = std::fs::read_dir(kept)
+        .expect("case folder")
+        .map(|entry| entry.expect("case").path())
+        .collect();
+    files.sort();
+    let read = |f| std::fs::read_to_string(f).expect("read case");
+    let all: Vec<String> = files.iter().map(read).collect();
+    with_real_tools(|tools| report("kept cases", &dir, &run_all(tools, &dir, &all)));
 }
 
 #[test]
