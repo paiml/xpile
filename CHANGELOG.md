@@ -3573,8 +3573,8 @@ The main shapes; each refusal names itself when it happens.
   fields, `set[float]`, tuple dict keys, `str(float)`, `list(d)` in a module
   that removes keys or builds a set, and `round` to digits.
 - **Lean:** non-Python sources, division unless the divisor is a provably
-  non-zero literal, and among others `while`, `print`, `break`, early return
-  and in-place mutation.
+  non-zero literal, every `while` but a single one right before `return name`,
+  and among others `print`, `break`, early return and in-place mutation.
 - **Inputs:** Ruchy, Makefile and Dockerfile have no parser.
 - **Shell:** here-documents, `;&`, `;;&` and `case` nested in a loop or `if`.
   Some shell operators are accepted unmodelled (XPILE-SHELLPASS-001).
