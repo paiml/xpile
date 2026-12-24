@@ -5,6 +5,8 @@
 //! the FFI manifest, and the oracle. A [`TranspileSession`] is the
 //! lifetime boundary for a single transpile invocation.
 
+mod ruchy_route;
+
 use std::sync::Arc;
 use xpile_agent::Session as AgentSession;
 use xpile_backend::Backend;
@@ -95,7 +97,7 @@ pub fn default_session() -> TranspileSession {
 
     // Code lane: backends
     s.register_backend(Arc::new(xpile_rust_codegen::RustBackend));
-    s.register_backend(Arc::new(xpile_ruchy_codegen::RuchyBackend));
+    s.register_backend(Arc::new(ruchy_route::RuchyRoute));
     s.register_backend(Arc::new(xpile_ptx_codegen::PtxBackend::new()));
     s.register_backend(Arc::new(xpile_wgsl_codegen::WgslBackend::new()));
     // PMAT-960: SPIR-V emit — the native Vulkan IR lane. REUSES the WGSL

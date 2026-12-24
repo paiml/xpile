@@ -72,8 +72,7 @@ pub enum Target {
 pub enum Profile {
     /// meta-HIR normalized for Rust emission (default for most targets).
     RustOut,
-    /// meta-HIR normalized for Ruchy emission (pipeline operator
-    /// reconstructed at emission time).
+    /// Under [`Target::Ruchy`], the Ruchy 5 writer.
     RuchyOut,
 }
 
