@@ -1,7 +1,8 @@
-//! Self-check of the Ruchy 5 writer: the numbers and expressions that its
-//! programs will use, each of which xpile must read or refuse by name.
+//! Self-check of the Ruchy 5 writer: programs written from a seed,
+//! each of which the writer must translate or refuse by name.
 
 mod expr;
+mod make;
 mod values;
 
 use std::path::Path;
@@ -11,6 +12,11 @@ use xpile_frontend::Frontend;
 /// The one refusal a run accepts: the writer cannot trust such a literal.
 const ACCEPTED: &str = "a returned float literal of 2^53 or more";
 
+fn programs(seed: u64, n: usize) -> Vec<String> {
+    let mut r = Rng(seed);
+    (0..n).map(|_| make::next(&mut r)).collect()
+}
+
 /// The Ruchy 5 text of the functions, or why xpile refuses them.
 fn translate(python: &str) -> Result<String, String> {
     let f = python.split("\ndef main():").next().unwrap_or_default();
@@ -18,6 +24,19 @@ fn translate(python: &str) -> Result<String, String> {
     let module = lowered.map_err(|e| e.to_string())?;
     let functions = xpile_ruchy5_codegen::lower_module(&module)?;
     Ok(xpile_ruchy5_codegen::print(&functions))
+}
+
+#[test]
+fn a_seed_gives_the_same_programs_and_xpile_reads_them() {
+    let (one, two) = (programs(7, 300), programs(7, 300));
+    assert_eq!(one, two);
+    assert_ne!(one, programs(8, 300));
+    let refused: Vec<String> = one.iter().filter_map(|p| translate(p).err()).collect();
+    assert!(
+        refused.iter().all(|why| why.contains(ACCEPTED)),
+        "{refused:?}"
+    );
+    assert!(refused.len() < 30, "{refused:?}");
 }
 
 #[test]
