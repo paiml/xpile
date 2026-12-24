@@ -7,7 +7,7 @@
   *equations*; this file carries the *theorems* that discharge them.
 
   Cross-references:
-    * Code lane:   crates/bashrs-frontend/src/lib.rs (Stmt::Cmd lower)
+    * Code lane:   crates/bashrs-frontend/src/flat.rs (Stmt::Cmd lower)
                    crates/bashrs-backend/src/lib.rs (Cmd / Pipeline emit)
     * Contract:    contracts/bashrs-posix-idempotence-v1.yaml
     * Citation:    every bashrs-emitted shell file carries
