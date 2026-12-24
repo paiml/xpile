@@ -122,7 +122,8 @@ the release pre-flight is where the ones CI cannot arm get armed.
 | `XPILE_REQUIRE_WASM_RUNTIME` | `.github/workflows/ci.yml` (`workspace-test`, REQUIRED) | already enforced per-PR |
 | `XPILE_REQUIRE_KANI` | `.github/workflows/ci.yml` (`kani`, advisory) | already armed in CI |
 | `XPILE_REQUIRE_DENY` | `.github/workflows/ci.yml` (`license-scan`, advisory) | already armed in CI |
-| `XPILE_REQUIRE_CC` | this pre-flight | **blocking** |
+| `XPILE_REQUIRE_PYTHON` | `.github/workflows/ci.yml` (`workspace-test`, REQUIRED) and this pre-flight | **blocking** |
+| `XPILE_REQUIRE_CC` | `.github/workflows/ci.yml` (`workspace-test`, REQUIRED) and this pre-flight | **blocking** |
 | `XPILE_REQUIRE_SH` | this pre-flight | **blocking** |
 | `XPILE_REQUIRE_RUCHY` | this pre-flight | **blocking** |
 | `XPILE_REQUIRE_CHANGELOG_HISTORY` | this pre-flight | **blocking** |
@@ -133,7 +134,7 @@ the release pre-flight is where the ones CI cannot arm get armed.
 Run from a checkout **at the tag** (§4 step 3), with `git` history present:
 
 ```bash
-XPILE_REQUIRE_WASM_RUNTIME=1 \
+XPILE_REQUIRE_WASM_RUNTIME=1 XPILE_REQUIRE_PYTHON=1 \
 XPILE_REQUIRE_CC=1 \
 XPILE_REQUIRE_SH=1 \
 XPILE_REQUIRE_RUCHY=1 \
@@ -144,7 +145,7 @@ XPILE_REQUIRE_CHANGELOG_HISTORY=1 \
 Unpiped. A non-zero exit is abort rule **A1**.
 
 `XPILE_REQUIRE_RUCHY` needs `ruchy` on `PATH` and `XPILE_REQUIRE_CC` needs a
-real `cc`/`gcc` — note that an interactive shell aliasing `cc` to something
+real `cc` (`gcc` alone is not enough) — note that an interactive shell aliasing `cc` to something
 else does not satisfy the second; the witness resolves the binary, not the
 alias. If a tool is genuinely unavailable on the release host, that is a
 **host** defect: fix the host, do not drop the flag. Dropping the flag is the
