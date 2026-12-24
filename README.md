@@ -5,7 +5,7 @@ entrypoints: [crates/xpile/src/main.rs]
 ---
 
 <p align="center">
-  <img src="docs/assets/hero.svg" alt="xpile architecture: a code lane (Python, C, Shell, WebAssembly → meta-HIR → Rust, Ruchy, PTX, WGSL, SPIR-V, WebAssembly, Lean 4, Shell, forjar) and a proof lane (LaTeX → contracts (YAML) → Lean 4 thm, LaTeX), whose two contract backends are registered scaffolds that render nothing yet" width="100%"/>
+  <img src="https://raw.githubusercontent.com/paiml/xpile/main/docs/assets/hero.svg" alt="xpile architecture: a code lane (Python, C, Shell, WebAssembly → meta-HIR → Rust, Ruchy, PTX, WGSL, SPIR-V, WebAssembly, Lean 4, Shell, forjar) and a proof lane (LaTeX → contracts (YAML) → Lean 4 thm, LaTeX), whose two contract backends are registered scaffolds that render nothing yet" width="100%"/>
 </p>
 
 # xpile
@@ -56,7 +56,7 @@ contract it satisfies (`// xpile-contract: C-PY-INT-ARITH`). An `i64` overflow
 silently — CPython's `int` is unbounded, so wrapping would be a wrong answer.
 
 That transcript is not pasted, it is gated.
-[`crates/xpile/tests/readme_quickstart_witness.rs`](crates/xpile/tests/readme_quickstart_witness.rs)
+[`crates/xpile/tests/readme_quickstart_witness.rs`](https://github.com/paiml/xpile/blob/main/crates/xpile/tests/readme_quickstart_witness.rs)
 parses the two blocks above out of *this file*, runs the real binary on that
 source, checks the emit matches what is printed here, compiles it with
 `rustc -O`, asserts `factorial(10) == 3628800`, and asserts `factorial(21)`
@@ -192,7 +192,7 @@ lane that IS load-bearing today is the Lean *theorem* substrate under
 
 ## Contracts
 
-xpile carries <!-- CONTRACT_COUNT_START -->36<!-- CONTRACT_COUNT_END --> contracts under [`contracts/`](contracts/), counted by `pv-readme` from the YAML files `pv` walks.
+xpile carries <!-- CONTRACT_COUNT_START -->36<!-- CONTRACT_COUNT_END --> contracts under [`contracts/`](https://github.com/paiml/xpile/tree/main/contracts/), counted by `pv-readme` from the YAML files `pv` walks.
 
 Every emittable construct is anchored to a contract in [`contracts/`](https://github.com/paiml/xpile/tree/main/contracts/),
 validated on every commit by `pv lint contracts/`. Each contract carries a Lean
@@ -213,8 +213,8 @@ $ ls contracts/*.yaml   # the substrate those totals are computed over
 Full detail — the contract taxonomy, quorum strata, and the "Diamond" theorem
 depth program — lives in the specification, not this README:
 
-> **Spec:** [`docs/specifications/xpile-spec.md`](docs/specifications/xpile-spec.md) ·
-> **Adversarial audit:** [`docs/specifications/audit-design.md`](docs/specifications/audit-design.md)
+> **Spec:** [`docs/specifications/xpile-spec.md`](https://github.com/paiml/xpile/blob/main/docs/specifications/xpile-spec.md) ·
+> **Adversarial audit:** [`docs/specifications/audit-design.md`](https://github.com/paiml/xpile/blob/main/docs/specifications/audit-design.md)
 
 ## Workspace
 
@@ -276,11 +276,11 @@ cargo test --workspace
 Two jobs are merge-blocking: **`gate`** (the checklist above minus tests) and
 **`workspace-test`** (the full suite, including the execution witnesses). The
 other six — `kani`, `lake-build`, `docs`, `wasi`, `lean-models`,
-`shader-validate` — run on every PR and go red on a real regression, but are
+`shader-validate` — run nightly and on manual dispatch, and are
 **advisory**: they do not block a merge. Notably that includes the proof lane,
 so a failing Kani harness or Lean build is visible without being blocking; see
-[`docs/status/enforcement-handoff.md`](docs/status/enforcement-handoff.md) §2.
-Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+[`docs/status/enforcement-handoff.md`](https://github.com/paiml/xpile/blob/main/docs/status/enforcement-handoff.md) §2.
+Workflow: [`.github/workflows/ci.yml`](https://github.com/paiml/xpile/blob/main/.github/workflows/ci.yml).
 
 ## Install
 
@@ -321,7 +321,7 @@ By default, every emitted construct is annotated with its `// xpile-contract:`
 citations across the applicable taxonomy layers (L1 semantics, L2 translation,
 L4 hybrid, L5 compile) — on every backend. Pass `--contracts off` for
 annotation-free output; the library equivalent is
-[`xpile_backend::strip_contract_citations`](crates/xpile-backend/src/lib.rs).
+[`xpile_backend::strip_contract_citations`](https://github.com/paiml/xpile/blob/main/crates/xpile-backend/src/lib.rs).
 
 ### Universal binary
 
@@ -367,4 +367,4 @@ Full CLI reference and tutorials: **<https://paiml.github.io/xpile/>**.
 
 ## License
 
-MIT OR Apache-2.0. See [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).
+MIT OR Apache-2.0. See [`LICENSE-MIT`](https://github.com/paiml/xpile/blob/main/LICENSE-MIT) and [`LICENSE-APACHE`](https://github.com/paiml/xpile/blob/main/LICENSE-APACHE).
