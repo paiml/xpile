@@ -43,9 +43,9 @@
 //! the workspace table itself — the inheritance only flows workspace → member),
 //! so the number is necessarily duplicated and can only be kept honest by a
 //! gate. That is `every_workspace_path_dep_matches_the_workspace_version`
-//! below. **A release version bump must therefore edit all 35 occurrences**
-//! (`[workspace.package] version` + 34 path-deps), not just line 43; this gate
-//! is what turns forgetting the other 34 into a red PR instead of a skewed
+//! below. **A release version bump must therefore edit all 36 occurrences**
+//! (`[workspace.package] version` + 35 path-deps), not just line 43; this gate
+//! is what turns forgetting the other 35 into a red PR instead of a skewed
 //! publish.
 //!
 //! Residual, disclosed rather than fixed: the requirement is still a caret, so
@@ -255,7 +255,7 @@ xpile-noversion = { path = "crates/xpile-noversion" }
 
 /// `declared_version` must key on a standalone `version`, never the tail of
 /// `rust-version`. A boundary bug here would read `1.93` as the workspace
-/// version and then flag all 34 real deps, or read a dep's `rust-version` and
+/// version and then flag all 35 real deps, or read a dep's `rust-version` and
 /// flag it spuriously.
 #[test]
 fn declared_version_ignores_hyphenated_lookalike_keys() {
@@ -279,7 +279,7 @@ fn declared_version_ignores_hyphenated_lookalike_keys() {
 // no sibling `[patch.crates-io]` path-override … can satisfy a dependency the
 // real crates.io registry could not"), `docs/RELEASE.md` §3, and the
 // `XPILE-CLEANROOM-001` row in `docs/status/enforcement-handoff.md`. It is the
-// isolation guarantee under which an irreversible 31-crate publish is
+// isolation guarantee under which an irreversible 32-crate publish is
 // pre-flighted, and NO gate in this repository had ever read it.
 //
 // MEASURED, three arms, fresh empty `CARGO_HOME` + `--offline` throughout:
