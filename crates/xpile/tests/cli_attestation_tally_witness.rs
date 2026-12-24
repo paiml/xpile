@@ -29,10 +29,8 @@
 //! The properties held here:
 //!
 //!   (1) a mention in the preamble adds NO work item, prints no nameless
-//!       bullet, and is DISCLOSED rather than dropped — dropping it would
-//!       lower the mention COUNT that `xpile quorum` scores the Extrinsic
-//!       stratum from (main.rs, `row.extrinsic = scan_roadmap_for_id(..).len()`),
-//!       trading one wrong number for another;
+//!       bullet, and is DISCLOSED rather than dropped; it is no Extrinsic vote
+//!       in `xpile quorum`, and a contract named only there is `unattested`;
 //!   (2) a quoted work-item id survives as data and the payload parses;
 //!   (3) on the LIVE corpus, every contract's reported work-item tally equals
 //!       an INDEPENDENT reference computed with a real YAML parser
@@ -113,14 +111,14 @@ fn a_preamble_mention_adds_no_work_item_and_prints_no_nameless_bullet() {
     std::fs::write(
         &roadmap,
         "strategic_goals:\n  note: mentions C-FOO in the preamble\n\
-         roadmap:\n- id: PMAT-1\n  title: unrelated\n",
+         roadmap:\n- id: PMAT-1\n  title: about C-FOO\n",
     )
     .expect("write roadmap");
 
     let text = run_attestations(&roadmap, &dir.join("contracts"), false);
     assert!(
-        text.contains("0 work item(s)"),
-        "ZERO work items mention C-FOO; the preamble is not one. Got:\n{text}"
+        text.contains("1 work item(s)"),
+        "ONE work item mentions C-FOO; the preamble is not one. Got:\n{text}"
     );
     // The nameless bullet the phantom printed. `      - ` with nothing after
     // it is the exact line shape; match it as a whole line.
@@ -132,12 +130,10 @@ fn a_preamble_mention_adds_no_work_item_and_prints_no_nameless_bullet() {
     assert!(
         text.contains("outside every work item"),
         "the preamble mention must be disclosed rather than silently \
-         discarded — `xpile quorum` scores the Extrinsic stratum from the \
-         mention COUNT, so dropping it would move a different number. \
-         Got:\n{text}"
+         discarded. Got:\n{text}"
     );
     assert!(
-        text.contains("1 total mention(s)"),
+        text.contains("2 total mention(s)"),
         "the mention itself is real and must still be counted:\n{text}"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -151,7 +147,7 @@ fn a_preamble_mention_is_reported_as_null_not_empty_string() {
     std::fs::write(
         &roadmap,
         "strategic_goals:\n  note: mentions C-FOO in the preamble\n\
-         roadmap:\n- id: PMAT-1\n  title: unrelated\n",
+         roadmap:\n- id: PMAT-1\n  title: about C-FOO\n",
     )
     .expect("write roadmap");
 
@@ -160,17 +156,58 @@ fn a_preamble_mention_is_reported_as_null_not_empty_string() {
         .unwrap_or_else(|e| panic!("--json payload is not JSON: {e}\n{raw}"));
     let c = &v["contracts"][0];
     assert_eq!(c["id"], "C-FOO");
-    assert_eq!(c["mention_count"], 1, "the mention is retained");
+    assert_eq!(c["mention_count"], 2, "the preamble mention is retained");
     assert_eq!(
         c["work_items"],
-        serde_json::json!([]),
-        "no work item attests C-FOO; pre-PMAT-1390 this was [\"\"]"
+        serde_json::json!(["PMAT-1"]),
+        "only PMAT-1 attests C-FOO; pre-PMAT-1390 \"\" did too"
     );
     assert_eq!(c["preamble_mentions"], 1);
     assert!(
         c["mentions"][0]["work_item"].is_null(),
         "a mention with no enclosing work item reports null, not \"\""
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Property (1), agreement half: `quorum` and `attestations` count the same
+/// votes. A preamble mention is none; the same id in a work item is one.
+#[test]
+fn a_preamble_only_contract_has_no_extrinsic_vote_and_is_unattested() {
+    let dir = scratch("preamble-only");
+    let contracts = dir.join("contracts");
+    let roadmap = dir.join("roadmap.yaml");
+    for (body, votes, unattested) in [
+        (
+            "strategic_goals:\n  note: C-FOO\n",
+            0usize,
+            serde_json::json!(["C-FOO"]),
+        ),
+        (
+            "roadmap:\n- id: PMAT-1\n  title: C-FOO\n",
+            1,
+            serde_json::json!([]),
+        ),
+    ] {
+        std::fs::write(&roadmap, body).expect("write roadmap");
+        let out = Command::new(bin())
+            .args(["quorum", "--json", "--roadmap"])
+            .arg(&roadmap)
+            .arg("--contracts-dir")
+            .arg(&contracts)
+            .output()
+            .expect("run xpile quorum");
+        let q: serde_json::Value =
+            serde_json::from_slice(&out.stdout).expect("quorum --json is JSON");
+        assert_eq!(q["contracts"][0]["extrinsic"], votes, "{body}");
+
+        let raw = run_attestations(&roadmap, &contracts, true);
+        let a: serde_json::Value = serde_json::from_str(&raw).expect("attestations JSON");
+        assert_eq!(a["unattested"], unattested, "{body}");
+        // Leaving the attested list does not hide the mention.
+        let disclosed = a["preamble_only"].as_array().expect("preamble_only");
+        assert_eq!(disclosed.len(), 1 - votes, "{body}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
