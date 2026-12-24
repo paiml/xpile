@@ -1,0 +1,14 @@
+def f(a: int) -> int:
+    return (a + 9007199254740993)
+def g(a: int) -> int:
+    b: int = 9223372036854775807
+    b += a
+    return b
+def h(a: int) -> int:
+    return (a - (-9223372036854775808))
+def main():
+    for s in [(0,), ((-1),), ((-2147483649),)]:
+        print(f(*s))
+        print(g((-1)))
+        print(h((-1)))
+# ruchy5: def main : (Int, Int, Int, Int, Int, Int, Int, Int, Int) := (f 0, g (-1), h (-1), f (-1), g (-1), h (-1), f (-2147483649), g (-1), h (-1))

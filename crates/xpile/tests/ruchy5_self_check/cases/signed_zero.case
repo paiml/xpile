@@ -1,0 +1,8 @@
+def f(a: int, x: float) -> float:
+    y: float = (x * 0.0)
+    y = (y - ((- x) * 0.0))
+    return y
+def main():
+    for s in [(1, (-1.5)), (1, 0.0), (1, (-0.0))]:
+        print(f(*s))
+# ruchy5: def main : (f64, f64, f64) := (f 1 (-1.5), f 1 0.0, f 1 (-0.0))

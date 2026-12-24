@@ -1,0 +1,9 @@
+def f(x: float, y: float) -> bool:
+    return (not (x < y))
+def g(x: float, y: float) -> bool:
+    return (x == x)
+def main():
+    for s in [(float('nan'), 1.0), (2.0, 1.0), (1.0, 2.0)]:
+        print(f(*s))
+        print(g(*s))
+# ruchy5: def main : (Bool, Bool, Bool, Bool, Bool, Bool) := (f (0.0 / 0.0) 1.0, g (0.0 / 0.0) 1.0, f 2.0 1.0, g 2.0 1.0, f 1.0 2.0, g 1.0 2.0)
