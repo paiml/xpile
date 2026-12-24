@@ -28,6 +28,7 @@ xpile-wasm-frontend = { workspace = true }
 
 # Code lane: backend stubs (registered by default_session)
 xpile-ruchy-codegen = { workspace = true }
+xpile-ruchy5-codegen = { workspace = true }
 xpile-ptx-codegen   = { workspace = true }
 xpile-wgsl-codegen  = { workspace = true }
 xpile-spirv-codegen = { workspace = true }

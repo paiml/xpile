@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Ruchy backend stub — lowers meta-HIR to Ruchy source. The Profile::RuchyOut path reconstructs the pipeline operator at emission. Phase 4."
+description = "Ruchy backend stub — lowers meta-HIR to Ruchy source. Phase 4."
 
 [dependencies]
 xpile-backend  = { workspace = true }

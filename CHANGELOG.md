@@ -13,6 +13,7 @@ Work merged after the `v0.1.619` tag is cut lands here.
 
 - New crate `xpile-ruchy5-codegen`: syntax tree and printer, on no command-line target.
 - It lowers straight-line number functions of a Python module; the rest is refused by name.
+- `Profile::RuchyOut` on the Ruchy backend selects it, for library callers only.
 
 ### The `[0.1.619]` section is opened by the version bump (Refs #2124, PMAT-1496)
 

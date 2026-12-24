@@ -80,11 +80,11 @@ Same constraints as `Frontend`. Both traits compose at the session level: a sess
 ```rust
 pub enum Profile {
     RustOut,    // meta-HIR normalized for Rust emission (default)
-    RuchyOut,   // meta-HIR normalized for Ruchy emission (pipelines reconstructed)
+    RuchyOut,   // under Target::Ruchy, the Ruchy 5 writer
 }
 ```
 
-The profile is selected by `xpile-core` based on the chosen backend and applied during a normalization pass *before* `lower()` runs. Backends do not branch on profile internally — they see meta-HIR already normalized for their target. This keeps each `Backend` implementation single-purpose.
+The caller sets the profile. The registered Ruchy backend branches on it: `RustOut` goes to the older writer, `RuchyOut` to the Ruchy 5 writer. The other backends do not read it.
 
 ## Hardware profile
 
