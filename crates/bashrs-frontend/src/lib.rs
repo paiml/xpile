@@ -133,6 +133,7 @@ fn refuse_build_driver_dialect(path: &Path) -> Result<(), FrontendError> {
 
 /// Lower the trimmed logical lines of a script, in order.
 fn lower_lines(trimmed_lines: &[&str]) -> Result<Vec<Stmt>, FrontendError> {
+    let mut trimmed_lines = trimmed_lines.to_vec();
     let mut stmts: Vec<Stmt> = Vec::new();
     let mut i = 0;
     while i < trimmed_lines.len() {
@@ -143,7 +144,7 @@ fn lower_lines(trimmed_lines: &[&str]) -> Result<Vec<Stmt>, FrontendError> {
             i += 1;
             continue;
         }
-        let (stmt, next) = lower_line_at(trimmed_lines, i)?;
+        let (stmt, next) = lower_line_at(&mut trimmed_lines, i)?;
         stmts.extend(stmt);
         i = next;
     }
@@ -151,12 +152,16 @@ fn lower_lines(trimmed_lines: &[&str]) -> Result<Vec<Stmt>, FrontendError> {
 }
 
 /// The statement that starts at `trimmed_lines[i]`, a line that is
-/// neither blank nor a comment, and the index of the line just past it.
-fn lower_line_at(trimmed_lines: &[&str], i: usize) -> Result<(Option<Stmt>, usize), FrontendError> {
+/// neither blank nor a comment, and the index of the line to read next.
+fn lower_line_at(
+    trimmed_lines: &mut [&str],
+    i: usize,
+) -> Result<(Option<Stmt>, usize), FrontendError> {
     let line = trimmed_lines[i];
     if matches!(first_word(line), "for" | "while" | "until" | "if") {
-        let (block_stmt, next) = parse_block(trimmed_lines, i)?;
-        return Ok((Some(block_stmt), next));
+        let (block_stmt, close_line, rest) = parse_block(trimmed_lines, i)?;
+        trimmed_lines[close_line] = rest;
+        return Ok((Some(block_stmt), close_line));
     }
     // PMAT-1285: a top-level `case WORD in … esac`. It needs raw
     // lines (the `;`-segment split would mangle arm `;;`), so it
@@ -2213,7 +2218,7 @@ for i in 1 2 3; do
 
     #[test]
     fn parse_and_lower_refuses_done_with_trailing_content() {
-        // `done > file` / `done; echo x` (redirect or chained command
+        // `done > file` / `done && x` (redirect or chained command
         // after `done`) is out of slice-1 scope — refuse rather than
         // drop the trailing construct.
         let err = BashrsFrontend
