@@ -3,7 +3,7 @@
 
 use crate::flat::lower_flat_line;
 use crate::keywords::{control_flow_keyword, first_word};
-use crate::segments::collect_block_region;
+use crate::segments::{block_closer, collect_block_region};
 use crate::tokenizer::{tokenize_line, RawToken};
 use crate::words::{is_posix_identifier, lower_raw_token};
 use xpile_frontend::FrontendError;
@@ -121,15 +121,18 @@ fn parse_loop_header(header: &str) -> Result<LoopKind, FrontendError> {
 /// line `start` — a `for`/`while`/`until` loop or an `if` conditional.
 /// Collects the block region (depth-matched through its `done`/`fi`) and
 /// parses it — including any NESTED blocks in the body — returning the
-/// built `Stmt` and the index of the LINE just past the terminator.
-pub(crate) fn parse_block(lines: &[&str], start: usize) -> Result<(Stmt, usize), FrontendError> {
-    let (segs, next_line) = collect_block_region(lines, start)?;
+/// built `Stmt`, the terminator's LINE index and the line text after it.
+pub(crate) fn parse_block<'a>(
+    lines: &[&'a str],
+    start: usize,
+) -> Result<(Stmt, usize, &'a str), FrontendError> {
+    let (segs, close_line, rest) = collect_block_region(lines, start)?;
     let (stmt, _seg_end) = if first_word(&segs[0]) == "if" {
         parse_if_at(&segs, 0)?
     } else {
         parse_loop_at(&segs, 0)?
     };
-    Ok((stmt, next_line))
+    Ok((stmt, close_line, rest))
 }
 
 /// PMAT-1281: parse a sequence of command-position segments (from
@@ -151,11 +154,11 @@ pub(crate) fn parse_segment_seq<'a>(
     while i < segs.len() {
         let seg = &segs[i];
         let fw = first_word(seg);
+        refuse_trailing_content(seg)?;
         // A terminator keyword ends this sequence; return WITHOUT
         // consuming it (the caller consumes / dispatches). For block
         // closers (`done`/`fi`) require no trailing content.
         if terminators.contains(&fw) {
-            refuse_trailing_content(fw, seg)?;
             return Ok((stmts, i, Some(fw)));
         }
         let (stmt, next) = parse_segment_at(segs, i)?;
@@ -172,8 +175,8 @@ pub(crate) fn parse_segment_seq<'a>(
 }
 
 /// A block closer (`done`/`fi`) must be the whole segment.
-fn refuse_trailing_content(fw: &str, seg: &str) -> Result<(), FrontendError> {
-    if (fw == "done" || fw == "fi") && seg != fw {
+pub(crate) fn refuse_trailing_content(seg: &str) -> Result<(), FrontendError> {
+    if let Some((fw, _)) = block_closer(seg).filter(|(_, after)| !after.is_empty()) {
         return Err(FrontendError::Parse(format!(
             "bashrs-frontend: `{fw}` has trailing content `{seg}` \
                      (redirects / chained commands after `{fw}` are not supported); \

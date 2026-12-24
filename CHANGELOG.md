@@ -38,6 +38,7 @@ Work merged after the `v0.1.619` tag is cut lands here.
 - Docs: README rewrite, shape and links (#2201, #2212, #2260, #2281); crate,
   spec and test comments corrected to match the code (#2255 and others).
 - Tests: 193 commits since the bump have a `test` subject.
+- Shell input: text after a closing `done` or `fi` is lowered or refused, not dropped (#2472).
 
 ### A roadmap preamble mention is no longer an Extrinsic vote (Refs #2124, PMAT-1390)
 

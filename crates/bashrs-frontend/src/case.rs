@@ -200,6 +200,6 @@ fn parse_case_arm(chunk: &str) -> Result<CaseArm, FrontendError> {
     // Arm body — parsed through the shared recursive segment parser
     // (so a nested loop / conditional in the arm composes; a nested
     // `case` refuses).
-    let (body, _end, _term) = parse_segment_seq(&segments_of(body_text), 0, &[])?;
+    let (body, _end, _term) = parse_segment_seq(&segments_of(body_text)?, 0, &[])?;
     Ok(CaseArm { patterns, body })
 }
