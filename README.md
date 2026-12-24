@@ -218,7 +218,7 @@ depth program — lives in the specification, not this README:
 
 ## Workspace
 
-31 crates. The core pipeline:
+32 crates. The core pipeline:
 
 ```
 crates/
@@ -234,6 +234,7 @@ crates/
 │
 ├── xpile-rust-codegen/        Rust         — full emission
 ├── xpile-ruchy-codegen/       Ruchy        — full emission
+├── xpile-ruchy5-codegen/      Ruchy 5      — syntax tree and printer, no lane yet
 ├── xpile-wasm-codegen/        WebAssembly  — native linear-memory runtime
 ├── bashrs-backend/            Shell        — POSIX round-trip
 ├── xpile-ptx-codegen/         PTX          ┐

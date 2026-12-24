@@ -57,7 +57,7 @@ in either direction.
 
 ## Workspace crates
 
-xpile is structured as a 31-crate workspace, published to crates.io as
+xpile is structured as a 32-crate workspace, published to crates.io as
 one lockstep batch — every member carries the same version as the
 `xpile` CLI. To use a sub-crate as a library:
 

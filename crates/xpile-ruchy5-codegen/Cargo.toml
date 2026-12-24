@@ -1,0 +1,9 @@
+[package]
+name = "xpile-ruchy5-codegen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "A small syntax tree for Ruchy 5 and its printer. No backend uses it yet."
