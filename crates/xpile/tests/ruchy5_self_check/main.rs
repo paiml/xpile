@@ -1,16 +1,22 @@
-//! Self-check of the Ruchy 5 writer: programs written from a seed,
-//! each of which the writer must translate or refuse by name.
+//! Self-check of the Ruchy 5 writer: programs written from a seed, and the
+//! comparison of what CPython and Ruchy 5 print for them, by bits.
 
 mod expr;
 mod make;
+#[allow(dead_code)]
+#[path = "../ruchy5_support/mod.rs"]
+mod ruchy5_support;
 mod values;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use values::{Rng, Ty, V};
 use xpile_frontend::Frontend;
 
 /// The one refusal a run accepts: the writer cannot trust such a literal.
 const ACCEPTED: &str = "a returned float literal of 2^53 or more";
+/// Of 100 programs at least this many must be compared.
+const FLOOR: usize = 90;
 
 fn programs(seed: u64, n: usize) -> Vec<String> {
     let mut r = Rng(seed);
@@ -26,6 +32,104 @@ fn translate(python: &str) -> Result<String, String> {
     Ok(xpile_ruchy5_codegen::print(&functions))
 }
 
+/// Equal keys are equal bits; every NaN is one.
+fn key(ty: &str, value: &str) -> String {
+    match value.parse::<f64>() {
+        Ok(v) if ty == "f64" && !v.is_nan() => format!("{:016x}", v.to_bits()),
+        _ => value.to_lowercase(),
+    }
+}
+
+fn keys<'a>(types: &[&str], values: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let typed = values.enumerate();
+    typed
+        .map(|(i, v)| key(types.get(i).unwrap_or(&""), v))
+        .collect()
+}
+
+/// What `ruchy_run` returns.
+type Ran = Result<Result<String, String>, String>;
+
+/// The two runners, so that a test can stand in for either.
+struct Tools<'a> {
+    cpython: &'a mut dyn FnMut(&str) -> Result<String, String>,
+    ruchy: &'a mut dyn FnMut(&Path) -> Ran,
+}
+
+/// `Ok((n, None))` is `n` equal values, `Ok((n, Some(..)))` a difference,
+/// `Err` not compared. A difference is saved in `dir`: the module itself.
+type Checked = Result<(usize, Option<String>), String>;
+
+fn check(tools: &mut Tools, dir: &Path, name: &str, python: &str) -> Checked {
+    let written = translate(python).map_err(|why| format!("refused: {why}"))?;
+    let main = python.split("# ruchy5: ").nth(1).ok_or("no ruchy5 line")?;
+    let types = main.split_once('(').and_then(|t| t.1.split_once(')'));
+    let types: Vec<&str> = types.ok_or("no types")?.0.split(", ").collect();
+    let file = dir.join(name).with_extension("ruchy");
+    std::fs::write(&file, format!("{written}\n{main}")).map_err(|e| e.to_string())?;
+    let want = (tools.cpython)(python).map_err(|why| format!("CPython: {why}"))?;
+    let want = keys(&types, want.lines());
+    if want.len() != types.len() {
+        let (got, all) = (want.len(), types.len());
+        return Err(format!("CPython: {got} values where {all} are needed"));
+    }
+    let what = match (tools.ruchy)(&file)? {
+        Err(fault) => format!("Ruchy {fault}"),
+        Ok(out) => {
+            let got = keys(&types, out.trim_matches(['(', ')']).split(", "));
+            if got == want {
+                std::fs::remove_file(file).map_err(|e| e.to_string())?;
+                return Ok((want.len(), None));
+            }
+            let at = (0..want.len()).find(|i| got.get(*i) != want.get(*i));
+            let at = at.unwrap_or(want.len());
+            let (w, g) = (want.get(at), got.get(at));
+            format!(
+                "value {} ({:?}): CPython {w:?}, Ruchy {g:?}",
+                at + 1,
+                types.get(at)
+            )
+        }
+    };
+    std::fs::write(file.with_extension("case"), python).map_err(|e| e.to_string())?;
+    Ok((want.len(), Some(what)))
+}
+
+/// Prints the counts. Red when anything differs, when a program was not
+/// compared for another reason than [`ACCEPTED`], or too few were compared.
+fn report(title: &str, dir: &Path, results: &[Checked]) {
+    let (mut compared, mut values, mut differ) = (0, 0, Vec::new());
+    let mut other = BTreeMap::new();
+    for (i, result) in results.iter().enumerate() {
+        match result {
+            Ok((n, what)) => {
+                compared += 1;
+                values += n;
+                differ.extend(what.as_ref().map(|w| (i + 1, w)));
+            }
+            Err(why) => *other.entry(why.as_str()).or_insert(0) += 1,
+        }
+    }
+    let (all, different, first) = (results.len(), differ.len(), differ.first());
+    println!(
+        "self-check: {title}, programs {all}, compared {compared}, values {values}, \
+         different {different}, first at {:?}, not compared {other:?}",
+        first.map(|d| d.0)
+    );
+    let dir = dir.display();
+    assert!(first.is_none(), "cases saved in {dir}; first: {first:?}");
+    other.retain(|why, _| !(why.starts_with("refused: ") && why.contains(ACCEPTED)));
+    assert!(other.is_empty(), "not compared: {other:?}");
+    let enough = compared > 0 && compared * 100 >= all * FLOOR;
+    assert!(enough, "compared {compared} of {all}, fewer than {FLOOR}%");
+}
+
+fn run_all(tools: &mut Tools, dir: &Path, all: &[String]) -> Vec<Checked> {
+    let each = all.iter().enumerate();
+    each.map(|(i, python)| check(tools, dir, &format!("case{i}"), python))
+        .collect()
+}
+
 #[test]
 fn a_seed_gives_the_same_programs_and_xpile_reads_them() {
     let (one, two) = (programs(7, 300), programs(7, 300));
@@ -37,6 +141,16 @@ fn a_seed_gives_the_same_programs_and_xpile_reads_them() {
         "{refused:?}"
     );
     assert!(refused.len() < 30, "{refused:?}");
+}
+
+#[test]
+fn results_are_compared_by_bits() {
+    assert_ne!(key("f64", "0.0"), key("f64", "-0.0"));
+    assert_eq!(key("f64", "1e+21"), key("f64", "1e21"));
+    assert_eq!(key("f64", "nan"), key("f64", "NaN"));
+    assert_eq!(key("Bool", "True"), "true");
+    let (big, next) = ("9007199254740992", "9007199254740993");
+    assert_ne!(key("Int", big), key("Int", next));
 }
 
 #[test]
@@ -99,4 +213,65 @@ fn an_int_step_that_leaves_i64_is_seen() {
     let square = expr::Node::Op("*", vec![a.clone(), a]);
     assert_eq!(expr::eval(&[Ty::Int], &[3], &square), Some(Some(9)));
     assert_eq!(expr::eval(&[Ty::Int], &[i64::MAX], &square), None);
+}
+
+const ONE: &str = "def f(a: int) -> int:\n    return a\ndef main():\n    print(f(1))\n\
+                   # ruchy5: def main : (Int, Int) := (f 1, f 1)\n";
+
+/// Ten programs where CPython, or Ruchy 5, works once and then fails.
+fn stand_ins(python_fails: bool, ruchy_fails: bool) {
+    let (mut pythons, mut ruchys) = (0, 0);
+    let mut tools = Tools {
+        cpython: &mut |_| {
+            pythons += 1;
+            match pythons > 1 && python_fails {
+                true => Err("exit status: 139".into()),
+                false => Ok("1\n1".into()),
+            }
+        },
+        ruchy: &mut |_| {
+            ruchys += 1;
+            match ruchys > 1 && ruchy_fails {
+                true => Err("ruchy: time limit".into()),
+                false => Ok(Ok("(1, 1)".into())),
+            }
+        },
+    };
+    let dir = ruchy5_support::scratch(&format!("stand-ins-{python_fails}-{ruchy_fails}"));
+    let all = vec![ONE.to_string(); 10];
+    report("stand-ins", &dir, &run_all(&mut tools, &dir, &all));
+}
+
+#[test]
+fn stand_ins_that_always_work_are_green() {
+    stand_ins(false, false);
+}
+
+#[test]
+#[should_panic(expected = "exit status: 139")]
+fn a_cpython_that_fails_after_the_first_program_is_red() {
+    stand_ins(true, false);
+}
+
+#[test]
+#[should_panic(expected = "ruchy: time limit")]
+fn a_ruchy_that_hangs_after_the_first_program_is_red() {
+    stand_ins(false, true);
+}
+
+#[test]
+#[should_panic(expected = "compared 8 of 10")]
+fn too_few_compared_programs_are_red() {
+    let refused = Err(format!("refused: {ACCEPTED}"));
+    let mut results = vec![Ok((2, None)); 8];
+    results.extend([refused.clone(), refused]);
+    report("floor", Path::new("."), &results);
+}
+
+#[test]
+#[should_panic(expected = "not compared")]
+fn another_refusal_is_red() {
+    let mut results = vec![Ok((2, None)); 99];
+    results.push(Err("refused: `Block` has no Ruchy 5 form".into()));
+    report("refusal", Path::new("."), &results);
 }
