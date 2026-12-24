@@ -6310,7 +6310,7 @@ pub mod proof_seams {
         F64,
     }
 
-    /// [`super::c_int_lit_fits`] at the shipped width constant for `w`.
+    /// `super::c_int_lit_fits` at the shipped width constant for `w`.
     pub fn c_int_lit_fits(v: i64, w: CIntWidth) -> bool {
         let w = match w {
             CIntWidth::I32 => super::C_WIDTH_I32,
@@ -6323,7 +6323,7 @@ pub mod proof_seams {
         super::c_int_lit_fits(v, w)
     }
 
-    /// [`super::c_binop_is_modular`], unchanged.
+    /// `super::c_binop_is_modular`, unchanged.
     pub fn c_binop_is_modular(op: BinOp) -> bool {
         super::c_binop_is_modular(op)
     }

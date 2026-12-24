@@ -28189,12 +28189,12 @@ fn expr_kind(e: &Expr) -> &'static str {
 pub mod proof_seams {
     use xpile_meta_hir::BinOp;
 
-    /// [`super::align8`], unchanged.
+    /// `super::align8`, unchanged.
     pub fn align8(n: i32) -> i32 {
         super::align8(n)
     }
 
-    /// [`super::is_commutative_monoid_op`], unchanged.
+    /// `super::is_commutative_monoid_op`, unchanged.
     pub fn is_commutative_monoid_op(op: BinOp) -> bool {
         super::is_commutative_monoid_op(op)
     }

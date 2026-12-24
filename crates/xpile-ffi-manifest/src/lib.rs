@@ -1674,7 +1674,7 @@ pub fn resolve_boundary_to_langs(modules: &mut [Module]) {
 /// private scalar mappings they prove, re-exported unchanged. Not API.
 #[doc(hidden)]
 pub mod proof_seams {
-    /// The C ABI slot an FFI boundary type rides; see [`super::c_abi_type`].
+    /// The C ABI slot an FFI boundary type rides; see `super::c_abi_type`.
     pub fn c_abi_type(ty: &xpile_meta_hir::Type) -> Option<&'static str> {
         super::c_abi_type(ty)
     }
