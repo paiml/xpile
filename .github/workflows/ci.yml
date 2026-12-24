@@ -11,6 +11,10 @@ on:
     - cron: '23 6 * * *'
   workflow_dispatch:
 
+# The code of a pull request runs here: a job that needs to write says so itself.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
