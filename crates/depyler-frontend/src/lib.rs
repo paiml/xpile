@@ -26,6 +26,7 @@
 //!     propositional formulation; the `while` encoding shipped in
 //!     PMAT-010 via `partial def` threaded-state recursion.
 
+mod bound_names;
 mod dropped;
 pub use dropped::not_carried;
 
@@ -3238,6 +3239,9 @@ impl Frontend for PythonFrontend {
         // detection re-lexes the raw source. Applies to EVERY lane including
         // the WASM reference profile (its data segments are equally lossy).
         reject_lone_surrogate_literals(source)?;
+
+        // #2484: a name the module binds is not taken for the builtin.
+        bound_names::check(&suite)?;
 
         // PMAT-1071: EAGER generator lowering — rewrite each `def g() -> T:
         // … yield e …` (a function containing `yield`) into a list-BUILDING

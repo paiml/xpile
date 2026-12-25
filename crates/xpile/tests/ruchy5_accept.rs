@@ -190,6 +190,8 @@ fn what_the_reader_hides_is_refused_by_name() {
         let uses = "def g(a: int) -> int:\n    return round(a)\n";
         refused(&format!("{def}{uses}"), &own(n));
         refused(&format!("{uses}{def}"), &own(n));
+        assert!(xpile_core::not_carried(&format!("{def}{uses}")).is_some());
+        assert!(xpile_core::not_carried(&format!("{uses}{def}")).is_some());
         refused(&format!("def f({n}: int) -> int:\n    return 1\n"), &own(n));
         for line in [
             "{} = a",
