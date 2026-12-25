@@ -13,6 +13,9 @@ const RESERVED: &str = "abs aiter all anext any ascii bin bool breakpoint bytear
     property range repr reversed round set setattr slice sorted staticmethod str sum super tuple \
     type vars zip dataclass Enum";
 
+/// The modules whose attributes the reader reads by the module's name.
+const MODULES: [&str; 2] = ["math", "subprocess"];
+
 /// One walk, run twice: to collect what each scope binds, then to refuse.
 #[derive(Default)]
 struct Walk {
@@ -81,27 +84,42 @@ impl Walk {
         })
     }
 
-    /// An import under the thing's own name binds nothing new.
-    fn import(&mut self, alias: &ast::Alias, relative: bool) {
+    /// A name imported from a module under its own name binds nothing new. A
+    /// whole module does so only if the reader means that very module.
+    fn import(&mut self, alias: &ast::Alias, whole: bool, relative: bool) {
         let name = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
-        if relative || name != alias.name.as_str() {
+        let renamed = name != alias.name.as_str();
+        if relative || renamed || whole && !MODULES.contains(&name) {
             self.bind(name);
         }
     }
 
     fn refuse(&self, used: &ast::Expr) -> Result<(), String> {
-        let name = match used {
-            ast::Expr::Call(c) => return self.refuse(&c.func),
-            ast::Expr::Name(n) if self.checking => n.id.as_str(),
-            _ => return Ok(()),
-        };
-        if self.binds(name) && RESERVED.split_whitespace().any(|r| r == name) {
+        match used {
+            ast::Expr::Call(c) => self.refuse(&c.func),
+            ast::Expr::Name(n) if RESERVED.split_whitespace().any(|r| r == n.id.as_str()) => {
+                self.refuse_name(&n.id)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn refuse_name(&self, name: &str) -> Result<(), String> {
+        if self.checking && self.binds(name) {
             return Err(format!(
                 "the name `{name}`, which the reader can take for another, cannot be used here: \
                  this program binds it (or may, by a relative `import *`)"
             ));
         }
         Ok(())
+    }
+}
+
+fn type_param(p: &ast::TypeParam) -> &str {
+    match p {
+        ast::TypeParam::TypeVar(t) => &t.name,
+        ast::TypeParam::ParamSpec(t) => &t.name,
+        ast::TypeParam::TypeVarTuple(t) => &t.name,
     }
 }
 
@@ -129,7 +147,8 @@ impl Fold<R> for Walk {
                 self.fold(f.decorator_list.clone())?;
                 self.fold(f.args.clone())?;
                 self.fold(f.returns.clone())?;
-                self.scoped(false, params(&f.args), |w| w.fold(f.body.clone()).map(drop))?;
+                let names = params(&f.args).chain(f.type_params.iter().map(type_param));
+                self.scoped(false, names, |w| w.fold(f.body.clone()).map(drop))?;
             }
             ast::Stmt::ClassDef(c) => {
                 let mut uses = c.decorator_list.iter().chain(&c.bases);
@@ -145,10 +164,10 @@ impl Fold<R> for Walk {
                 let names = g.names.iter().map(ToString::to_string);
                 self.scopes[0].extend(names);
             }
-            ast::Stmt::Import(i) => i.names.iter().for_each(|a| self.import(a, false)),
+            ast::Stmt::Import(i) => i.names.iter().for_each(|a| self.import(a, true, false)),
             ast::Stmt::ImportFrom(i) => {
                 let relative = i.level.as_ref().is_some_and(|l| l.to_u32() > 0);
-                i.names.iter().for_each(|a| self.import(a, relative));
+                i.names.iter().for_each(|a| self.import(a, false, relative));
             }
             _ => return fold::fold_stmt(self, node),
         }
@@ -164,10 +183,27 @@ impl Fold<R> for Walk {
         fold::fold_excepthandler(self, node)
     }
 
+    fn fold_pattern(&mut self, node: ast::Pattern) -> Result<ast::Pattern, String> {
+        let captured = match &node {
+            ast::Pattern::MatchAs(p) => p.name.as_ref(),
+            ast::Pattern::MatchStar(p) => p.name.as_ref(),
+            ast::Pattern::MatchMapping(p) => p.rest.as_ref(),
+            _ => None,
+        };
+        captured.iter().for_each(|n| self.bind(n));
+        fold::fold_pattern(self, node)
+    }
+
     fn fold_expr(&mut self, node: ast::Expr) -> Result<ast::Expr, String> {
         match &node {
             ast::Expr::Name(n) if !matches!(n.ctx, ast::ExprContext::Load) => self.bind(&n.id),
             ast::Expr::Call(c) => self.refuse(&c.func)?,
+            ast::Expr::Attribute(a) => match a.value.as_ref() {
+                ast::Expr::Name(n) if MODULES.contains(&n.id.as_str()) => {
+                    self.refuse_name(&n.id)?
+                }
+                _ => {}
+            },
             ast::Expr::Lambda(l) => {
                 self.fold(l.args.clone())?;
                 let body = (*l.body).clone();
