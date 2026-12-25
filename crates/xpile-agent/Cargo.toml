@@ -11,6 +11,5 @@ description = "Bounded agent loop for transpile repair. Adapted from the alchemi
 [dependencies]
 xpile-frontend = { workspace = true }
 xpile-oracle = { workspace = true }
-xpile-llm = { workspace = true }
 xpile-rust-codegen = { workspace = true }
 thiserror = { workspace = true }
