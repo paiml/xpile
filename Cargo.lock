@@ -1645,7 +1645,6 @@ version = "0.1.619"
 dependencies = [
  "thiserror 1.0.69",
  "xpile-frontend",
- "xpile-llm",
  "xpile-oracle",
  "xpile-rust-codegen",
 ]
