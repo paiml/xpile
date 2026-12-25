@@ -6,13 +6,22 @@ use std::process::Command;
 
 const NAMES: &str = "round bool int float str len abs min max sum ord chr pow sorted isinstance";
 
-/// Ways a module binds `$` for itself; each program then calls it.
+/// Ways a program binds `$` for itself; each program then calls it.
 const CALLED: &[&str] = &[
     "def $(a: int) -> int:\n    return a + 100\ndef f() -> int:\n    return $(5)\n",
     "def f() -> int:\n    return $(5)\ndef $(a: int) -> int:\n    return a + 100\n",
     "$ = 5\ndef f() -> int:\n    return $(1)\n",
     "from .ops import $\ndef f() -> int:\n    return $(5)\n",
     "from .ops import *\ndef f() -> int:\n    return $(5)\n",
+    "def g($: int) -> int:\n return $(1)\ndef f() -> int:\n return g(5)\n",
+    "def f() -> int:\n $ = 5\n return $(1)\n",
+    "def f() -> int:\n for $ in [1]:\n  pass\n return $(1)\n",
+    "def f() -> int:\n def $(a: int) -> int:\n  return a + 100\n return $(5)\n",
+    "def f() -> int:\n g = lambda $: $(1)\n return g(5)\n",
+    "def f() -> int:\n return [$(1) for $ in [5]][0]\n",
+    "def f() -> int:\n try:\n  pass\n except Exception as $:\n  pass\n return $(1)\n",
+    "def g() -> None:\n global $\n $ = 5\ndef f() -> int:\n g()\n return $(1)\n",
+    "class C:\n def $(a: int) -> int:\n  return 77\n def h(a: int = $(1)) -> int:\n  return a\n",
 ];
 
 /// Other uses of `$`: as a decorator and as a base class.
@@ -26,6 +35,13 @@ const BUILTIN: &[(&str, i64)] = &[
     ("def f() -> int:\n    xs = [7, 8]\n    return [len for len in range(len(xs))][1]\n", 1),
     ("def f() -> int:\n    xs = [4]\n    return [max for max in [max(xs)]][0]\n", 4),
     ("class C:\n    def len(self) -> int:\n        return 9\ndef f() -> int:\n    return len([1, 2]) + C().len()\n", 11),
+    // From here on each value is written by hand, with the Python rule it rests on.
+    // 2 + 1: a parameter is local to its function, so `len` in `f` is the builtin (reference, "Resolution of names").
+    ("def g(len: int) -> int:\n return len\ndef f() -> int:\n return g(2) + len([1])\n", 3),
+    // 2: the names of a class block do not reach into its methods (reference, "Resolution of names").
+    ("class C:\n def len(self) -> int:\n  return 9\n def h(self) -> int:\n  return len([1, 2])\ndef f() -> int:\n return C().h()\n", 2),
+    // 1 + 2: a lambda's parameter is local to the lambda (reference, "Lambdas"), so the last `abs` is the builtin.
+    ("def f() -> int:\n g = lambda abs: abs\n return g(1) + abs(-2)\n", 3),
 ];
 
 /// The Rust written for `source`, or the refusal.

@@ -1,4 +1,4 @@
-//! #2484: the reader knows a builtin by its name alone. Where the module binds
+//! #2484: the reader knows a builtin by its name alone. Where the program binds
 //! such a name for itself, a call of it is refused.
 
 use rustpython_ast::fold::{self, Fold};
@@ -13,20 +13,72 @@ const RESERVED: &str = "abs aiter all anext any ascii bin bool breakpoint bytear
     property range repr reversed round set setattr slice sorted staticmethod str sum super tuple \
     type vars zip dataclass Enum";
 
-/// One walk, run twice: to collect what the module binds, then to refuse.
+/// One walk, run twice: to collect what each scope binds, then to refuse.
 #[derive(Default)]
 struct Walk {
-    module: HashSet<String>,
-    /// How many functions and classes are around the walk.
-    depth: usize,
+    /// What each scope binds, in the order the walk meets them; the module is first.
+    scopes: Vec<HashSet<String>>,
+    /// The scopes around the walk, outermost first; `true` marks a class body.
+    open: Vec<(usize, bool)>,
+    next: usize,
     checking: bool,
 }
 
 impl Walk {
     fn bind(&mut self, name: &str) {
-        if !self.checking && self.depth == 0 {
-            self.module.insert(name.to_string());
+        if let (false, Some(&(scope, _))) = (self.checking, self.open.last()) {
+            self.scopes[scope].insert(name.to_string());
         }
+    }
+
+    /// Whether the program binds `name` where the walk is.
+    fn binds(&self, name: &str) -> bool {
+        self.open
+            .iter()
+            .rev()
+            .enumerate()
+            .any(|(out, &(scope, class))| {
+                // A class body is seen only by the code directly in it.
+                let names = &self.scopes[scope];
+                // A relative `import *` may bind any name.
+                (out == 0 || !class) && (names.contains(name) || names.contains("*"))
+            })
+    }
+
+    /// Walks `run` in a new scope that holds `names`.
+    fn scoped<'a>(
+        &mut self,
+        class: bool,
+        names: impl IntoIterator<Item = &'a str>,
+        run: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.checking {
+            self.scopes.push(HashSet::new());
+        }
+        self.open.push((self.next, class));
+        self.next += 1;
+        names.into_iter().for_each(|n| self.bind(n));
+        let out = run(self);
+        self.open.pop();
+        out
+    }
+
+    /// The first iterable is evaluated outside; the rest has a scope of its own.
+    fn comprehension(
+        &mut self,
+        generators: &[ast::Comprehension],
+        elements: Vec<ast::Expr>,
+    ) -> Result<(), String> {
+        let Some((first, rest)) = generators.split_first() else {
+            return Ok(());
+        };
+        self.fold(first.iter.clone())?;
+        self.scoped(false, [], |w| {
+            w.fold(first.target.clone())?;
+            w.fold(first.ifs.clone())?;
+            w.fold(rest.to_vec())?;
+            w.fold(elements).map(drop)
+        })
     }
 
     /// An import under the thing's own name binds nothing new.
@@ -43,16 +95,20 @@ impl Walk {
             ast::Expr::Name(n) if self.checking => n.id.as_str(),
             _ => return Ok(()),
         };
-        // A relative `import *` may bind any name.
-        let bound = self.module.contains(name) || self.module.contains("*");
-        if bound && RESERVED.split_whitespace().any(|r| r == name) {
+        if self.binds(name) && RESERVED.split_whitespace().any(|r| r == name) {
             return Err(format!(
                 "the name `{name}`, which the reader can take for another, cannot be used here: \
-                 this module binds it (or may, by a relative `import *`)"
+                 this program binds it (or may, by a relative `import *`)"
             ));
         }
         Ok(())
     }
+}
+
+fn params(a: &ast::Arguments) -> impl Iterator<Item = &str> {
+    let typed = a.posonlyargs.iter().chain(&a.args).chain(&a.kwonlyargs);
+    let rest = a.vararg.as_deref().into_iter().chain(a.kwarg.as_deref());
+    typed.map(|p| &p.def).chain(rest).map(|p| p.arg.as_str())
 }
 
 impl Fold<R> for Walk {
@@ -65,33 +121,76 @@ impl Fold<R> for Walk {
     }
 
     fn fold_stmt(&mut self, node: ast::Stmt) -> Result<ast::Stmt, String> {
-        let (name, uses) = match &node {
-            ast::Stmt::FunctionDef(f) => (&f.name, f.decorator_list.iter().chain(&[])),
-            ast::Stmt::ClassDef(c) => (&c.name, c.decorator_list.iter().chain(&c.bases)),
-            ast::Stmt::Import(i) => {
-                i.names.iter().for_each(|a| self.import(a, false));
-                return Ok(node);
+        match &node {
+            ast::Stmt::FunctionDef(f) => {
+                f.decorator_list.iter().try_for_each(|d| self.refuse(d))?;
+                self.bind(&f.name);
+                // Python evaluates these outside the function.
+                self.fold(f.decorator_list.clone())?;
+                self.fold(f.args.clone())?;
+                self.fold(f.returns.clone())?;
+                self.scoped(false, params(&f.args), |w| w.fold(f.body.clone()).map(drop))?;
             }
+            ast::Stmt::ClassDef(c) => {
+                let mut uses = c.decorator_list.iter().chain(&c.bases);
+                uses.try_for_each(|used| self.refuse(used))?;
+                self.bind(&c.name);
+                self.fold(c.decorator_list.clone())?;
+                self.fold(c.bases.clone())?;
+                self.fold(c.keywords.clone())?;
+                self.scoped(true, [], |w| w.fold(c.body.clone()).map(drop))?;
+            }
+            ast::Stmt::Global(g) if !self.checking => {
+                // The name is then the module's.
+                let names = g.names.iter().map(ToString::to_string);
+                self.scopes[0].extend(names);
+            }
+            ast::Stmt::Import(i) => i.names.iter().for_each(|a| self.import(a, false)),
             ast::Stmt::ImportFrom(i) => {
                 let relative = i.level.as_ref().is_some_and(|l| l.to_u32() > 0);
                 i.names.iter().for_each(|a| self.import(a, relative));
-                return Ok(node);
             }
             _ => return fold::fold_stmt(self, node),
-        };
-        let mut uses = uses;
-        uses.try_for_each(|used| self.refuse(used))?;
-        self.bind(name);
-        self.depth += 1;
-        let out = fold::fold_stmt(self, node);
-        self.depth -= 1;
-        out
+        }
+        Ok(node)
+    }
+
+    fn fold_excepthandler(
+        &mut self,
+        node: ast::ExceptHandler,
+    ) -> Result<ast::ExceptHandler, String> {
+        let ast::ExceptHandler::ExceptHandler(h) = &node;
+        h.name.iter().for_each(|n| self.bind(n));
+        fold::fold_excepthandler(self, node)
     }
 
     fn fold_expr(&mut self, node: ast::Expr) -> Result<ast::Expr, String> {
         match &node {
             ast::Expr::Name(n) if !matches!(n.ctx, ast::ExprContext::Load) => self.bind(&n.id),
             ast::Expr::Call(c) => self.refuse(&c.func)?,
+            ast::Expr::Lambda(l) => {
+                self.fold(l.args.clone())?;
+                let body = (*l.body).clone();
+                self.scoped(false, params(&l.args), |w| w.fold(body).map(drop))?;
+                return Ok(node);
+            }
+            ast::Expr::ListComp(c) => {
+                self.comprehension(&c.generators, vec![(*c.elt).clone()])?;
+                return Ok(node);
+            }
+            ast::Expr::SetComp(c) => {
+                self.comprehension(&c.generators, vec![(*c.elt).clone()])?;
+                return Ok(node);
+            }
+            ast::Expr::GeneratorExp(c) => {
+                self.comprehension(&c.generators, vec![(*c.elt).clone()])?;
+                return Ok(node);
+            }
+            ast::Expr::DictComp(c) => {
+                let pair = vec![(*c.key).clone(), (*c.value).clone()];
+                self.comprehension(&c.generators, pair)?;
+                return Ok(node);
+            }
             _ => {}
         }
         fold::fold_expr(self, node)
@@ -101,8 +200,10 @@ impl Fold<R> for Walk {
 pub(crate) fn check(suite: &[ast::Stmt]) -> Result<(), FrontendError> {
     let mut walk = Walk::default();
     for checking in [false, true] {
-        walk.checking = checking;
-        walk.fold(suite.to_vec()).map_err(FrontendError::Lower)?;
+        (walk.checking, walk.next) = (checking, 0);
+        let module = |w: &mut Walk| w.fold(suite.to_vec()).map(drop);
+        walk.scoped(false, [], module)
+            .map_err(FrontendError::Lower)?;
     }
     Ok(())
 }
