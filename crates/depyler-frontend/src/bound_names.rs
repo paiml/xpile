@@ -11,7 +11,20 @@ const RESERVED: &str = "abs aiter all anext any ascii bin bool breakpoint bytear
     float format frozenset getattr globals hasattr hash help hex id input int isinstance \
     issubclass iter len list locals map max memoryview min next object oct open ord pow print \
     property range repr reversed round set setattr slice sorted staticmethod str sum super tuple \
-    type vars zip dataclass Enum";
+    type vars zip dataclass Enum \
+    BaseException BaseExceptionGroup GeneratorExit KeyboardInterrupt SystemExit Exception \
+    ArithmeticError FloatingPointError OverflowError ZeroDivisionError AssertionError \
+    AttributeError BufferError EOFError ImportError ModuleNotFoundError LookupError IndexError \
+    KeyError MemoryError NameError UnboundLocalError OSError BlockingIOError ChildProcessError \
+    ConnectionError BrokenPipeError ConnectionAbortedError ConnectionRefusedError \
+    ConnectionResetError FileExistsError FileNotFoundError InterruptedError IsADirectoryError \
+    NotADirectoryError PermissionError ProcessLookupError TimeoutError ReferenceError \
+    RuntimeError NotImplementedError RecursionError PythonFinalizationError StopAsyncIteration \
+    StopIteration SyntaxError IndentationError TabError SystemError TypeError ValueError \
+    UnicodeError UnicodeDecodeError UnicodeEncodeError UnicodeTranslateError Warning BytesWarning \
+    DeprecationWarning EncodingWarning FutureWarning ImportWarning PendingDeprecationWarning \
+    ResourceWarning RuntimeWarning SyntaxWarning UnicodeWarning UserWarning ExceptionGroup \
+    EnvironmentError IOError";
 
 /// The modules whose attributes the reader reads by the module's name.
 const MODULES: [&str; 2] = ["math", "subprocess"];
@@ -94,6 +107,7 @@ impl Walk {
         }
     }
 
+    /// `used` is called, or is a decorator or a base class.
     fn refuse(&self, used: &ast::Expr) -> Result<(), String> {
         match used {
             ast::Expr::Call(c) => self.refuse(&c.func),
@@ -102,6 +116,39 @@ impl Walk {
             }
             _ => Ok(()),
         }
+    }
+
+    /// `used` is a value in a place where the reader gives names a meaning.
+    fn refuse_value(&self, used: &ast::Expr) -> Result<(), String> {
+        match used {
+            ast::Expr::Tuple(t) => t.elts.iter().try_for_each(|e| self.refuse_value(e)),
+            ast::Expr::Attribute(a) => self.refuse_value(&a.value),
+            _ => self.refuse(used),
+        }
+    }
+
+    /// The reader reads the callee of a call, and some of what it is passed.
+    fn call(&self, c: &ast::ExprCall) -> Result<(), String> {
+        self.refuse(&c.func)?;
+        let callee = match c.func.as_ref() {
+            ast::Expr::Name(n) => n.id.as_str(),
+            ast::Expr::Attribute(a) if a.attr.as_str() == "sort" => "sort",
+            _ => return Ok(()),
+        };
+        let passed = match callee {
+            "map" | "filter" => c.args.first(),
+            "isinstance" => c.args.get(1),
+            _ => None,
+        };
+        passed.map_or(Ok(()), |arg| self.refuse_value(arg))?;
+        if !matches!(callee, "sorted" | "min" | "max" | "sort") {
+            return Ok(());
+        }
+        let mut keys = c
+            .keywords
+            .iter()
+            .filter(|k| k.arg.as_deref() == Some("key"));
+        keys.try_for_each(|k| self.refuse_value(&k.value))
     }
 
     fn refuse_name(&self, name: &str) -> Result<(), String> {
@@ -113,6 +160,12 @@ impl Walk {
         }
         Ok(())
     }
+}
+
+/// Whether `e` is `type(...)`.
+fn is_type_of(e: &ast::Expr) -> bool {
+    let ast::Expr::Call(c) = e else { return false };
+    matches!(c.func.as_ref(), ast::Expr::Name(n) if n.id.as_str() == "type")
 }
 
 fn type_param(p: &ast::TypeParam) -> &str {
@@ -159,6 +212,11 @@ impl Fold<R> for Walk {
                 self.fold(c.keywords.clone())?;
                 self.scoped(true, [], |w| w.fold(c.body.clone()).map(drop))?;
             }
+            ast::Stmt::Raise(r) => {
+                let mut raised = r.exc.iter().chain(&r.cause);
+                raised.try_for_each(|used| self.refuse_value(used))?;
+                return fold::fold_stmt(self, node);
+            }
             ast::Stmt::Global(g) if !self.checking => {
                 // The name is then the module's.
                 let names = g.names.iter().map(ToString::to_string);
@@ -179,6 +237,9 @@ impl Fold<R> for Walk {
         node: ast::ExceptHandler,
     ) -> Result<ast::ExceptHandler, String> {
         let ast::ExceptHandler::ExceptHandler(h) = &node;
+        h.type_
+            .iter()
+            .try_for_each(|used| self.refuse_value(used))?;
         h.name.iter().for_each(|n| self.bind(n));
         fold::fold_excepthandler(self, node)
     }
@@ -197,7 +258,14 @@ impl Fold<R> for Walk {
     fn fold_expr(&mut self, node: ast::Expr) -> Result<ast::Expr, String> {
         match &node {
             ast::Expr::Name(n) if !matches!(n.ctx, ast::ExprContext::Load) => self.bind(&n.id),
-            ast::Expr::Call(c) => self.refuse(&c.func)?,
+            ast::Expr::Call(c) => self.call(c)?,
+            ast::Expr::Compare(c) => {
+                // `type(x) == T`: the reader reads `T` as the type it names.
+                let mut sides = std::iter::once(c.left.as_ref()).chain(&c.comparators);
+                if sides.clone().any(is_type_of) {
+                    sides.try_for_each(|used| self.refuse_value(used))?;
+                }
+            }
             ast::Expr::Attribute(a) => match a.value.as_ref() {
                 ast::Expr::Name(n) if MODULES.contains(&n.id.as_str()) => {
                     self.refuse_name(&n.id)?
