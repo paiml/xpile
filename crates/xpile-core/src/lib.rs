@@ -7,6 +7,7 @@
 
 mod ruchy_route;
 
+pub use depyler_frontend::not_carried;
 use std::sync::Arc;
 use xpile_agent::Session as AgentSession;
 use xpile_backend::Backend;

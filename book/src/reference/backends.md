@@ -33,7 +33,7 @@ v0.1.617 this column published `bashrs`, which the CLI rejects outright
 | Backend | Name | `--target` | Status | Crate |
 |---|---|---|---|---|
 | Rust    | `rust` | `rust` | ✅ **Real emission** (Python-floor semantics, `.checked_*()` for `C-PY-INT-ARITH`) | `xpile-rust-codegen` |
-| Ruchy   | `ruchy` | `ruchy` | ✅ **Real emission** (same overflow semantics; [how far it gets](#how-far-the-ruchy-lane-actually-gets)) | `xpile-ruchy-codegen` |
+| Ruchy   | `ruchy` | `ruchy`, `ruchy5` | ✅ **Real emission** (same overflow semantics; [how far it gets](#how-far-the-ruchy-lane-actually-gets); [`ruchy5`](#the-ruchy-5-writer)) | `xpile-ruchy-codegen`, `xpile-ruchy5-codegen` |
 | Lean 4  | `lean` | `lean` | ✅ **Real emission** (`def`, `Int.fdiv`/`Int.fmod`; `Int` is unbounded) | `xpile-lean-codegen` |
 | Shell   | `bashrs` | `shell` | ✅ **Real emission** (round-trip with bashrs-frontend) | `bashrs-backend` |
 | WASM    | `wasm` | `wasm` | ✅ **Real emission** (WebAssembly text; assembled and executed in CI) | `xpile-wasm-codegen` |
@@ -46,7 +46,7 @@ v0.1.617 this column published `bashrs`, which the CLI rejects outright
 (→ `shell`) and `forjar-yaml` (→ `forjar`). All four resolve to the
 canonical target in the table above and are otherwise indistinguishable
 from it. `xpile transpile --help` and the `unknown target` refusal both
-name the nine canonical spellings AND the four aliases; through
+name the ten canonical spellings AND the four aliases; through
 PMAT-1435 they named only the nine, so this sentence was the only place
 in the repo that said so.
 
@@ -81,7 +81,7 @@ this table has to move with it.
 | `forjar` | 6 | 0 | 0 |
 | `lean` | 4 | 1 | 4 |
 | `ptx` | 6 | 0 | 0 |
-| `ruchy` | 1 | 1 | 1 |
+| `ruchy` | 2 | 1 | 1 |
 | `rust` | 1 | 1 | 1 |
 | `spirv` | 7 | 0 | 0 |
 | `wasm` | 2 | 1 | 1 |
@@ -90,11 +90,11 @@ this table has to move with it.
 
 Read it as a property of that corpus, not a verdict on each backend: a
 single probe samples one of a backend's many refusal messages. What it
-does establish is that the old universal claim was false — 4 of 40
+does establish is that the old universal claim was false — 4 of 41
 probed refusals named a contract ID, 7 named a better `--target`, and
 `ptx`, `wgsl`, `spirv`, `bashrs` and `forjar` did neither in any of
-theirs. Every message *does* name the backend that refused and the
-construct it refused. See the
+theirs. Every message *does* name the backend that refused and what it
+refused. The `ruchy` row has `ruchy5` too, without what its source check refuses. See the
 [shell round-trip tutorial](../tutorials/shell-roundtrip.md) for a
 worked example.
 
@@ -212,6 +212,25 @@ so the four counts are verified only where the toolchain is present; the
 *wording* rule below them is checked everywhere. That split is stated here
 rather than left to be discovered.
 
+### The Ruchy 5 writer
+
+`--target ruchy5` accepts a Python module of functions, after `from __future__` imports if any.
+Parameters and results have the type `int`, `float` or `bool`. The body assigns names (`=`, `+=`,
+`-=`, `*=`, `x: int = 1`, `x = y = 1`, `x, y = y, x`), may hold `pass`, and ends in one returned value.
+Expressions are names, numbers, `True`, `False`, `+ - *`, negation, a comparison of two values, `not`,
+`and` / `or` of `bool`, `bool(x)`, `round(n)` of an `int`; both sides of an operator have one type.
+
+Everything else is refused by name and no file is written: any other import or call, a parameter default,
+a missing type, an encoding line (`coding:` or `coding=` in line 1 or 2, also for UTF-8), a returned float
+literal of 2^53 or more, and a name that is not ASCII, starts with a capital letter or `__`, is a word of
+Ruchy 5, or is `bool`, `round`, `int` or `float`. `xpile program comply` refuses the same.
+
+`xpile audit` does not measure this spelling. Comments are not kept. Under `-> float`, `return 3` is
+written `3.0`. An integer result outside 64 bits stops the written program; CPython goes on.
+
+`crates/xpile/tests/ruchy5_written.txt` lists the samples written, and a test holds it exact.
+`ruchy` 5.20.0 accepts each (`ruchy check`); **no CI job runs** that `#[ignore]`d test.
+
 ## Error handling
 
 When a backend cannot lower a particular construct it fails — non-zero,
@@ -222,7 +241,7 @@ the construct it refused (`Stmt::Cmd`, `Expr::AwaitYield`, etc.).
 Naming the governing contract and suggesting a better `--target` are
 worth doing and are what the best messages do, but they are **house
 style, not an invariant** — see the [measured table](#status) above:
-4 of 40 probed refusals name a contract ID, 7 name a `--target`, and
+4 of 41 probed refusals name a contract ID, 7 name a `--target`, and
 `ptx`, `wgsl`, `spirv`, `bashrs` and `forjar` do neither in any of
 theirs.
 

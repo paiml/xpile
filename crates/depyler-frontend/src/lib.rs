@@ -26,6 +26,9 @@
 //!     propositional formulation; the `while` encoding shipped in
 //!     PMAT-010 via `partial def` threaded-state recursion.
 
+mod dropped;
+pub use dropped::not_carried;
+
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;

@@ -28,7 +28,7 @@ have to **fail cleanly** on the ones it can't. So:
 Naming the governing contract and suggesting a better `--target` are
 worth doing and are what the best existing messages do, but they are
 **house style, not an invariant**: measured over a fixed corpus,
-4 of 40 refusals name a contract and 7 suggest a target
+4 of 41 refusals name a contract and 7 suggest a target
 (see the [backends reference](../reference/backends.md#status)).
 The `xpile-rust-codegen` crate is the reference implementation; its
 shell rejection

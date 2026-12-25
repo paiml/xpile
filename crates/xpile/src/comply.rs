@@ -1,7 +1,7 @@
 //! Single-pass pre-act compliance check (`xpile program comply`, `UG-S2a`).
 use crate::{
-    escape_json, extract_metadata_id, load_contract_corpus, lowering_profile_for, parse_hardware,
-    parse_target, scan_roadmap_for_id,
+    dropped_by, escape_json, extract_metadata_id, load_contract_corpus, lowering_profile_for,
+    parse_hardware, parse_target, profile_for, scan_roadmap_for_id,
 };
 use std::path::{Path, PathBuf};
 use std::{
@@ -10,7 +10,7 @@ use std::{
     fs,
     io::ErrorKind,
 };
-use xpile_backend::{Backend, BackendConfig, Profile::RustOut, Target};
+use xpile_backend::{Backend, BackendConfig, Target};
 use xpile_core::TranspileSession;
 use xpile_frontend::{Frontend, FrontendError};
 use xpile_meta_hir::Item;
@@ -181,6 +181,9 @@ fn check_one(ctx: Ctx<'_>, src: &Path, body: &str, st: &mut State) -> Result<(),
         } else if let Item::Struct { methods, .. } = i {
             methods.iter().for_each(|x| add(x.applicable_contracts()));
         }
+    }
+    if let Some(why) = dropped_by(cfg.profile, fe.name(), body) {
+        return fail(st, "supported_constructs", sub, why);
     }
     let art = match be.lower(&m, cfg) {
         Ok(a) => a,
@@ -383,7 +386,7 @@ fn evaluate(
     let be = be.ok_or((3, "missing backend".to_owned()))?.as_ref();
     let cfg = BackendConfig {
         target: t,
-        profile: RustOut,
+        profile: profile_for(target),
         hardware: hw,
         emit_contracts: true,
     };

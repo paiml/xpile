@@ -227,6 +227,16 @@ const LANES: &[Lane] = &[
         }),
     },
     Lane {
+        target: "ruchy5",
+        required: &[],
+        src_name: "k.py",
+        src: PY_SRC,
+        citations: Citations::Inline,
+        out_ext: "ruchy",
+        // Its reader is Ruchy 5.20.0, not the `ruchy` on PATH: `ruchy5_accept.rs`.
+        tool: None,
+    },
+    Lane {
         target: "ptx",
         required: &["--hardware", "ptx:sm_80"],
         src_name: "k.py",

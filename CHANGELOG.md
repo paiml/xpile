@@ -9,11 +9,14 @@ meta-HIR and the trait surfaces.
 
 Work merged after the `v0.1.619` tag is cut lands here.
 
-### A printer for Ruchy 5, not yet reachable
+### `--target ruchy5` writes Ruchy 5 for a small set (Refs #2124)
 
-- New crate `xpile-ruchy5-codegen`: syntax tree and printer, on no command-line target.
-- It lowers straight-line number functions of a Python module; the rest is refused by name.
-- `Profile::RuchyOut` on the Ruchy backend selects it, for library callers only.
+- It accepts Python functions with typed `int`, `float` and `bool` parameters and
+  results that assign names and return one value; the book lists all of it.
+- Everything else in the source is refused by name, no file is written, and
+  `xpile program comply --target ruchy5` refuses the same.
+- `--target rust` and `--target ruchy` do not change; both still have #2484.
+- No CI job gives the written samples to `ruchy` 5.20.0.
 
 ### The `[0.1.619]` section is opened by the version bump (Refs #2124, PMAT-1496)
 

@@ -83,9 +83,13 @@ pub fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// Writes every `.py` directly in the two sample folders on all cores and
-/// runs `then` on each file that `xpile` does not refuse.
-pub fn each_written<R: Send>(run: &str, then: impl Fn(&Path) -> R + Sync) -> Vec<R> {
+/// Writes every `.py` directly in the two sample folders on all cores and runs
+/// `then` on each file written, by sample name. A refusal must write no file.
+pub fn each_written<R: Send>(
+    run: &str,
+    target: &str,
+    then: impl Fn(&Path) -> R + Sync,
+) -> Vec<(String, R)> {
     let dir = scratch(run);
     let mut samples = Vec::new();
     for folder in ["fixtures", "oracle_fixtures"] {
@@ -95,17 +99,23 @@ pub fn each_written<R: Send>(run: &str, then: impl Fn(&Path) -> R + Sync) -> Vec
         }
     }
     samples.retain(|name| name.ends_with(".py"));
+    samples.sort();
     let one = &|name: &String| {
         let file = dir.join(name.replace('/', "_")).with_extension("ruchy");
         let mut xpile = Command::new(env!("CARGO_BIN_EXE_xpile"));
         xpile.arg("transpile").arg(Path::new(TESTS).join(name));
-        xpile.args(["--target", "ruchy", "--out"]).arg(&file);
-        let ok = xpile.output().expect("run xpile").status.success();
-        ok.then(|| then(&file))
+        xpile.args(["--target", target, "--out"]).arg(&file);
+        let status = xpile.output().expect("run xpile").status;
+        if status.success() {
+            return Some((name.clone(), then(&file)));
+        }
+        assert_eq!(status.code(), Some(1), "{name}: not a refusal");
+        assert!(!file.exists(), "{name}: refused, yet a file is written");
+        None
     };
     std::thread::scope(|s| {
         let chunks = samples.chunks(samples.len() / 16 + 1);
-        let spawn = |c| s.spawn(move || <[String]>::iter(c).filter_map(one).collect::<Vec<R>>());
+        let spawn = |c| s.spawn(move || <[String]>::iter(c).filter_map(one).collect::<Vec<_>>());
         let threads: Vec<_> = chunks.map(spawn).collect();
         let joined = threads.into_iter().map(|t| t.join().expect("worker"));
         joined.flatten().collect()

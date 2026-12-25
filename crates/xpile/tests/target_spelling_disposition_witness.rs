@@ -366,14 +366,17 @@ fn the_audit_subcommand_publishes_the_same_vocabulary() {
     );
 }
 
-/// The canonical spellings are one-per-registered-backend. This ties the
-/// vocabulary to the REGISTRY rather than to another string (PMAT-1433: a gate
-/// that pins doc-to-binary reproduces the binary being wrong), so adding a
-/// backend without a `--target` spelling — or a spelling with no backend —
-/// fails here rather than in the book.
+/// The canonical spellings are one-per-registered-backend, plus `ruchy5`, the one
+/// second writer of a backend: `ruchy5` and `ruchy` share `Target::Ruchy`. This
+/// ties the vocabulary to the REGISTRY rather than to another string (PMAT-1433:
+/// a gate that pins doc-to-binary reproduces the binary being wrong), so adding a
+/// backend without a `--target` spelling, or a spelling with no backend, fails
+/// here rather than in the book.
 #[test]
 fn the_canonical_spellings_are_one_per_registered_backend() {
-    let (canonical, _) = published_vocabulary(&refusal("transpile"));
+    let (mut canonical, _) = published_vocabulary(&refusal("transpile"));
+    assert!(canonical.remove("ruchy5"), "`ruchy5` is not published");
+    assert!(canonical.contains("ruchy"));
     let info = run(&["info"]);
     assert!(info.status.success(), "`xpile info` must exit 0");
     let info = String::from_utf8_lossy(&info.stdout).to_string();
