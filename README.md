@@ -234,7 +234,7 @@ crates/
 │
 ├── xpile-rust-codegen/        Rust         — full emission
 ├── xpile-ruchy-codegen/       Ruchy        — full emission
-├── xpile-ruchy5-codegen/      Ruchy 5      — syntax tree and printer, no lane yet
+├── xpile-ruchy5-codegen/      Ruchy 5      — small subset, behind --target ruchy5
 ├── xpile-wasm-codegen/        WebAssembly  — native linear-memory runtime
 ├── bashrs-backend/            Shell        — POSIX round-trip
 ├── xpile-ptx-codegen/         PTX          ┐

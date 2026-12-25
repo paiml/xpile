@@ -60,7 +60,7 @@ enum Cmd {
     Transpile {
         /// Path to the source file (e.g., `add.py`, `kernel.c`).
         input: PathBuf,
-        /// Target backend: rust | ruchy | ptx | wgsl | spirv | wasm | lean |
+        /// Target backend: rust | ruchy | ruchy5 | ptx | wgsl | spirv | wasm | lean |
         /// shell | forjar; aliases: wat=wasm, sh=shell, bash=shell,
         /// forjar-yaml=forjar
         #[arg(long, default_value = "rust")]
@@ -1889,7 +1889,7 @@ fn transpile(
 
     let config = BackendConfig {
         target,
-        profile: Profile::RustOut,
+        profile: profile_for(target_str),
         // XPILE-PTX-001: `--hardware ptx[:sm_XX]` supplies the PTX compute
         // capability so `--target ptx` is CLI-reachable (was hardcoded `None`,
         // making every `transpile --target ptx` refuse with MissingHardware).
@@ -1902,6 +1902,10 @@ fn transpile(
         // applicable L1–L5 taxonomy layers.
         emit_contracts: contracts != "off",
     };
+
+    if let Some(why) = dropped_by(config.profile, frontend.name(), &source) {
+        bail!(why);
+    }
 
     let artifact = backend
         .lower(&module, &config)
@@ -2037,6 +2041,7 @@ fn lowering_profile_for(target: Target) -> LoweringProfile {
 const TARGET_SPELLINGS: &[(&str, Target, Option<&str>)] = &[
     ("rust", Target::Rust, None),
     ("ruchy", Target::Ruchy, None),
+    ("ruchy5", Target::Ruchy, None),
     ("ptx", Target::Ptx, None),
     ("wgsl", Target::Wgsl, None),
     ("spirv", Target::Spirv, None),
@@ -2085,6 +2090,21 @@ fn parse_target(s: &str) -> Result<Target> {
         Some((_, target, _)) => Ok(*target),
         None => bail!("unknown target `{s}`; {}", target_spelling_help()),
     }
+}
+
+/// `ruchy5` and `ruchy` are one [`Target`]; the profile tells them apart.
+fn profile_for(spelling: &str) -> Profile {
+    match spelling {
+        "ruchy5" => Profile::RuchyOut,
+        _ => Profile::RustOut,
+    }
+}
+
+/// Why the source is refused: the `ruchy5` writer sees only the meta-HIR.
+fn dropped_by(profile: Profile, frontend: &str, source: &str) -> Option<String> {
+    let exact = profile == Profile::RuchyOut && frontend == "python";
+    let what = exact.then(|| xpile_core::not_carried(source)).flatten()?;
+    Some(format!("ruchy5: {what} is not carried over"))
 }
 
 /// XPILE-PTX-001: parse the optional `--hardware` profile. `None` (flag
@@ -2258,6 +2278,10 @@ fn audit(session: &TranspileSession, path: &Path, target_str: &str, json: bool) 
         bail!(
             "`xpile audit` supports --target rust | ruchy | lean; {target:?} citation form not yet known — follow-up XPILE-FALSIFY-003"
         );
+    }
+
+    if profile_for(target_str) == Profile::RuchyOut {
+        bail!("`xpile audit` does not measure --target ruchy5 yet");
     }
 
     // PMAT-1385: refuse before reporting. `collect_source_files` returns an

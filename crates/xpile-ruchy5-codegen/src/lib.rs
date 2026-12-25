@@ -1,5 +1,5 @@
 //! A small syntax tree for Ruchy 5, its printer, and the lowering of
-//! straight-line number functions to it. No command-line target uses it yet.
+//! straight-line number functions to it. `--target ruchy5` uses it.
 
 mod lower;
 mod print;
