@@ -9,9 +9,9 @@ meta-HIR and the trait surfaces.
 
 Work merged after the `v0.1.619` tag is cut lands here.
 
-### A call of a builtin name that the module binds is refused (Refs #2484)
+### A call of a builtin name that the program binds is refused (Refs #2484)
 
-- A module's own `round` or `len`, called, is refused by name; names bound inside a function, and names passed, are not covered yet.
+- A program's own `round` or `len`, called, is refused by name, also as a parameter or local; names passed are not covered yet.
 
 ### `--target ruchy5` writes Ruchy 5 for a small set (Refs #2124)
 
