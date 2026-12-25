@@ -22,11 +22,17 @@ const CALLED: &[&str] = &[
     "def f() -> int:\n try:\n  pass\n except Exception as $:\n  pass\n return $(1)\n",
     "def g() -> None:\n global $\n $ = 5\ndef f() -> int:\n g()\n return $(1)\n",
     "class C:\n def $(a: int) -> int:\n  return 77\n def h(a: int = $(1)) -> int:\n  return a\n",
+    "def f[$]() -> int:\n return $(5)\n",
+    "import $\ndef f() -> int:\n return $(1)\n",
+    "def f() -> int:\n match 1:\n  case $:\n   pass\n return $(1)\n",
 ];
 
-/// Other uses of `$`: as a decorator and as a base class.
+/// Other uses of `$`: as a decorator, as a base class and as a module.
 const DECORATOR: &str = "def $(c: int) -> int:\n return c\n@$\nclass C:\n x: int\n";
 const BASE: &str = "class $:\n pass\nclass C($):\n A = 1\ndef f() -> int:\n return C.A.value\n";
+const OWN: &str = "class $:\n pi = 3\ndef f() -> float:\n return $.pi\n";
+const STAR: &str = "from .ops import *\ndef f() -> float:\n return $.pi\n";
+const PARAM: &str = "def g($: int) -> None:\n $.run([\"ls\"])\n";
 
 /// Programs that use the builtin, each with what CPython's `f()` returns.
 const BUILTIN: &[(&str, i64)] = &[
@@ -42,6 +48,10 @@ const BUILTIN: &[(&str, i64)] = &[
     ("class C:\n def len(self) -> int:\n  return 9\n def h(self) -> int:\n  return len([1, 2])\ndef f() -> int:\n return C().h()\n", 2),
     // 1 + 2: a lambda's parameter is local to the lambda (reference, "Lambdas"), so the last `abs` is the builtin.
     ("def f() -> int:\n g = lambda abs: abs\n return g(1) + abs(-2)\n", 3),
+    // 2: `import math` binds the name to that module (reference, "The import statement"), and 2 is the floor of 2.5.
+    ("import math\ndef f() -> int:\n return math.floor(2.5)\n", 2),
+    // 4: the name imported is the library's own `dataclass`, whose `__init__` stores the argument in `x`.
+    ("from dataclasses import dataclass\n@dataclass\nclass C:\n x: int\ndef f() -> int:\n return C(4).x\n", 4),
 ];
 
 /// The Rust written for `source`, or the refusal.
@@ -65,7 +75,14 @@ fn a_bound_name_is_never_the_builtin() {
     let called = NAMES
         .split_whitespace()
         .flat_map(|n| CALLED.iter().map(move |p| (p.replace('$', n), n)));
-    let refused = [(DECORATOR, "dataclass"), (BASE, "Enum")].map(|(p, n)| (p.replace('$', n), n));
+    let other = [
+        (DECORATOR, "dataclass"),
+        (BASE, "Enum"),
+        (OWN, "math"),
+        (STAR, "math"),
+    ];
+    let other = other.into_iter().chain([(PARAM, "subprocess")]);
+    let refused = other.map(|(p, n)| (p.replace('$', n), n));
     let mut wrong = Vec::new();
     for (program, name) in called.chain(refused) {
         match transpile(&dir, &program) {

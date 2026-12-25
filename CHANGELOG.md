@@ -11,7 +11,7 @@ Work merged after the `v0.1.619` tag is cut lands here.
 
 ### A call of a builtin name that the program binds is refused (Refs #2484)
 
-- A program's own `round` or `len`, called, is refused by name, also as a parameter or local; names passed are not covered yet.
+- A program's own `round`, `len` or `math`, called or read, is refused by name; names passed, and exception names, are not covered yet.
 
 ### `--target ruchy5` writes Ruchy 5 for a small set (Refs #2124)
 
