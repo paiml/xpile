@@ -310,6 +310,7 @@ dependencies = [
 name = "depyler-frontend"
 version = "0.1.619"
 dependencies = [
+ "rustpython-ast",
  "rustpython-parser",
  "thiserror 1.0.69",
  "xpile-frontend",
