@@ -16,7 +16,7 @@ use xpile_meta_hir::{
     Expr, Function, Item, Module, PairIterKind, SortKey, Stmt, Type,
 };
 
-type Names = HashSet<String>;
+pub(crate) type Names = HashSet<String>;
 
 pub(crate) fn copy_used_again(module: &mut Module) {
     let mut returns = HashMap::new();
@@ -181,7 +181,7 @@ impl Types<'_> {
                 for (n, t, _) in params {
                     self.name(n, Some(t.clone()));
                 }
-                self.captured.insert(name.clone(), outside(s, params));
+                self.captured.insert(name.clone(), outside(s));
             }
             _ => {}
         }
@@ -542,18 +542,50 @@ fn changed(s: &Stmt) -> Option<&str> {
     }
 }
 
-fn outside(f: &Stmt, params: &[(String, Type, bool)]) -> Names {
-    let mut names = Names::new();
+/// The names that a nested function reads from outside.
+pub(crate) fn outside(f: &Stmt) -> Names {
+    let (mut names, mut own) = (Names::new(), Names::new());
     for c in stmt_children(f) {
+        made_in(&c, &mut own);
         names_in_child(c, &mut names);
     }
-    params.iter().for_each(|(n, ..)| {
-        names.remove(n);
-    });
+    if let Stmt::NestedFn { params, .. } | Stmt::ClosureLet { params, .. } = f {
+        own.extend(params.iter().map(|(n, ..)| n.clone()));
+    }
+    names.retain(|n| !own.contains(n));
     names
 }
 
-pub(crate) fn names_in(body: &[Stmt], out: &mut Names) {
+/// The names that a part of a function makes.
+fn made_in(c: &Child, own: &mut Names) {
+    let below = match c {
+        Child::Expr(e) => expr_children(e),
+        Child::Stmt(s) => {
+            match s {
+                Stmt::Let { name, .. }
+                | Stmt::ForRange { var: name, .. }
+                | Stmt::ForEach { var: name, .. } => {
+                    own.insert(name.clone());
+                }
+                Stmt::LetTuple { names, .. } => own.extend(names.iter().cloned()),
+                Stmt::ForEachPair { first, second, .. } => {
+                    own.extend([first.clone(), second.clone()]);
+                }
+                Stmt::ForEachZip3 {
+                    first,
+                    second,
+                    third,
+                    ..
+                } => own.extend([first.clone(), second.clone(), third.clone()]),
+                _ => {}
+            }
+            stmt_children(s)
+        }
+    };
+    below.iter().for_each(|c| made_in(c, own));
+}
+
+fn names_in(body: &[Stmt], out: &mut Names) {
     for s in body {
         out.extend(changed(s).map(str::to_string));
         for c in stmt_children(s) {
@@ -562,7 +594,7 @@ pub(crate) fn names_in(body: &[Stmt], out: &mut Names) {
     }
 }
 
-pub(crate) fn names_in_expr(e: &Expr, out: &mut Names) {
+fn names_in_expr(e: &Expr, out: &mut Names) {
     if let Expr::Ident(n) = e {
         out.insert(n.clone());
     }

@@ -16276,6 +16276,56 @@ fn desugar_set_comp(
     ])
 }
 
+/// The names that these statements assign, without those of nested functions.
+fn assigned_names(body: &[ast::Stmt], out: &mut HashSet<String>) {
+    fn target(t: &ast::Expr, out: &mut HashSet<String>) {
+        match t {
+            ast::Expr::Name(n) => {
+                out.insert(n.id.to_string());
+            }
+            ast::Expr::Tuple(t) => t.elts.iter().for_each(|e| target(e, out)),
+            ast::Expr::List(t) => t.elts.iter().for_each(|e| target(e, out)),
+            ast::Expr::Starred(t) => target(&t.value, out),
+            _ => {}
+        }
+    }
+    for s in body {
+        match s {
+            ast::Stmt::Assign(a) => a.targets.iter().for_each(|t| target(t, out)),
+            ast::Stmt::AnnAssign(a) => target(&a.target, out),
+            ast::Stmt::AugAssign(a) => target(&a.target, out),
+            ast::Stmt::For(l) => {
+                target(&l.target, out);
+                assigned_names(&l.body, out);
+                assigned_names(&l.orelse, out);
+            }
+            ast::Stmt::While(l) => {
+                assigned_names(&l.body, out);
+                assigned_names(&l.orelse, out);
+            }
+            ast::Stmt::If(i) => {
+                assigned_names(&i.body, out);
+                assigned_names(&i.orelse, out);
+            }
+            ast::Stmt::With(w) => {
+                let vars = w.items.iter().filter_map(|i| i.optional_vars.as_deref());
+                vars.for_each(|v| target(v, out));
+                assigned_names(&w.body, out);
+            }
+            ast::Stmt::Try(t) => {
+                assigned_names(&t.body, out);
+                assigned_names(&t.orelse, out);
+                assigned_names(&t.finalbody, out);
+                for ast::ExceptHandler::ExceptHandler(h) in &t.handlers {
+                    out.extend(h.name.iter().map(ToString::to_string));
+                    assigned_names(&h.body, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// PMAT-504: lower `name = lambda param: body` to a [`Stmt::ClosureLet`].
 /// First cut: exactly one simple positional parameter, assumed to type as
 /// `i64` (the common case — `lambda y: y + 1`). The body is lowered with
@@ -16377,6 +16427,15 @@ fn desugar_nested_fn(
     let saved_bound = ctx.bound.clone();
     let saved_types = ctx.name_types.clone();
     let saved_mutable = ctx.mutable.clone();
+    // A name that the nested function assigns is its own, also where the
+    // function around it has one of that name.
+    let mut own = HashSet::new();
+    assigned_names(&f.body, &mut own);
+    for n in &own {
+        ctx.bound.remove(n);
+        ctx.name_types.remove(n);
+        ctx.mutable.remove(n);
+    }
     for (p, t) in &param_pairs {
         ctx.bound.insert(p.clone());
         ctx.name_types.insert(p.clone(), t.clone());
@@ -16449,7 +16508,7 @@ fn desugar_nested_fn(
     let self_recursive = referenced.contains(&name);
     let mut captures: Vec<String> = saved_bound
         .iter()
-        .filter(|n| referenced.contains(*n))
+        .filter(|n| referenced.contains(*n) && !own.contains(*n))
         .cloned()
         .collect();
 

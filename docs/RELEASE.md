@@ -984,9 +984,9 @@ tier), which is where you should read it.
      cargo test -p xpile --test released_binary_crux -- --ignored
    ```
 
-   Both positive controls must go RED on the same install:
-   `XPILE_CRUX_SELF_TEST=flip` (a wrong pinned answer) and `XPILE_BIN=/bin/echo`
-   (a stub binary). A control that stays green means the gate is broken, so a
+   All three positive controls must go RED on the same install:
+   `XPILE_CRUX_SELF_TEST=flip` (a wrong pinned answer), `XPILE_CRUX_SELF_TEST=old`
+   (an answer that 0.1.620 gave) and `XPILE_BIN=/bin/echo` (a stub binary). A control that stays green means the gate is broken, so a
    green main run proves nothing: fix the gate before trusting the release.
 6. **Verify the RENDERED FRONT PAGE — the second non-clone publisher (PMAT-1486).**
 

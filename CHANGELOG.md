@@ -28,6 +28,13 @@ Work merged after the `v0.1.620` tag is cut lands here.
   `read(n)`, a file kept in a name, a read of a file open for writing.
 - Not seen: one file under two paths, read and written in one block.
 
+### The check of the installed binary knows the faults of 0.1.620 (Refs #2126)
+
+- `released_binary_crux` prints one more line for each of seven faults fixed here, and
+  runs five programs that once printed a wrong answer: each must be refused or stop.
+- A new control, `XPILE_CRUX_SELF_TEST=old`, puts back an answer that 0.1.620 gave. The
+  installed 0.1.620 fails the check.
+
 ### `f([])`, `f({})` and `math.fabs` (Refs #2126, PMAT-1039)
 
 - An empty list or dict given to a function, method or class takes its type from
@@ -45,6 +52,10 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - A nested function that returns an outer list, or its own parameter, gave a copy: after
   `w = f(v)`, a change of `w` did not reach `v`. A read of the old value is now refused, as
   for top-level functions.
+- A nested function that changes a list, dict, set or object of the function around it
+  is refused by name. It gave Rust that does not compile.
+- A name that a nested function assigns is its own, also where the outer function has
+  one of that name. The output assigned the outer one and did not compile.
 
 ### A change that does not reach the other name of an object is refused (Refs #2126)
 
@@ -56,8 +67,8 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - The pass follows the order of the statements, so programs that were refused run:
   `rows.append([3])` or `rows[0] = [5]` while `h = rows[0]` is in use, and Pascal's
   triangle from `prev = rows[-1]`.
-- Not followed: two parameters that are one object, a nested function that changes a
-  list of the outer one, and one element put twice into a list by its index.
+- Not followed: two parameters that are one object, and one element put twice into a
+  list by its index.
 
 ### What to do when crates.io answers 429 (Refs #2126)
 
@@ -97,7 +108,7 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
 
-- `exit0_compiles` runs 726 small programs. Each is refused, or compiles and does
+- `exit0_compiles` runs 786 small programs. Each is refused, or compiles and does
   what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
   rejects; now none does.
 - Fixed: a name bound in a loop, its `else` or a dict-valued local is there after
@@ -117,7 +128,6 @@ Work merged after the `v0.1.620` tag is cut lands here.
   int still runs, and so does one where it meets a float first: `x * 0.5`.
 - `xpile hybrid --verify` builds a program that uses a dict or a set. Its `Cargo.toml`
   did not have `indexmap`.
-- Known: `print(sum(xs))` of an empty `list[float]` shows `0.0`; CPython shows `0`.
 
 ### WASM: `1 << 63` and `abs` of the smallest int trap (Refs #2126)
 

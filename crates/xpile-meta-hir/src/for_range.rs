@@ -74,6 +74,10 @@ fn suites(s: &Stmt) -> Vec<&Vec<Stmt>> {
             .chain(extra_handlers.iter().map(|h| &h.body))
             .collect(),
         Stmt::NestedFn { body, .. } => vec![&body.stmts],
+        Stmt::ClosureLet {
+            body: Expr::Block(b),
+            ..
+        } => vec![&b.stmts],
         _ => Vec::new(),
     }
 }
@@ -101,6 +105,10 @@ fn suites_mut(s: &mut Stmt) -> Vec<&mut Vec<Stmt>> {
             .chain(extra_handlers.iter_mut().map(|h| &mut h.body))
             .collect(),
         Stmt::NestedFn { body, .. } => vec![&mut body.stmts],
+        Stmt::ClosureLet {
+            body: Expr::Block(b),
+            ..
+        } => vec![&mut b.stmts],
         _ => Vec::new(),
     }
 }

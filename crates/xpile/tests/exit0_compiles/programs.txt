@@ -5086,3 +5086,888 @@ def main() -> None:
     w = f()
     w.append(3)
     print(a, b)
+### nested_alias_in
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v = [1]
+    def f(n: int) -> int:
+        w = v
+        w.append(n)
+        return len(w)
+    print(f(1), f(2), v)
+### nested_copy_in
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v = [1]
+    def f(n: int) -> int:
+        w = v[:]
+        w.append(n)
+        return len(w)
+    print(f(1), f(2), v)
+### nested_dict0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        v["b"] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        if n > 0:
+            v["b"] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        v.pop("a")
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        if n > 0:
+            v.pop("a")
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict1x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    n = 2
+    g = lambda q: v.pop("a")
+    g(1)
+    print(len(v))
+### nested_dict2d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        v.setdefault("q", n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict2l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        if n > 0:
+            v.setdefault("q", n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict2x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    n = 2
+    g = lambda q: v.setdefault("q", n)
+    g(1)
+    print(len(v))
+### nested_list0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        v.append(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            v.append(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list0x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    n = 2
+    g = lambda q: v.append(n)
+    g(1)
+    print(len(v))
+### nested_list1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        v[0] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            v[0] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list2d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        v.pop()
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list2l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            v.pop()
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list2x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    n = 2
+    g = lambda q: v.pop()
+    g(1)
+    print(len(v))
+### nested_list3d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        v.sort()
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list3l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            v.sort()
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list3x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    n = 2
+    g = lambda q: v.sort()
+    g(1)
+    print(len(v))
+### nested_list4d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        push(v)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list4l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            push(v)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list4x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    n = 2
+    g = lambda q: push(v)
+    g(1)
+    print(len(v))
+### nested_loop_dict
+def main() -> None:
+    w = "a b a"
+    def f(t: str) -> int:
+        d: dict[str, int] = {}
+        for x in t.split():
+            d[x] = d.get(x, 0) + 1
+        return d["a"]
+    print(f(w), f(w), w)
+### nested_loop_in
+def main() -> None:
+    def f(n: int) -> int:
+        s = 0
+        for i in range(n):
+            s += i
+        return s
+    print(f(4))
+### nested_loop_list
+def main() -> None:
+    def f(xs: list[int]) -> int:
+        s = 0
+        for x in xs:
+            s += x
+        while s > 5:
+            s -= 1
+        return s
+    print(f([1, 2, 9]))
+### nested_loop_ret
+def main() -> None:
+    def f(n: int) -> int:
+        for i in range(n):
+            if i == 2:
+                return i
+        return -1
+    print(f(5), f(1))
+### nested_loop_str
+def main() -> None:
+    pre = "<"
+    def f(xs: list[str]) -> str:
+        out = pre
+        for x in xs:
+            out += x
+        return out
+    print(f(["a", "b"]), f([]), pre)
+### nested_loop_try
+def main() -> None:
+    def f(s: str) -> int:
+        try:
+            n = int(s)
+        except ValueError:
+            n = -1
+        return n
+    print(f("3"), f("x"))
+### nested_loop_two
+def main() -> None:
+    def f(n: int) -> int:
+        s = 0
+        for i in range(n):
+            for j in range(i, 0, -1):
+                if j == 2:
+                    continue
+                s += j
+        return s
+    for k in range(3):
+        print(f(k + 2))
+### nested_nest0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    def f(n: int) -> int:
+        v[0].append(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_nest0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    def f(n: int) -> int:
+        if n > 0:
+            v[0].append(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_nest0x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    n = 2
+    g = lambda q: v[0].append(n)
+    g(1)
+    print(len(v))
+### nested_nest1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    def f(n: int) -> int:
+        v[0][0] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_nest1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    def f(n: int) -> int:
+        if n > 0:
+            v[0][0] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_obj0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    def f(n: int) -> int:
+        v.n = n
+        return n
+    print(f(2) + f(3))
+    print(v.n)
+### nested_obj0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    def f(n: int) -> int:
+        if n > 0:
+            v.n = n
+        return n
+    print(f(2) + f(3))
+    print(v.n)
+### nested_obj1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    def f(n: int) -> int:
+        v.up()
+        return n
+    print(f(2) + f(3))
+    print(v.n)
+### nested_obj1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    def f(n: int) -> int:
+        if n > 0:
+            v.up()
+        return n
+    print(f(2) + f(3))
+    print(v.n)
+### nested_obj1x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    n = 2
+    g = lambda q: v.up()
+    g(1)
+    print(v.n)
+### nested_own_ok
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    def f(n: int) -> int:
+        xs = [n]
+        xs.append(2)
+        return len(xs)
+    print(f(1), f(2))
+### nested_param_ok
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    def f(x: list[int], n: int) -> int:
+        x.append(n)
+        return len(x)
+    print(f([1], 2))
+### nested_param_seen
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v = [1]
+    def f(x: list[int], n: int) -> int:
+        x.append(n)
+        return len(x)
+    print(f(v, 2))
+    print(v)
+### nested_set0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f(n: int) -> int:
+        v.add(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_set0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f(n: int) -> int:
+        if n > 0:
+            v.add(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_set0x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    n = 2
+    g = lambda q: v.add(n)
+    g(1)
+    print(len(v))
+### nested_set1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f(n: int) -> int:
+        v.discard(1)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_set1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f(n: int) -> int:
+        if n > 0:
+            v.discard(1)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_set1x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    n = 2
+    g = lambda q: v.discard(1)
+    g(1)
+    print(len(v))
+### nested_shadow
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    xs = [1]
+    def f(n: int) -> int:
+        xs = [n]
+        xs.append(3)
+        return len(xs)
+    print(f(1), xs)
+### nested_shadow2
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        t = n
+        t += 3
+        return t
+    print(f(1), t)
+### nested_shadow_after
+def main() -> None:
+    def f(n: int) -> int:
+        t = n
+        return t
+    t = "z"
+    print(f(5), t)
+### nested_shadow_if
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        if n > 0:
+            t = 5
+        else:
+            t = 6
+        return t
+    print(f(5), f(-1), t)
+### nested_shadow_int
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        t = n
+        t += 3
+        return t
+    print(f(1), t)
+### nested_shadow_loop
+def main() -> None:
+    i = 7
+    def f(n: int) -> int:
+        s = 0
+        for i in range(n):
+            s += i
+        return s
+    print(f(4), i)
+### nested_shadow_mut
+def main() -> None:
+    t = 1
+    t = 2
+    def f(n: int) -> int:
+        t = n
+        return t
+    print(f(5), f(6), t)
+### nested_shadow_rec
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        t = n - 1
+        return 0 if t < 1 else f(t) + 1
+    print(f(5), t)
+### nested_shadow_type
+def main() -> None:
+    t = "a"
+    def f(n: int) -> int:
+        t = n + 1
+        return t
+    print(f(1), t)
+### nested_shadow_unbound
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        t += n
+        return t
+    print(f(1), t)

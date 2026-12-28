@@ -14,6 +14,9 @@
 //! 3. the program's stdout must equal [`KNOWN_ANSWER`] byte for byte, AND
 //!    `python3` running the same source must print the same bytes.
 //!
+//! 4. each program in [`GONE`] gave a wrong answer in a release before 0.1.621:
+//!    the binary must refuse it, or its output must stop.
+//!
 //! Three-way, because each pair alone can be satisfied wrongly: a pinned table
 //! alone could be wrong about Python, and a python3 comparison alone would pass
 //! if both sides drifted together (e.g. an example edited to something
@@ -28,6 +31,7 @@
 //! ## Positive controls (each must go RED)
 //!
 //! - `XPILE_CRUX_SELF_TEST=flip` flips one line of the pinned answer.
+//! - `XPILE_CRUX_SELF_TEST=old` puts back one answer that 0.1.620 gave.
 //! - `XPILE_BIN=/bin/echo` is a stub binary: GNU echo answers `--version`
 //!   with `echo (GNU coreutils) …`, which is not the expected version.
 //!
@@ -56,11 +60,23 @@ cat 1
 and 2
 hat 1
 bat 1
+3002399751580331.0
+a0,a1,a2,
+[]
+3
+(1, 'b', 2, 3)
+3.0
+2 [1, 2] ([1, 2], 0)
+2
 ";
 
 /// The `XPILE_CRUX_SELF_TEST=flip` control: replace this line of the pinned
 /// answer with a wrong one.
 const FLIP: (&str, &str) = ("2432902008176640000\n", "2432902008176640001\n");
+
+/// The `XPILE_CRUX_SELF_TEST=old` control: what 0.1.620 printed for
+/// `9007199254740993 / 3`, which it rounded more than once.
+const OLD: (&str, &str) = ("3002399751580331.0\n", "3002399751580330.5\n");
 
 /// Appended to the concatenated examples: a `main()` that calls into each
 /// example (`gcd` twice, the second call to pin floor-mod) and prints the
@@ -73,7 +89,82 @@ def main() -> None:
     print(gcd(-7, 3))
     for word, n in word_count("the cat and the hat and the bat").items():
         print(word, n)
+    fixed_in_0_1_621()
 "#;
+
+/// One line of output for each fault that 0.1.621 fixed: a division rounded once,
+/// a file written in a loop, a file opened and not written, `int` of a digit that
+/// is not ASCII, the text of a long tuple key, `math.fabs`, a value used again
+/// after it was given away, and a name read after its loop.
+const FIXED: &str = r#"
+import math
+
+
+def size(xs: list[int]) -> int:
+    return len(xs)
+
+
+def fixed_in_0_1_621() -> None:
+    print(9007199254740993 / 3)
+    with open("crux.txt", "w") as f:
+        for i in range(3):
+            f.write(f"a{i},")
+    with open("crux.txt") as f:
+        print(f.read())
+    with open("crux.txt", "w") as f:
+        if size([1]) > 5:
+            f.write("never")
+    print(open("crux.txt").readlines())
+    print(int("\u0663"))
+    seen: dict[tuple[int, str, int, int], int] = {(0, "a", 0, 0): 1}
+    try:
+        print(seen[(1, "b", 2, 3)])
+    except KeyError as e:
+        print(e)
+    print(math.fabs(-3))
+    v = [1, 2]
+    pair = (v, 0)
+    print(size(v), v, pair)
+    for last in range(3):
+        pass
+    print(last)
+"#;
+
+/// What must become of a program that once ran to a wrong answer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Now {
+    Refused,
+    Stops,
+}
+
+/// Programs that printed something else than CPython before 0.1.621.
+const GONE: [(&str, Now, &str); 5] = [
+    (
+        "a list inside a list, under two names",
+        Now::Refused,
+        "def main() -> None:\n    rows = [[1], [2]]\n    h = rows[0]\n    rows[0].append(9)\n    print(h)\n",
+    ),
+    (
+        "a nested function that returns its parameter",
+        Now::Refused,
+        "def main() -> None:\n    v = [1]\n\n    def f(x: list[int]) -> list[int]:\n        return x\n\n    w = f(v)\n    w.append(2)\n    print(v)\n",
+    ),
+    (
+        "an int printed from a place typed float",
+        Now::Refused,
+        "def f(x: float) -> float:\n    return x * 2\n\n\ndef main() -> None:\n    print(f(3))\n",
+    ),
+    (
+        "a str plus an int",
+        Now::Refused,
+        "def main() -> None:\n    print(\"a\" + 1)\n",
+    ),
+    (
+        "the sum of no floats",
+        Now::Stops,
+        "def main() -> None:\n    xs: list[float] = []\n    print(sum(xs))\n",
+    ),
+];
 
 const EXAMPLES: [&str; 3] = [
     "examples/factorial.py",
@@ -121,11 +212,12 @@ fn check_answers(known: &str, python: &str, xpile: &str) -> Result<(), String> {
     }
 }
 
-/// The pinned answer, with its first line flipped under the self-test.
+/// The pinned answer, with one wrong line under a self-test.
 fn known_answer() -> String {
     match std::env::var("XPILE_CRUX_SELF_TEST").as_deref() {
         Ok("flip") => KNOWN_ANSWER.replacen(FLIP.0, FLIP.1, 1),
-        Ok(other) => panic!("XPILE_CRUX_SELF_TEST={other:?}: the only control is `flip`"),
+        Ok("old") => KNOWN_ANSWER.replacen(OLD.0, OLD.1, 1),
+        Ok(other) => panic!("XPILE_CRUX_SELF_TEST={other:?}: the controls are `flip` and `old`"),
         Err(_) => KNOWN_ANSWER.to_string(),
     }
 }
@@ -141,6 +233,51 @@ fn run(cmd: &mut Command, what: &str) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8(out.stdout).expect("utf-8 stdout")
+}
+
+/// `Ok` when the binary refuses the program, or its output stops, as wanted.
+fn gone(bin: &str, scratch: &Path, now: Now, source: &str) -> Result<(), String> {
+    let (py, krate) = (scratch.join("gone.py"), scratch.join("gone"));
+    let _ = fs::remove_dir_all(&krate);
+    fs::write(&py, source).expect("write gone.py");
+    let mut transpile = Command::new(bin);
+    transpile
+        .arg("transpile")
+        .arg(&py)
+        .arg("--emit-crate")
+        .arg(&krate);
+    let out = transpile.output().expect("start xpile");
+    if now == Now::Refused {
+        return refused(out.status.code(), &String::from_utf8_lossy(&out.stderr));
+    }
+    if !out.status.success() {
+        return Err("refused; it was accepted when this was written".into());
+    }
+    let target = scratch.join("target");
+    let cargo = |what: &str| {
+        let mut c = Command::new("cargo");
+        c.args([what, "--quiet", "--release"]).current_dir(&krate);
+        c.env("CARGO_TARGET_DIR", &target)
+            .output()
+            .expect("start cargo")
+    };
+    if !cargo("build").status.success() {
+        return Err("the output does not compile".into());
+    }
+    let ran = cargo("run");
+    if ran.status.success() || !ran.stdout.is_empty() {
+        let text = String::from_utf8_lossy(&ran.stdout).into_owned();
+        return Err(format!("the output runs on and prints {text:?}"));
+    }
+    Ok(())
+}
+
+/// Exit 1 with a reason is a refusal. A crash is not.
+fn refused(code: Option<i32>, stderr: &str) -> Result<(), String> {
+    match code {
+        Some(1) if stderr.contains("lowering error") => Ok(()),
+        _ => Err(format!("not refused (exit {code:?}): {stderr}")),
+    }
 }
 
 #[test]
@@ -170,15 +307,19 @@ fn released_binary_matches_the_known_answer() {
         source.push_str(&fs::read_to_string(workspace_root().join(ex)).expect("read example"));
         source.push('\n');
     }
+    source.push_str(FIXED);
     source.push_str(DRIVER);
     let py = scratch.join("crux.py");
     fs::write(&py, &source).expect("write crux.py");
 
     let python = run(
-        Command::new("python3").arg("-c").arg(format!(
-            "import runpy; runpy.run_path({:?})['main']()",
-            py.display().to_string()
-        )),
+        Command::new("python3")
+            .arg("-c")
+            .arg(format!(
+                "import runpy; runpy.run_path({:?})['main']()",
+                py.display().to_string()
+            ))
+            .current_dir(&scratch),
         "python3",
     );
 
@@ -199,7 +340,16 @@ fn released_binary_matches_the_known_answer() {
         "cargo run (emitted crate)",
     );
 
-    let result = check_answers(&known_answer(), &python, &xpile);
+    let mut result = check_answers(&known_answer(), &python, &xpile);
+    for (name, now, source) in GONE {
+        if let Err(e) = result
+            .is_ok()
+            .then(|| gone(&bin, &scratch, now, source))
+            .unwrap_or(Ok(()))
+        {
+            result = Err(format!("{name}: {e}"));
+        }
+    }
     let _ = fs::remove_dir_all(&scratch);
     if let Err(e) = result {
         panic!("XPILE-CRUX-001 ({bin}, {expected}): {e}");
@@ -231,10 +381,20 @@ fn the_answer_check_rejects_each_single_side_drift() {
 }
 
 #[test]
-fn the_flip_control_changes_the_pinned_answer() {
-    assert!(
-        KNOWN_ANSWER.contains(FLIP.0) && FLIP.0 != FLIP.1,
-        "the flip control no longer matches a line of the pinned answer, so \
-         XPILE_CRUX_SELF_TEST=flip would be a no-op"
-    );
+fn each_control_changes_the_pinned_answer() {
+    for (name, control) in [("flip", FLIP), ("old", OLD)] {
+        assert!(
+            KNOWN_ANSWER.contains(control.0) && control.0 != control.1,
+            "the control no longer matches a line of the pinned answer, so \
+             XPILE_CRUX_SELF_TEST={name} would be a no-op"
+        );
+    }
+}
+
+#[test]
+fn a_crash_or_an_accepted_program_is_not_a_refusal() {
+    assert!(refused(Some(1), "lowering error: no").is_ok());
+    assert!(refused(Some(0), "").is_err());
+    assert!(refused(Some(101), "lowering error: a panic").is_err());
+    assert!(refused(None, "").is_err());
 }
