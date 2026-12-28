@@ -2,8 +2,9 @@
 //! and simple command.
 
 use crate::keywords::first_word;
+use crate::lex::{is_blank, trim_blanks};
 use crate::pipes::{line_has_unambiguous_pipe, pipe_offsets};
-use crate::tokenizer::{tokenize_line, RawToken};
+use crate::tokenizer::{tokenize_line, tokenize_value, RawToken};
 use crate::words::{is_posix_identifier, lower_raw_token};
 use xpile_frontend::FrontendError;
 use xpile_meta_hir::{Expr, Stmt};
@@ -28,7 +29,6 @@ use xpile_meta_hir::{Expr, Stmt};
 /// function before any of the here-doc's body lines are processed, so
 /// refusing here happens before the body can be mis-read as commands.
 pub(crate) fn lower_flat_line(line: &str) -> Result<Option<Stmt>, FrontendError> {
-    refuse_here_document(line)?;
     refuse_command_position_ampersand(line)?;
     if let Some(assignment) = lower_assignment(line)? {
         return Ok(Some(assignment));
@@ -55,83 +55,6 @@ pub(crate) fn lower_flat_line(line: &str) -> Result<Option<Stmt>, FrontendError>
         return lower_pipeline(line).map(Some);
     }
     lower_command(line)
-}
-
-fn refuse_here_document(line: &str) -> Result<(), FrontendError> {
-    // PMAT-1371: REFUSE here-documents. There is NO here-doc handling in
-    // this frontend at all: `parse_and_lower` trims every source line and
-    // drops every blank one globally, so a here-doc BODY is re-tokenized
-    // as ordinary commands and space-joined by the backend. That produced
-    // the worst failure shape in the repo — exit 0, `bash -n` on the
-    // output CLEAN, and a semantically WRONG script: `cat <<EOF` over
-    // "  keep  me" / "" / "after blank" emitted a here-doc whose body had
-    // its leading and internal whitespace collapsed and its blank line
-    // deleted. Nothing downstream catches that, and here-docs are how
-    // shell emits config files, SQL, YAML and usage text. Inside an
-    // indented block the backend's `indent_body` additionally tab-prefixed
-    // the terminator, yielding "here-document delimited by end-of-file".
-    // Fixing the global trim is not an option — it ripples through every
-    // parser path. So: refuse, and leave here-docs to v0.2.0.
-    //
-    // Detection is on TOKENS, never the raw line: `echo "a << b"`
-    // round-trips CORRECTLY today, and a `line.contains("<<")` guard would
-    // regress it. Only an unquoted (`Bare`) token can carry the redirection
-    // operator — a `DoubleQuoted` / `SingleQuoted` / `CommandSubst` token is
-    // literal text.
-    //
-    // PMAT-1377: the scan is `contains("<<")`, NOT `starts_with("<<")`.
-    // The `starts_with` form shipped at PMAT-1371 only saw the
-    // SPACE-SEPARATED spelling `cat <<EOF`, because the v0.1.0 tokenizer
-    // splits on whitespace ALONE — it does not split operators off a word.
-    // So three ordinary spellings walked straight past the guard and
-    // reproduced the exact defect PMAT-1371 was written to close:
-    //
-    //   * `cat<<EOF`     -> one token `cat<<EOF`  (no space before the operator)
-    //   * `cat 0<<EOF`   -> one token `0<<EOF`    (an explicit fd number)
-    //   * `cat<<-EOF`    -> one token `cat<<-EOF` (both at once)
-    //
-    // Each exited 0. Flat, the emitted script passed `bash -n` CLEAN and
-    // executed DIFFERENTLY (a body of "  keep  me" / "" / "after blank"
-    // came back as "keep me" / "after blank" — leading and internal
-    // whitespace collapsed, blank line deleted). Nested in a `for`/`if`
-    // body it was worse: `indent_body` tab-prefixed the terminator, so the
-    // emitted script did not even parse ("here-document delimited by
-    // end-of-file"). Both are witnessed by the tests in lib.rs.
-    //
-    // The ONE `<<` that is not a redirection is the arithmetic LEFT SHIFT
-    // inside `$((…))`, which PMAT-090 captures VERBATIM as a single `Bare`
-    // token opening with `$((`. `echo $((1 << 2))` and the tight
-    // `$((1<<2))` both round-trip today, so that shape is exempted BEFORE
-    // the operator scan rather than being caught and refused. (The
-    // ASSIGNMENT form `x=$((1<<2))` never reaches the scan at all: the
-    // full-line tokenize trips the "adjacent to a bareword" rule and the
-    // guard fails open, exactly as designed below.) An escaped `a\<\<b`
-    // also survives — the backslashes sit between the two `<`, so the
-    // token does not contain the two-character operator.
-    //
-    // A tokenizer ERROR is deliberately NOT treated as a here-doc: the
-    // v0.1.0 tokenizer rejects shapes that `lower_assignment`
-    // handles from `value_part` alone (`NAME="Noah Gift"` trips the
-    // adjacent-quote rule), so failing open here preserves those working
-    // paths and lets the existing code report its own, more specific error.
-    if let Ok(tokens) = tokenize_line(line) {
-        if let Some(op) = tokens.iter().find_map(|t| match t {
-            // PMAT-1377: `$((…))` arithmetic expansion — `<<` here is a left
-            // shift, not a redirection. Skip it and keep scanning.
-            RawToken::Bare(s) if s.starts_with("$((") => None,
-            RawToken::Bare(s) if s.contains("<<") => Some(s.clone()),
-            _ => None,
-        }) {
-            return Err(FrontendError::Parse(format!(
-                "bashrs-frontend: here-document redirection in token `{op}` is not modelled \
-                 (v0.2.0); refusing rather than silently rewriting the here-doc body. The \
-                 frontend trims every line and drops blank lines, so a here-doc body would \
-                 round-trip with its whitespace collapsed — a SILENT semantic change in a \
-                 script that still passes `bash -n`. Offending line `{line}`."
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn refuse_command_position_ampersand(line: &str) -> Result<(), FrontendError> {
@@ -176,7 +99,10 @@ fn lower_assignment(line: &str) -> Result<Option<Stmt>, FrontendError> {
             //     command" form (not supported at v0.1.0)
             // This is quoting-aware — `NAME="Noah Gift"` is
             // one (DoubleQuoted) token, not two barewords.
-            let value_tokens = tokenize_line(value_part)?;
+            if value_part.starts_with(is_blank) {
+                return Err(prefix_assignment(line));
+            }
+            let value_tokens = tokenize_value(value_part)?;
             match value_tokens.len() {
                 0 => {
                     // `NAME=` with empty value — POSIX-legal,
@@ -204,11 +130,7 @@ fn lower_assignment(line: &str) -> Result<Option<Stmt>, FrontendError> {
                     // safe (the line doesn't pipe or
                     // bareword-command cleanly); error
                     // explicitly.
-                    return Err(FrontendError::Lower(format!(
-                        "shell line `{line}` has `VAR=val cmd args` shape — \
-                         v0.1.0 supports only single-value assignments \
-                         (`VAR=value` on its own line)"
-                    )));
+                    return Err(prefix_assignment(line));
                 }
             }
         }
@@ -216,12 +138,19 @@ fn lower_assignment(line: &str) -> Result<Option<Stmt>, FrontendError> {
     Ok(None)
 }
 
+fn prefix_assignment(line: &str) -> FrontendError {
+    FrontendError::Lower(format!(
+        "shell line `{line}` has `VAR=val cmd args` shape — v0.1.0 supports only \
+         single-value assignments (`VAR=value` on its own line)"
+    ))
+}
+
 /// A line with an unambiguous `|`, as a `Stmt::Pipeline`.
 fn lower_pipeline(line: &str) -> Result<Stmt, FrontendError> {
     let mut stages: Vec<Stmt> = Vec::new();
     let mut from = 0;
     for end in pipe_offsets(line).into_iter().chain([line.len()]) {
-        let trimmed = line[from..end].trim();
+        let trimmed = trim_blanks(&line[from..end]);
         from = end + 1;
         if trimmed.is_empty() {
             // Reject `cmd | | cmd` and `| cmd` /

@@ -98,10 +98,11 @@ and PMAT-1377 finished it: the guard matched a token *starting with*
 `<<`, i.e. only the space-separated spelling, so `cat<<EOF` (attached),
 `cat 0<<EOF` (fd-prefixed) and `cat<<-EOF` still shredded — and nested
 in a loop/if body they emitted a script that did not even parse (the
-terminator got tab-prefixed). The scan is now `contains("<<")` over
-`Bare` tokens, with `$((…))` exempted so the arithmetic LEFT SHIFT
-`$((1<<2))` keeps working (execution-witnessed, not asserted).
-Detection is TOKEN-level, so `echo "a << b"` still works.
+terminator got tab-prefixed). The scan now reads the source through
+`crates/bashrs-frontend/src/lex.rs` (#2476) and refuses any `<<`
+outside quotes and expansions, so the arithmetic LEFT SHIFT
+`$((1<<2))` and `echo "a << b"` keep working (execution-witnessed,
+not asserted).
 The four shapes above refuse with a hard `FrontendError` rather than
 shredding into barewords — true only since PMAT-1371; before it they
 plus a bare `&` in command position all exited 0.

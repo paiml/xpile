@@ -9,6 +9,19 @@ meta-HIR and the trait surfaces.
 
 Work merged after the `v0.1.619` tag is cut lands here.
 
+### Shell input is read with one lexer for quotes, escapes, expansions and comments (Closes #2476, #2455)
+
+- Text that `sh` does not read as syntax is no longer split: a `;`, `|`, `)` or
+  `#` inside quotes, `${...}`, `$(...)`, `$((...))` or behind a `\`. Commented
+  commands no longer run (`echo a # x | echo RUN`), and `x=#abc` keeps its value.
+- A word glued to the end of a quoted string or substitution is refused. It was
+  split in two: `echo "a"b` printed `a b`.
+- An unclosed `$((...))` is refused everywhere, also in double quotes,
+  conditions and `case` patterns. So are a string or expansion that spans lines,
+  a stray `;;`, an empty `case` pattern, and `x= cmd`, which became `x=cmd`.
+- Newly accepted: quoted `|` and `;` in pipelines, loop items and conditions,
+  quoted `case` words and patterns, escaped quotes, and commands after `esac;`.
+
 ### A call of a builtin name that the program binds is refused (Refs #2484)
 
 - A program's own `round`, `len` or `ValueError` is refused by name when it is called, passed to `map`, `filter` or `key=`, tested by `isinstance` or `type()`, raised or caught; an own `math` also when an attribute of it is read.
