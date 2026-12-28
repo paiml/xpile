@@ -1863,7 +1863,7 @@ roadmap:
   github_issue: null
   item_type: task
   title: 'PMAT-1008: [rust/semantics/FRONTIER] Python list (and dict/set) REFERENCE ALIASING is not modeled on the Rust lane — a FUNDAMENTAL value-vs-reference gap. Found by the PMAT-1007 dict/container sweep. Python containers are shared mutable references: `b = a` makes b and a the SAME object, so `b.append(4)` changes a too; `grid = [row, row]` stores the same inner list twice; `[[0,0]] * 2` replicates ONE shared inner list. xpile lowers assignment as a MOVE (`let mut b = a`) and list-literal/repeat elements as CLONES (`(row).clone()`, `.iter().cloned()`), which gives Rust VALUE semantics. Consequences the sweep confirmed: (a) `b = a; b.append(4); len(a)` and `b = a; b[0]=99; a[0]` → rustc E0382 borrow-of-moved-value (fail-loud, at least not silent); (b) `grid=[row,row]; grid[0][0]=5; grid[0][0]+grid[1][0]` → SILENT wrong value (Rust 5, CPython 10 — the mutation is not shared); (c) `m=[[0,0]]*2; m[0][0]=5; …` → same SILENT 5≠10. This is the classic Python aliasing footgun, and modeling it correctly is a STRATEGIC decision (like the Mathlib gate) — do NOT drift into it autonomously.'
-  status: inprogress
+  status: done
   priority: high
   created: 2026-07-01T00:00:00Z
   acceptance_criteria:
@@ -3822,7 +3822,7 @@ roadmap:
   github_issue: null
   item_type: task
   title: 'PMAT-952: [bidirectional-WASM] the LIFT half + the §29 wasm-runtime DiffExec witness. (a) SourceLang::Wasm + crates/xpile-wasm-frontend — lossy WASM/WAT→meta-HIR DECOMPILATION (stack→expression-tree reconstruction, control-flow→structured if/while recovery, i32/i64/f32/f64 type inference; names/high-level-types/strings-vs-i32-pointers irreversibly lost). (b) a WasmDiffExecEngine impl of the DiffExecEngine trait running two categorically-independent WAT emitters in a wasm runtime (prefer wasmi for a light dep tree, default-features minimal, cargo-deny-clean) and diffing outputs — the runtime-stratum upgrade of C-COMPILE-RUST-TO-WASM, gated on a wasm_runtime_available() graceful-skip. Deferred from PMAT-951 (the EMIT half).'
-  status: planned
+  status: done
   priority: medium
   created: 2026-06-25T00:00:00Z
   acceptance_criteria:

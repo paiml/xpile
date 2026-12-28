@@ -7,12 +7,16 @@ meta-HIR and the trait surfaces.
 
 ## [Unreleased]
 
-Work merged after the `v0.1.621` tag is cut lands here.
+Work merged after the `v0.1.622` tag is cut lands here.
 
-### The `[0.1.621]` section is opened by the version bump (Refs #2126, PMAT-1496)
+### The `[0.1.622]` section is opened by the version bump (Refs #2127, PMAT-1496)
 
-- The commit that bumps the workspace to `0.1.621` moves the entries below under
-  a `## [0.1.621]` heading and opens this section above it.
+- The commit that bumps the workspace to `0.1.622` moves the entries below under
+  a `## [0.1.622]` heading and opens this section above it.
+
+## [0.1.622] - 2026-12-28
+
+This release publishes 32 crates, the same as `0.1.621`.
 
 ### Two refusals name their cause (Refs #2127, PMAT-1008)
 
@@ -72,6 +76,77 @@ Work merged after the `v0.1.621` tag is cut lands here.
 - Refused by name: a loop whose body both adds and removes keys, a loop that
   gives the dict to a function that changes it, and a body that depends on the
   order in a module that uses a set.
+
+### What still REFUSES
+
+The main shapes; each refusal names itself when it happens.
+
+- **WASM:** the `emit_surface.refused` rows of
+  `contracts/compile-rust-to-wasm-v1.yaml`: tuples, `print`, lambdas, integers
+  outside i64, `list[str]`, nested lists and dict values, container struct
+  fields, `set[float]`, tuple dict keys, `str(float)`, `list(d)` in a module
+  that builds a set, `round` to digits, and an operand of a string concatenation
+  that changes a value.
+- **WASM text as input:** the memory forms that the entry on the lift names, an `i32`
+  that nothing shows to be a bool or an address, and text that xpile does not write.
+- **Python to Rust:** a list, dict, set or object changed under one name and read
+  under another; a nested function that changes something outside of it; printing a
+  dict, a set or an object.
+- **Ruchy 5:** everything but the forms in `book/src/reference/ruchy5.md`; among
+  others recursion, `/` of two ints, strings, dicts and any change of a list.
+- **PTX:** integer arithmetic, and so every counted loop.
+- **Lean:** non-Python sources, division unless the divisor is a provably
+  non-zero literal, every `while` but a single one right before `return name`,
+  and among others `print`, `break`, early return and in-place mutation.
+- **Inputs:** Ruchy, Makefile and Dockerfile have no parser.
+- **Shell:** here-documents, `;&`, `;;&`, `case` nested in a loop or `if`, a
+  redirect or pipe after `done`, `fi` or `esac`, and a string that spans lines.
+  Some shell operators are accepted unmodelled (XPILE-SHELLPASS-001).
+- **C:** pointer-to-pointer, and `return` inside a `while` body.
+
+### What is NOT merge-blocking
+
+Only `gate` and `workspace-test` block a merge, as read with
+`gh api repos/paiml/xpile/rules/branches/main`. `docs`, `kani`, `lake-build`,
+`lean-models`, `license-scan`, `shader-validate` and `wasi` are advisory and run
+only nightly or on dispatch, so a pull request does not run them. The book build
+and the weekly `readme-shape` check block nothing, and the clean-room publish
+check runs only on dispatch or a `v*` tag. A branch need not be up to date to
+merge. `workspace-test` installs Ruchy 5.21.0 for the Ruchy 5 tests, but no Ruchy 4
+and no Lean toolchain, so witnesses that need one of these skip there.
+
+### Known divergences
+
+Items 1-5, 8 and 9 are behavioural; 6 and 7 are metric. The behavioural items were run
+again on 2026-12-28.
+
+**1. Ints past 64 bits.** CPython goes on. Rust output stops with an error, and
+WASM output traps, also for `abs` and `<<`.
+
+**2. Set order.** Set iteration follows insertion order, not CPython's hash order.
+
+**3. One file under two paths.** With `a.txt` open to read and `./a.txt` open to write in one
+block, the two can read other text than CPython reads. The same path twice is refused.
+
+**4. The words of an error.** Messages follow CPython 3.13. For `1 // 0`, CPython 3.14 says
+"division by zero". A `KeyError` for a key with a character that Unicode has not assigned
+shows it raw; CPython escapes it.
+
+**5. C integer widths.** In the C lane, an `int` parameter widens to `i64` in a `long` function
+and becomes `u32` in an `unsigned` one, where a negative argument cannot be passed.
+
+**6. Quorum totals.** Do not read a quorum total as that many contracts executed: only
+`C-COMPILE-RUST-TO-WASM` and `C-WASM-HEAP` are heavily executed. Run
+`xpile quorum` for the rows.
+
+**7. Witness floors.** Witness floors are lower bounds, not coverage. Derive them with
+`cargo test -p xpile --test witness_floor -- --nocapture`.
+
+**8. Lean: recursion without a proof.** A recursive function such as `factorial` is written at exit 0, and
+Lean rejects it, because it cannot show that the function terminates.
+
+**9. A full list in lifted WAT.** In a module of the WASM backend, an `append` stops when
+the list is 16 longer than at its start. The Rust that comes from that module goes on.
 
 ## [0.1.621] - 2026-12-28
 
