@@ -26,7 +26,7 @@
 //! (concat-built values: distinct allocations, equal bytes — the PMAT-1305
 //! standing lesson). `eq_content_cross` / `eq_strkey_cross` fail on ANY
 //! pointer-compare regression; the rest pin CPython behaviour (size gate,
-//! key-set gate, insertion-order independence, post-`del` swap-into-hole
+//! key-set gate, insertion-order independence, post-`del` shift-down
 //! independence, `!=` inversion, empty-dict equality, int-lane coexistence).
 //!
 //! Every probe is FULL-pipeline (REAL Python → `PythonFrontend` →
@@ -99,7 +99,7 @@ fn probes() -> Vec<(&'static str, String)> {
         ("neq_keys", "    a: dict[int, str] = {1: \"x\"}\n    b: dict[int, str] = {2: \"x\"}\n    if a == b:\n        return 1\n    return 0\n".to_string()),
         // Insertion order is irrelevant to dict equality.
         ("eq_order_indep", "    a: dict[int, str] = {1: \"a\", 2: \"b\"}\n    b: dict[int, str] = {2: \"b\", 1: \"a\"}\n    if a == b:\n        return 1\n    return 0\n".to_string()),
-        // A `del` reorders storage (swap-last-into-hole) — equality is
+        // A `del` reorders storage (shift-down) — equality is
         // key-probed, so the result survives the reorder.
         ("eq_after_del", "    a: dict[int, str] = {1: \"a\", 2: \"b\", 3: \"c\"}\n    del a[2]\n    b: dict[int, str] = {3: \"c\", 1: \"a\"}\n    if a == b:\n        return 1\n    return 0\n".to_string()),
         // Mutating one side to convergence, then eq.

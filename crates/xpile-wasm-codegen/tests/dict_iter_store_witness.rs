@@ -36,7 +36,7 @@
 //!   identical write);
 //! * the FULL boundary composition: `transform(src)` reading a dict PARAM,
 //!   building a fresh local, RETURNING it (PMAT-1309 + PMAT-1310 + this);
-//! * a SCRAMBLED source (`del` swap-into-hole + reinsert, iterated via
+//! * a SCRAMBLED source (`del` shift-down + reinsert, iterated via
 //!   `.keys()`) whose storage order provably diverges from CPython's
 //!   insertion order — the built mapping still matches keyed observables;
 //! * store + commutative fold in ONE body; a filtered (guarded) build; a
@@ -64,6 +64,8 @@
 //! against live `python3` on the IDENTICAL source. Gated on
 //! `wasm_runtime_available()` — a clean skip (emit + refusal pins still
 //! run) without WABT.
+
+mod dict_order;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -413,10 +415,12 @@ fn expect_refusal(name: &str, src: &str, needle: &str) {
 /// A FIXED key (`r[5] = k`) is genuinely last-write-wins — which write lands
 /// last depends on storage order. Always refuses.
 #[test]
-fn fixed_key_store_refuses() {
+fn fixed_key_store_refuses_beside_a_set() {
+    let src = "def go() -> int:\n    src: dict[int, int] = {1: 10, 2: 20}\n    r: dict[int, int] = {}\n    for k in src:\n        r[5] = k\n    return len(r)\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "fixed-key",
-        "def go() -> int:\n    src: dict[int, int] = {1: 10, 2: 20}\n    r: dict[int, int] = {}\n    for k in src:\n        r[5] = k\n    return len(r)\n",
+        &dict_order::with_a_set(src),
         "not exactly a loop variable",
     );
 }
@@ -425,10 +429,12 @@ fn fixed_key_store_refuses() {
 /// injective — the gate is a sound under-approximation and does not prove
 /// injectivity.
 #[test]
-fn computed_key_store_refuses() {
+fn computed_key_store_refuses_beside_a_set() {
+    let src = "def go() -> int:\n    src: dict[int, int] = {1: 10}\n    r: dict[int, int] = {}\n    for k in src:\n        r[k * 2] = 1\n    return len(r)\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "computed-key",
-        "def go() -> int:\n    src: dict[int, int] = {1: 10}\n    r: dict[int, int] = {}\n    for k in src:\n        r[k * 2] = 1\n    return len(r)\n",
+        &dict_order::with_a_set(src),
         "not exactly a loop variable",
     );
 }
@@ -436,10 +442,12 @@ fn computed_key_store_refuses() {
 /// A stored value reading an ACCUMULATOR depends on how many iterations ran
 /// before it — order-dependent.
 #[test]
-fn accumulator_valued_store_refuses() {
+fn accumulator_valued_store_refuses_beside_a_set() {
+    let src = "def go() -> int:\n    src: dict[int, int] = {1: 10, 2: 20}\n    r: dict[int, int] = {}\n    acc: int = 0\n    for k in src:\n        acc = acc + 1\n        r[k] = acc\n    return len(r)\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "acc-value",
-        "def go() -> int:\n    src: dict[int, int] = {1: 10, 2: 20}\n    r: dict[int, int] = {}\n    acc: int = 0\n    for k in src:\n        acc = acc + 1\n        r[k] = acc\n    return len(r)\n",
+        &dict_order::with_a_set(src),
         "not a pure function",
     );
 }
@@ -447,10 +455,12 @@ fn accumulator_valued_store_refuses() {
 /// A fold reading the STORED-INTO dict observes intermediate contents —
 /// refuses through the widened forbidden set (accumulators ∪ store targets).
 #[test]
-fn fold_reading_store_target_refuses() {
+fn fold_reading_store_target_refuses_beside_a_set() {
+    let src = "def go() -> int:\n    src: dict[int, int] = {1: 10}\n    r: dict[int, int] = {}\n    acc: int = 0\n    for k in src:\n        r[k] = src[k]\n        acc = acc + r[k]\n    return acc\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "fold-reads-store",
-        "def go() -> int:\n    src: dict[int, int] = {1: 10}\n    r: dict[int, int] = {}\n    acc: int = 0\n    for k in src:\n        r[k] = src[k]\n        acc = acc + r[k]\n    return acc\n",
+        &dict_order::with_a_set(src),
         "not a commutative accumulation",
     );
 }
@@ -458,10 +468,12 @@ fn fold_reading_store_target_refuses() {
 /// An `.items()` store keyed by the VALUE var refuses — values are not
 /// distinct, so `r[v] = k` is last-write-wins over colliding values.
 #[test]
-fn items_value_keyed_store_refuses() {
+fn items_value_keyed_store_refuses_beside_a_set() {
+    let src = "def go() -> int:\n    src: dict[int, int] = {1: 10}\n    r: dict[int, int] = {}\n    for k, v in src.items():\n        r[v] = k\n    return len(r)\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "items-value-key",
-        "def go() -> int:\n    src: dict[int, int] = {1: 10}\n    r: dict[int, int] = {}\n    for k, v in src.items():\n        r[v] = k\n    return len(r)\n",
+        &dict_order::with_a_set(src),
         "not a (read-only) loop variable",
     );
 }
@@ -470,21 +482,19 @@ fn items_value_keyed_store_refuses() {
 /// routes it to the keys-snapshot + size-change-guard form, which the WASM
 /// subset refuses distinctly (before the order gate ever sees it).
 #[test]
-fn store_into_iterated_dict_refuses() {
-    expect_refusal(
-        "store-iterated",
-        "def go() -> int:\n    src: dict[int, int] = {1: 10}\n    for k in src:\n        src[k] = 0\n    return len(src)\n",
-        "MUTATED dict",
-    );
+fn store_into_iterated_dict_runs_as_python() {
+    dict_order::runs_as_python("def go() -> int:\n    src: dict[int, int] = {1: 10}\n    for k in src:\n        src[k] = 0\n    return len(src)\n", "go");
 }
 
 /// A CALL in the stored value refuses — a call can mutate a dict argument by
 /// reference mid-iteration (PMAT-1309 reference params).
 #[test]
-fn call_in_stored_value_refuses() {
+fn call_in_stored_value_refuses_beside_a_set() {
+    let src = "def f(x: int) -> int:\n    return x + 1\n\ndef go() -> int:\n    src: dict[int, int] = {1: 10}\n    r: dict[int, int] = {}\n    for k in src:\n        r[k] = f(k)\n    return len(r)\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "call-value",
-        "def f(x: int) -> int:\n    return x + 1\n\ndef go() -> int:\n    src: dict[int, int] = {1: 10}\n    r: dict[int, int] = {}\n    for k in src:\n        r[k] = f(k)\n    return len(r)\n",
+        &dict_order::with_a_set(src),
         "a call inside the value stored into",
     );
 }
@@ -532,7 +542,7 @@ fn nested_outer_var_value_refuses() {
 /// the same source through live CPython. Headlines: `check_param_transform`
 /// (dict param IN, keyed-store build, dict return OUT — the full boundary
 /// composition), `check_scrambled_src` (storage order provably diverged from
-/// insertion order via a `del` swap-into-hole; the built mapping still
+/// insertion order via a `del` shift-down; the built mapping still
 /// matches), `check_growth` (the destination relocates past the literal
 /// slack THROUGH the loop's write-back), and `check_values_dedup` (duplicate
 /// elements repeat an identical write — the distinct-count idiom).

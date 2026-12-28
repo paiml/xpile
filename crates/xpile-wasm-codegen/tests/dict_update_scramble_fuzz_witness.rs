@@ -27,7 +27,7 @@
 //!    spelling `d |= o` (PEP 584 lowers to the SAME `Stmt::DictUpdate` —
 //!    reachable on WASM since PMAT-1302 but pinned nowhere).
 //! 3. **`update` was never interleaved with the older mutations.** `del`
-//!    swap-into-hole + `update`'s update-or-insert + overwrite-after-merge
+//!    shift-down + `update`'s update-or-insert + overwrite-after-merge
 //!    compose into storage orders no per-op witness sees; every sequence
 //!    here is observed through the (order-independent) reduction +
 //!    read-back surface: `len` / `sum(d)` / `sum(d.values())` / `min` /
@@ -388,7 +388,7 @@ fn corpus() -> Vec<Seq> {
             ops: vec![Op::PipeEq(0)],
             gets: vec![1, 119],
         },
-        // gd: mutate the RELOCATED region — grow, then del (swap-into-hole in
+        // gd: mutate the RELOCATED region — grow, then del (shift-down in
         // the new region), then insert; reductions walk the scramble.
         Seq {
             tag: "gd".into(),

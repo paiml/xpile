@@ -17,10 +17,12 @@
 //!
 //! ## The order-safety contract (why this is NOT a silent miscompile)
 //!
+//! Since paiml/xpile#2127 a removal keeps the order, so this gate holds only in a
+//! module that uses a set. Elsewhere any body is accepted (`dict_order_witness.rs`).
+//!
 //! CPython ≥3.7 preserves a dict's INSERTION order; xpile walks the bump-heap
-//! live-entry region in STORAGE order, and a `del d[k]` swaps the last entry into
-//! the hole — so storage order can DIVERGE from insertion order after a delete.
-//! Rather than replicate CPython's exact table, `for k in d` is gated by the SAME
+//! live-entry region in STORAGE order, and a `del d[k]` moves the later entries down — so storage order stays CPython's insertion order after a delete.
+//! Rather than replicate CPython's exact table, `for k in d` is, beside a set, gated by the SAME
 //! `set_iteration_body_order_safe` under-approximation the set lane uses: only an
 //! order-INDEPENDENT (commutative / associative) body — `sum`, `count`, `product`,
 //! `xor`, the `if k < m: m = k` min/max idiom, a str-key `len` fold — is accepted;
@@ -48,6 +50,8 @@
 //! emitted WAT in WABT and value-matches the IDENTICAL source under `python3`.
 //! Gated on `wasm_runtime_available()` — a clean skip (still asserting the EMIT
 //! path lowers) without WABT.
+
+mod dict_order;
 
 use std::path::Path;
 use std::process::Command;
@@ -311,10 +315,12 @@ fn str_keyed_dict_long_key_count_matches_cpython() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn order_dependent_dict_iteration_refuses() {
+fn order_dependent_dict_iteration_refuses_beside_a_set() {
     // `r = r * 10 + k` — a positional fold; its value depends on iteration order.
     let src = "def go() -> int:\n    d: dict[int, int] = {50: 1, 3: 2, 27: 3}\n    r: int = 0\n    for k in d:\n        r = r * 10 + k\n    return r\n";
-    let err = emit(src).expect_err("an order-dependent dict iteration must refuse");
+    dict_order::runs_as_python(src, "go");
+    let err = emit(&dict_order::with_a_set(src))
+        .expect_err("an order-dependent dict iteration must refuse");
     assert!(
         err.contains("order-dependent") && err.contains("dict"),
         "refusal should name the order-dependent dict iteration, got: {err}"
@@ -322,15 +328,11 @@ fn order_dependent_dict_iteration_refuses() {
 }
 
 #[test]
-fn mutated_dict_iteration_refuses() {
+fn mutated_dict_iteration_runs_as_python() {
     // A body that mutates `d` (`d[k] = d[k] + 1`) makes the frontend snapshot the
     // keys + guard the size — a form the WASM subset does not model.
     let src = "def go() -> int:\n    d: dict[int, int] = {5: 1, 3: 2}\n    total: int = 0\n    for k in d:\n        d[k] = d[k] + 1\n        total = total + k\n    return total\n";
-    let err = emit(src).expect_err("iterating a MUTATED dict must refuse");
-    assert!(
-        err.contains("MUTATED dict") || err.contains("unsupported construct"),
-        "refusal should name the mutated-dict form, got: {err}"
-    );
+    dict_order::runs_as_python(src, "go");
 }
 
 #[test]

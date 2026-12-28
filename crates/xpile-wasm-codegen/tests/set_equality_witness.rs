@@ -28,7 +28,7 @@
 //! `i32.eqz` inversion of `==`.
 //!
 //! **Order-INDEPENDENCE** is the key correctness property: the boolean result
-//! never depends on the swap-into-hole storage order a removal leaves behind, so
+//! never depends on the shift-down storage order a removal leaves behind, so
 //! `eq_after_discard` (build `{1,2,3}`, `discard(2)`, compare to `{3,1}`) is
 //! CPython-exact even though `discard` reorders the entry array. This is why set
 //! equality is tractable and correct while full dict *iteration* (order-exposing)
@@ -46,7 +46,7 @@
 //!   * `eq_same_size_diff` — same size, one differing member → not equal;
 //!   * `ne_reorder` / `ne_diff` — the `!=` inversion, both truth values;
 //!   * `eq_empty` / `eq_empty_vs_one` — the empty-set edges;
-//!   * `eq_after_discard` — order-independence after a swap-into-hole removal;
+//!   * `eq_after_discard` — order-independence after a shift-down removal;
 //!   * str-keyed (`$__wasm_str_eq` CONTENT compare via the has helper):
 //!     reorder-equal / differing-member / differing-size / `!=`.
 //!
@@ -85,7 +85,7 @@ fn sset(name: &str, vals: &[&str]) -> Stmt {
     }
 }
 
-/// `<name>.discard(e)` — a removal that reorders the entry array (swap-into-hole).
+/// `<name>.discard(e)` — a removal that reorders the entry array (shift-down).
 fn discard(name: &str, elem: Expr) -> Stmt {
     Stmt::SetRemove {
         set_name: name.into(),
@@ -198,7 +198,7 @@ fn probe_module() -> Module {
                 iset("b", &[1]),
                 eq("a", "b"),
             ),
-            // order-independence AFTER a swap-into-hole removal: build {1,2,3},
+            // order-independence AFTER a shift-down removal: build {1,2,3},
             // discard 2 (reorders storage), compare to {3,1} → still equal.
             func(
                 "eq_after_discard",
@@ -455,7 +455,7 @@ fn set_equality_executes_in_wasm_and_matches_cpython() {
          compared equal (the case that previously miscompiled to False), the size \
          check rejected a subset of different size, differing members compared \
          unequal, `!=` inverted correctly, empty-set edges held, order-independence \
-         survived a swap-into-hole discard, and the str-keyed content-compare path \
+         survived a shift-down discard, and the str-keyed content-compare path \
          matched. All == CPython {PINS:?}."
     );
 }

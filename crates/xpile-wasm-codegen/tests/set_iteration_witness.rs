@@ -7,7 +7,7 @@
 //! The list/dict/set surface shipped every non-iterating set op (membership,
 //! len, add, remove, `==`, predicates, algebra) but refused iteration: dict
 //! iteration is HARD (CPython ≥3.7 guarantees INSERTION order, but the bump-heap
-//! removal is swap-last-into-hole, so post-delete order diverges). A SET has NO
+//! removal is shift-down, so post-delete order diverges). A SET has NO
 //! defined order, so `for x in s` sidesteps that entirely: xpile iterates the
 //! live-entry region `0..count` in STORAGE order, and every legitimate use
 //! observes the elements COMMUTATIVELY (sum / max / count / membership). Storage
@@ -24,7 +24,7 @@
 //!
 //! Key correctness properties this pins against live `python3`:
 //!   * int-set sum / max / count over iteration == CPython (commutative folds).
-//!   * order-INDEPENDENCE after a swap-into-hole `discard` (the storage order is
+//!   * order-INDEPENDENCE after a shift-down `discard` (the storage order is
 //!     scrambled, the sum is not).
 //!   * the EMPTY set iterates zero times (the loop guard `i >= count` holds at
 //!     `i=0`), a single-element set once, negatives fold correctly.
@@ -34,6 +34,8 @@
 //!
 //! Gated on `wasm_runtime_available()` — a clean skip (still asserting the EMIT
 //! path lowers + carries the stride-16 read) without WABT.
+
+mod dict_order;
 
 use std::process::Command;
 
@@ -84,7 +86,7 @@ fn acc(name: &str, v: i64) -> Stmt {
     }
 }
 
-/// `<name>.discard(e)` — a removal that reorders the entry array (swap-into-hole).
+/// `<name>.discard(e)` — a removal that reorders the entry array (shift-down).
 fn discard(name: &str, elem: Expr) -> Stmt {
     Stmt::SetRemove {
         set_name: name.into(),
@@ -160,8 +162,8 @@ fn probe_module() -> Module {
                 ],
                 ident("total"),
             ),
-            // ── order-INDEPENDENCE after a swap-into-hole discard → 12 ────────
-            // discard(3) swaps the last entry into slot 2, scrambling STORAGE
+            // ── order-INDEPENDENCE after a shift-down discard → 12 ────────
+            // discard(3) moves the later entries down, scrambling STORAGE
             // order; the commutative sum is unaffected.
             func(
                 "sum_after_discard",
@@ -457,14 +459,14 @@ fn direct_set_subscript_refuses_typeerror() {
 }
 
 #[test]
-fn order_dependent_for_in_dict_still_refuses() {
+fn order_dependent_for_in_dict_still_refuses_beside_a_set() {
     // PMAT-1297 opened `for k in d` for ORDER-INDEPENDENT (commutative) bodies
     // (the positive witnesses live in dict_key_iteration_witness.rs), but an
     // ORDER-DEPENDENT body must STAY refused — a dict's storage order can diverge
-    // from CPython's insertion order after a swap-into-hole `del`, so emitting a
+    // from CPython's insertion order after a shift-down `del`, so emitting a
     // positional fold (`total = total * 10 + k`) would silently miscompile. This
     // pins that honesty guard.
-    let m = module(
+    let mut m = module(
         "dict_iter",
         vec![func(
             "f",
@@ -500,6 +502,22 @@ fn order_dependent_for_in_dict_still_refuses() {
             ],
             ident("total"),
         )],
+    );
+    let wat = emit_module(&m).expect("in insertion order");
+    if wasm_runtime_available() {
+        assert_eq!(dict_order::run_wat(&wat, "f").as_deref(), Some("12"));
+    }
+    let Item::Function(f) = &mut m.items[0] else {
+        unreachable!()
+    };
+    f.body.stmts.insert(
+        0,
+        Stmt::Let {
+            name: "s".into(),
+            ty: Type::Set(Box::new(Type::I64)),
+            mutable: false,
+            value: Expr::SetLit(vec![Expr::LitInt(1)]),
+        },
     );
     let err = emit_module(&m).unwrap_err().to_string();
     assert!(

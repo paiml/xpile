@@ -63,7 +63,7 @@
 //! * str keys over a str-keyed source (store rides `$__wasm_dict_set_s`,
 //!   membership `$__wasm_dict_has_s`);
 //! * the SHADOW carve-out `{r: r * 2 for r in u}` executing correctly;
-//! * a SCRAMBLED set source (`discard` swap-into-hole + re-`add`) —
+//! * a SCRAMBLED set source (`discard` shift-down + re-`add`) —
 //!   storage order provably diverges from CPython's; content still matches;
 //! * the FULL boundary composition `transform(src)` — dict param IN
 //!   (PMAT-1309), dict-comp build, dict return OUT (PMAT-1310) — called
@@ -96,6 +96,8 @@
 //! hand-derived constant AND cross-checked against live `python3` on the
 //! IDENTICAL source. Gated on `wasm_runtime_available()` — a clean skip
 //! (emit + refusal pins still run) without WABT.
+
+mod dict_order;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -439,12 +441,8 @@ fn list_comp_self_reference_refuses_in_all_read_positions() {
 /// statement shape, PMAT-742) — which the WASM subset refuses for comp and
 /// statement alike. The Rust lane admits both.
 #[test]
-fn comp_over_mutated_dict_refuses_in_wasm_like_the_statement() {
-    expect_refusal(
-        "dict-comp-mutated-dict",
-        "def go() -> int:\n    d: dict[int, int] = {1: 10}\n    d[3] = 4\n    r = {k: k for k in d}\n    return len(r)\n",
-        "for-loop over a MUTATED dict",
-    );
+fn comp_over_a_changed_dict_runs_as_python() {
+    dict_order::runs_as_python("def go() -> int:\n    d: dict[int, int] = {1: 10}\n    d[3] = 4\n    r = {k: k for k in d}\n    return len(r)\n", "go");
 }
 
 /// The PMAT-1314 order gate runs on the desugared HIR verbatim: a COMPUTED
@@ -453,19 +451,25 @@ fn comp_over_mutated_dict_refuses_in_wasm_like_the_statement() {
 /// exactly as through the manual loop.
 #[test]
 fn order_gate_refusals_fire_through_the_sugar() {
+    let src = "def go() -> int:\n    d: dict[int, int] = {1: 10}\n    r = {k + 1: 2 for k in d}\n    return len(r)\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "dict-comp-computed-key",
-        "def go() -> int:\n    d: dict[int, int] = {1: 10}\n    r = {k + 1: 2 for k in d}\n    return len(r)\n",
+        &dict_order::with_a_set(src),
         "keyed by an expression that is not exactly a loop variable",
     );
+    let src = "def go() -> int:\n    d: dict[int, int] = {1: 10}\n    r = {v: k for k, v in d.items()}\n    return len(r)\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "dict-comp-v-keyed-swap",
-        "def go() -> int:\n    d: dict[int, int] = {1: 10}\n    r = {v: k for k, v in d.items()}\n    return len(r)\n",
+        &dict_order::with_a_set(src),
         "which is not a (read-only) loop variable",
     );
+    let src = "def g(a: int) -> int:\n    return a\n\ndef go() -> int:\n    d: dict[int, int] = {1: 10}\n    r = {k: g(k) for k in d}\n    return len(r)\n";
+    dict_order::runs_as_python(src, "go");
     expect_refusal(
         "dict-comp-call-value",
-        "def g(a: int) -> int:\n    return a\n\ndef go() -> int:\n    d: dict[int, int] = {1: 10}\n    r = {k: g(k) for k in d}\n    return len(r)\n",
+        &dict_order::with_a_set(src),
         "a call inside the value stored into",
     );
 }

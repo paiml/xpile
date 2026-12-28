@@ -26,7 +26,7 @@
 //!     (`dict[str, int]`) — only the value slot is read, never the key.
 //!   * DUPLICATE VALUES are KEPT (values need not be distinct, unlike keys):
 //!     `sum` / `sorted` over `{1:7, 2:7}` sees two 7s.
-//!   * ORDER-INDEPENDENCE after a swap-into-hole `del d[k]` (sum/min/max are blind
+//!   * ORDER-INDEPENDENCE after a shift-down `del d[k]` (sum/min/max are blind
 //!     to the scrambled storage order; `sorted` re-sorts, so also order-blind).
 //!   * NEGATIVE values fold correctly (signed `i64.add` / `i64.lt_s` / `i64.gt_s`).
 //!   * `sum({}.values()) == 0`; `min`/`max` of an EMPTY dict's values TRAP
@@ -324,7 +324,7 @@ fn duplicate_values_are_kept() {
 
 // ---------------------------------------------------------------------------
 // EXECUTED: ORDER-INDEPENDENCE — a `del d[k]` scrambles the dict's storage order
-// (swap-last-into-hole), but sum/min are blind to it.
+// (shift-down), but sum/min are blind to it.
 // ---------------------------------------------------------------------------
 
 #[test]

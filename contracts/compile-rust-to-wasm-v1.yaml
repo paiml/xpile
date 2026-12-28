@@ -318,7 +318,7 @@ emit_surface:
         `list[int]` from a dict view — the first ORDER-OBSERVING dict
         materialisation (`sorted(d)` / `sum(d)` re-sort or fold commutatively,
         so they never observe storage order). Emitted ONLY while the whole
-        module preserves Python insertion order; see the `dict-view-after-removal`
+        module preserves Python insertion order; see the `dict-view-beside-a-set`
         refusal for the other half.
       probe: |
         def f() -> int:
@@ -326,6 +326,21 @@ emit_surface:
             ks: list[int] = list(d)
             vs: list[int] = list(d.values())
             return ks[0] * 100 + ks[1] * 10 + vs[0]
+
+    - id: dict-order-after-removal
+      note: >-
+        A dict changed by `del` / `pop` and filled again iterates as in CPython
+        (paiml/xpile#2127): a removal moves the later entries down, so the ones
+        that stay keep their order, and a loop body may depend on it.
+      probe: |
+        def f() -> int:
+            d: dict[int, int] = {3: 30, 1: 10, 2: 20}
+            del d[3]
+            d[3] = 5
+            r: int = 0
+            for k in d:
+                r = r * 10 + k
+            return r
 
     - id: set-int-elements
       note: "set[int] — literal, len, membership."
@@ -501,21 +516,19 @@ emit_surface:
             x: float = 1.5
             return len(str(x))
 
-    - id: dict-view-after-removal
+    - id: dict-view-beside-a-set
       note: >-
-        PMAT-1365, the RED half of `dict-view-materialisation`. A dict removal
-        (`del d[k]` / `d.pop(k)`) is swap-last-into-hole, so the surviving keys
-        are no longer in insertion order; a `set` is stored in xpile-INSERTION
-        order while CPython iterates it in HASH order. Either hazard ANYWHERE in
-        the module makes an order-OBSERVING `list(d)` potentially divergent from
-        CPython, so the backend refuses it rather than emitting a plausible wrong
-        order. `sorted(d)` and `sum/min/max(d)` stay available and still emit.
+        The RED half of `dict-view-materialisation`. A `set` is stored in
+        xpile-INSERTION order while CPython iterates it in HASH order, and a
+        dict can be filled from one. So a set ANYWHERE in the module makes an
+        order-OBSERVING `list(d)` potentially divergent from CPython, and the
+        backend refuses it. `sorted(d)` and `sum/min/max(d)` stay available.
       probe: |
         def f() -> int:
+            s: set[int] = {4, 9}
             d: dict[int, int] = {3: 30, 1: 10, 2: 20}
-            del d[3]
             ks: list[int] = list(d)
-            return ks[0]
+            return ks[0] + len(s)
 
     - id: round-to-digits
       note: >-

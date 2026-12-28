@@ -26,6 +26,8 @@
 //! Gated on [`wasm_runtime_available`] — a clean skip (still asserting the full
 //! pipeline LOWERS + EMITS) on a host without WABT, so free CI stays green.
 
+mod dict_order;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -220,12 +222,14 @@ fn zip_over_named_lists_now_lowers() {
 }
 
 #[test]
-fn dict_items_pairs_refuses_honestly() {
+fn dict_items_pairs_refuses_beside_a_set() {
     // `for k, v in d.items()` — a `PairIterKind::Pairs` over a list of
     // 2-tuples. Tuple-element destructuring is not in the WASM lane; refuse
     // rather than miscompile.
     let src = "def go() -> int:\n    d: dict[int, int] = {1: 10, 2: 20}\n    acc: int = 0\n    for k, v in d.items():\n        acc = acc * 31 + k * 100 + v\n    return acc\n";
-    let err = emit(src).expect_err("d.items() paired-iteration must refuse in the WASM lane");
+    dict_order::runs_as_python(src, "go");
+    let err = emit(&dict_order::with_a_set(src))
+        .expect_err("d.items() paired-iteration must refuse in the WASM lane");
     assert!(
         !err.is_empty(),
         "d.items() refusal should carry a message, got empty"

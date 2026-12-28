@@ -24,7 +24,7 @@
 //! ## Correctness properties this pins against live `python3`:
 //!   * `sum(d)` / `min(d)` / `max(d)` / `sorted(d)` over an int-keyed dict ==
 //!     CPython (the reductions over the KEYS).
-//!   * ORDER-INDEPENDENCE after a swap-into-hole `del d[k]` (sum/min/max are blind
+//!   * ORDER-INDEPENDENCE after a shift-down `del d[k]` (sum/min/max are blind
 //!     to the scrambled storage order; `sorted` re-sorts, so also order-blind).
 //!   * DEDUP: a dict literal with a repeated key keeps the last value but ONE key,
 //!     so the key reduction runs over the unique keys.
@@ -276,7 +276,7 @@ fn dict_sum_dedup_matches_cpython() {
 
 // ---------------------------------------------------------------------------
 // EXECUTED: ORDER-INDEPENDENCE — a `del d[k]` scrambles the dict's storage order
-// (swap-last-into-hole), but sum/min are blind to it. This is the load-bearing
+// (shift-down), but sum/min are blind to it. This is the load-bearing
 // property that makes dict-key reductions CPython-exact.
 // ---------------------------------------------------------------------------
 

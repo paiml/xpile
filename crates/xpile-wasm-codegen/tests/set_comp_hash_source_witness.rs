@@ -46,7 +46,7 @@
 //!   literal slack through the desugared loop's write-back;
 //! * str elements over str keys (membership rides `$__wasm_dict_has_s`);
 //! * the SHADOW carve-out `{t * 2 for t in u}` executing correctly;
-//! * a SCRAMBLED source (`discard` swap-into-hole + re-`add`) — storage
+//! * a SCRAMBLED source (`discard` shift-down + re-`add`) — storage
 //!   order provably diverges from CPython's; membership still matches;
 //! * the FULL boundary composition `keyset(src)` — dict param IN (PMAT-1309),
 //!   comp build, set return OUT (PMAT-1310) — called twice, per-call-fresh.
@@ -78,6 +78,8 @@
 //! live `python3` on the IDENTICAL source. Gated on
 //! `wasm_runtime_available()` — a clean skip (emit + refusal pins still run)
 //! without WABT.
+
+mod dict_order;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -404,12 +406,8 @@ fn self_reference_refuses_in_all_read_positions() {
 /// statement shape, PMAT-742) — which the WASM subset refuses for comp and
 /// statement alike. The Rust lane admits both.
 #[test]
-fn comp_over_mutated_dict_refuses_in_wasm_like_the_statement() {
-    expect_refusal(
-        "comp-mutated-dict",
-        "def go() -> int:\n    d: dict[int, int] = {1: 10}\n    d[3] = 4\n    t = {k for k in d}\n    return len(t)\n",
-        "for-loop over a MUTATED dict",
-    );
+fn comp_over_a_changed_dict_runs_as_python() {
+    dict_order::runs_as_python("def go() -> int:\n    d: dict[int, int] = {1: 10}\n    d[3] = 4\n    t = {k for k in d}\n    return len(t)\n", "go");
 }
 
 /// A CALL element refuses through the sugar exactly as through the manual

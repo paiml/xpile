@@ -66,6 +66,8 @@
 //! without either it skips cleanly after asserting the EMIT path + every
 //! refusal pin (which run everywhere, no WABT needed).
 
+mod dict_order;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -532,6 +534,13 @@ fn belt_refusals_refuse_at_the_frontend() {
 #[test]
 fn gate_refusals_refuse_at_the_backend() {
     for (tag, src) in gate_refusals() {
+        if !src.contains("set[int]") {
+            dict_order::runs_as_python(src, "check");
+            if tag == "comp_over_mutated_dict" {
+                continue;
+            }
+        }
+        let src = &dict_order::with_a_set(src);
         // Valid mHIR — the refusal is the WASM order-gate, not the frontend.
         let module = lower(src)
             .unwrap_or_else(|e| panic!("gate case `{tag}` should lower to valid mHIR: {e}"));

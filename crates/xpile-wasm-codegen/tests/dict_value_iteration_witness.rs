@@ -19,10 +19,13 @@
 //!
 //! ## The order-safety contract (why this is NOT a silent miscompile)
 //!
+//! Since paiml/xpile#2127 a removal keeps the order, so this gate holds only in a
+//! module that uses a set. Elsewhere any body is accepted (`dict_order_witness.rs`).
+//!
 //! CPython ≥3.7 iterates `d.values()` in the dict's INSERTION order; xpile walks
-//! the bump-heap live-entry region in STORAGE order, and a `del d[k]` swaps the
-//! last entry into the hole — so storage order can DIVERGE from insertion order
-//! after a delete. Value iteration is gated by the SAME
+//! the bump-heap live-entry region in STORAGE order, and a `del d[k]` moves the
+//! later entries down — so storage order stays CPython's insertion order
+//! after a delete. Value iteration is, beside a set, gated by the SAME
 //! `set_iteration_body_order_safe` under-approximation the set / dict-key lanes
 //! use: only an order-INDEPENDENT (commutative / associative) body — `sum`,
 //! `count`, `product`, `xor`, the `if v > m: m = v` min/max idiom — is accepted;
@@ -48,6 +51,8 @@
 //! then assembles + runs the emitted WAT in WABT and value-matches the IDENTICAL
 //! source under `python3`. Gated on `wasm_runtime_available()` — a clean skip
 //! (still asserting the EMIT path lowers) without WABT.
+
+mod dict_order;
 
 use std::path::Path;
 use std::process::Command;
@@ -323,10 +328,12 @@ fn key_and_value_iteration_coexist_matches_cpython() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn order_dependent_value_iteration_refuses() {
+fn order_dependent_value_iteration_refuses_beside_a_set() {
     // `r = r * 10 + v` — a positional fold; its value depends on iteration order.
     let src = "def go() -> int:\n    d: dict[int, int] = {5: 1, 3: 2, 27: 3}\n    r: int = 0\n    for v in d.values():\n        r = r * 10 + v\n    return r\n";
-    let err = emit(src).expect_err("an order-dependent value iteration must refuse");
+    dict_order::runs_as_python(src, "go");
+    let err = emit(&dict_order::with_a_set(src))
+        .expect_err("an order-dependent value iteration must refuse");
     assert!(
         err.contains("order-dependent") && err.contains("values"),
         "refusal should name the order-dependent values iteration, got: {err}"
@@ -334,13 +341,9 @@ fn order_dependent_value_iteration_refuses() {
 }
 
 #[test]
-fn mutated_dict_value_iteration_refuses() {
+fn an_insert_during_value_iteration_stops_as_in_python() {
     // A body that mutates `d` (`d[v] = v + 1`, a size-changing insert CPython
     // raises RuntimeError for) is a non-whitelisted statement form → refuses.
     let src = "def go() -> int:\n    d: dict[int, int] = {5: 1, 3: 2}\n    total: int = 0\n    for v in d.values():\n        d[v] = v + 1\n        total = total + v\n    return total\n";
-    let err = emit(src).expect_err("mutating the dict during value iteration must refuse");
-    assert!(
-        err.contains("order-dependent") || err.contains("unsupported construct"),
-        "refusal should reject the mutated-dict body, got: {err}"
-    );
+    dict_order::runs_as_python(src, "go");
 }

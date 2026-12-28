@@ -31,6 +31,8 @@
 //! spliced `(data …)` fixture, executed under WABT (`wat2wasm` +
 //! `wasm-interp`) when available — a clean skip still asserts the EMIT half.
 
+mod dict_order;
+
 use std::process::Command;
 
 use xpile_meta_hir::{BinOp, Block, Expr, Function, Item, Module, Param, SourceLang, Stmt, Type};
@@ -446,12 +448,12 @@ fn increment_precedes_body_so_continue_advances() {
 // ---- refusal tests (always run) ---------------------------------------------
 
 #[test]
-fn order_dependent_dict_iteration_is_refused_precisely() {
+fn order_dependent_dict_iteration_is_refused_precisely_beside_a_set() {
     // PMAT-1297 opened order-INDEPENDENT `for k in d` (commutative folds), but an
     // order-DEPENDENT body (`r = r * 10 + k`) must still refuse BY NAME — a dict's
     // bump-heap storage order can diverge from CPython's insertion order after a
-    // swap-into-hole `del`, so a positional fold would silently miscompile.
-    let m = module(
+    // shift-down `del`, so a positional fold would silently miscompile.
+    let mut m = module(
         "bad",
         vec![func(
             "f",
@@ -493,6 +495,22 @@ fn order_dependent_dict_iteration_is_refused_precisely() {
             ],
             ident("r"),
         )],
+    );
+    let wat = emit_module(&m).expect("in insertion order");
+    if wasm_runtime_available() {
+        assert_eq!(dict_order::run_wat(&wat, "f").as_deref(), Some("12"));
+    }
+    let Item::Function(f) = &mut m.items[0] else {
+        unreachable!()
+    };
+    f.body.stmts.insert(
+        0,
+        Stmt::Let {
+            name: "s".into(),
+            ty: Type::Set(Box::new(Type::I64)),
+            mutable: false,
+            value: Expr::SetLit(vec![Expr::LitInt(1)]),
+        },
     );
     let err = emit_module(&m).unwrap_err().to_string();
     assert!(

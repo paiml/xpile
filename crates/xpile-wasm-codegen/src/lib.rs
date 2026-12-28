@@ -174,6 +174,7 @@
 
 use std::fmt::Write as _;
 
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use xpile_backend::{
@@ -182,9 +183,9 @@ use xpile_backend::{
 };
 use xpile_contracts::ContractId;
 use xpile_meta_hir::{
-    BinOp, Block, DictViewKind, Expr, FloatOp, Function, Item, ListMutateOp, ListQueryOp, Module,
-    NumBuiltinOp, PairIterKind, Param, SetOp, SetPredOp, SortKey, SourceLang, Stmt, StrMethodOp,
-    Type, UnOp,
+    expr_children, stmt_children, BinOp, Block, Child, DictViewKind, Expr, FloatOp, Function, Item,
+    ListMutateOp, ListQueryOp, Module, NumBuiltinOp, PairIterKind, Param, SetOp, SetPredOp,
+    SortKey, SourceLang, Stmt, StrMethodOp, Type, UnOp,
 };
 
 mod wasm_diffexec;
@@ -6675,7 +6676,7 @@ fn dict_helpers_for(kind: KeyKind) -> String {
     // so equal size + (p ⊆ q) ⟺ p == q — no need to also walk q. Reuses the
     // never-trapping `$__wasm_dict_has_{s}` to probe q, so it introduces NO
     // helper a set of this kind does not already force. Order-INDEPENDENT: the
-    // boolean result does not depend on the swap-into-hole storage order, so it
+    // boolean result does not depend on the shift-down storage order, so it
     // is CPython-exact even for sets that have had elements removed.
     writeln!(
         out,
@@ -6751,7 +6752,7 @@ fn dict_helpers_for(kind: KeyKind) -> String {
     // probe membership and `$__wasm_dict_get_{s}` to fetch q's value (safe: only
     // called when has already returned 1, so it never traps). Values are always
     // the i64 slot, so `i64.ne` is the value compare. Order-INDEPENDENT: the
-    // result never depends on the swap-into-hole storage order a `del`/`pop`
+    // result never depends on the shift-down storage order a `del`/`pop`
     // leaves behind, so it is CPython-exact even after a removal.
     writeln!(
         out,
@@ -6846,7 +6847,7 @@ fn dict_helpers_for(kind: KeyKind) -> String {
     // PROPER subset, since for sets p ⊆ q ⟹ |p| ≤ |q|). Reuses the never-trapping
     // `$__wasm_dict_has_{s}` to probe q, so it introduces NO helper a set of this
     // kind does not already force. Order-INDEPENDENT: the boolean result does not
-    // depend on the swap-into-hole storage order, so it is CPython-exact even for
+    // depend on the shift-down storage order, so it is CPython-exact even for
     // sets that have had elements removed.
     writeln!(
         out,
@@ -6913,7 +6914,7 @@ fn dict_helpers_for(kind: KeyKind) -> String {
     // dependency). NO size gate — disjoint has no cardinality relation (a size-1
     // set can be disjoint from a size-100 one). SYMMETRIC (p∩q=∅ ⇔ q∩p=∅) so
     // walking p vs q is CPython-exact regardless of which side is the receiver;
-    // order-INDEPENDENT so it survives a swap-into-hole discard. Two EMPTY sets are
+    // order-INDEPENDENT so it survives a shift-down discard. Two EMPTY sets are
     // disjoint (the loop never runs → falls through to 1), matching CPython.
     writeln!(
         out,
@@ -7095,7 +7096,8 @@ fn dict_helpers_for(kind: KeyKind) -> String {
     writeln!(out, "  )").expect("write");
 
     // pop: read AND remove the value at a matching key, else trap. PMAT-1225:
-    // Python `d.pop(k)`. Removal is swap-last-into-hole + count-- — O(1) and
+    // Python `d.pop(k)`. Removal moves each later entry down by one + count-- —
+    // so the entries stay in insertion order, as in CPython (#2127) — and is
     // IN PLACE: the region only shrinks, so the base pointer NEVER moves (no
     // 2x realloc, unlike `set`) and the caller keeps its dict local unchanged.
     // The bare `d.pop(k)` KeyError analogue is the `unreachable` on the
@@ -7104,7 +7106,7 @@ fn dict_helpers_for(kind: KeyKind) -> String {
     // the key is present — an absent key on the bare form is the one that traps.
     writeln!(
         out,
-        "  ;; __wasm_dict_pop_{s}(p, key) -> d[key]; REMOVES the entry (swap-last-into-hole,"
+        "  ;; __wasm_dict_pop_{s}(p, key) -> d[key]; REMOVES the entry (later ones move down,"
     )
     .expect("write");
     writeln!(
@@ -7117,7 +7119,7 @@ fn dict_helpers_for(kind: KeyKind) -> String {
         "  (func $__wasm_dict_pop_{s} (param $p i32) (param $k {kparam}) (result i64)"
     )
     .expect("write");
-    writeln!(out, "    (local $v i64) (local $last i32)").expect("write");
+    writeln!(out, "    (local $v i64) (local $next i32)").expect("write");
     emit_dict_scan_prologue(&mut out);
     emit_dict_key_compare(&mut out, kind);
     writeln!(out, "        if").expect("write");
@@ -7125,23 +7127,24 @@ fn dict_helpers_for(kind: KeyKind) -> String {
     writeln!(out, "          local.get $ea").expect("write");
     writeln!(out, "          i64.load offset={DICT_VAL_OFFSET}").expect("write");
     writeln!(out, "          local.set $v").expect("write");
-    // last = p + LIST_ELEMS_OFFSET + (n-1)*DICT_ENTRY_SIZE (the final entry).
+    // memory.copy(dst=$ea, src=$ea+ENTRY, len=end-src), where end is the first
+    // byte after the last entry: the later entries move down by one, in order.
+    // The length is 0 when the last entry goes. `memory.copy` allows overlap.
+    writeln!(out, "          local.get $ea").expect("write");
+    writeln!(out, "          i32.const {DICT_ENTRY_SIZE}").expect("write");
+    writeln!(out, "          i32.add").expect("write");
+    writeln!(out, "          local.set $next").expect("write");
+    writeln!(out, "          local.get $ea").expect("write");
+    writeln!(out, "          local.get $next").expect("write");
     writeln!(out, "          local.get $p").expect("write");
     writeln!(out, "          i32.const {LIST_ELEMS_OFFSET}").expect("write");
     writeln!(out, "          i32.add").expect("write");
     writeln!(out, "          local.get $n").expect("write");
-    writeln!(out, "          i32.const 1").expect("write");
-    writeln!(out, "          i32.sub").expect("write");
     writeln!(out, "          i32.const {DICT_ENTRY_SIZE}").expect("write");
     writeln!(out, "          i32.mul").expect("write");
     writeln!(out, "          i32.add").expect("write");
-    writeln!(out, "          local.set $last").expect("write");
-    // memory.copy(dst=$ea, src=$last, ENTRY): move the last entry into the
-    // hole. A no-op when $ea == $last (popping the last-indexed entry) — the
-    // decremented count then drops it from the scan range either way.
-    writeln!(out, "          local.get $ea").expect("write");
-    writeln!(out, "          local.get $last").expect("write");
-    writeln!(out, "          i32.const {DICT_ENTRY_SIZE}").expect("write");
+    writeln!(out, "          local.get $next").expect("write");
+    writeln!(out, "          i32.sub").expect("write");
     writeln!(out, "          memory.copy").expect("write");
     // count = n - 1 (stored at base+0).
     writeln!(out, "          local.get $p").expect("write");
@@ -7177,7 +7180,7 @@ fn dict_helpers_for(kind: KeyKind) -> String {
 /// ([`module_needs_dict_eq_sv`]) also arms `needs_str_eq` for the int-keyed
 /// case (a str-KEYED dict forces it regardless). Order-INDEPENDENT like its
 /// int twin: the walk probes by key, never by storage index, so the result
-/// survives the swap-into-hole order a `del`/`pop` leaves behind. Emitted
+/// survives the shift-down order a `del`/`pop` leaves behind. Emitted
 /// per key kind, only when a dict-eq over a str-valued dict can occur.
 fn dict_eq_sv_helper_for(kind: KeyKind) -> String {
     let s = kind.suffix();
@@ -9305,7 +9308,7 @@ const LIST_FLOAT_TRUTHY_REDUCE_HELPER: &str = "\
 /// would need a `list[str]`, unmodelled — the int materialisers refuse `elem != I64`):
 /// it walks the region entries DIRECTLY, reading each str pointer at `entry+0` and its
 /// length prefix, folding truthiness in place. Live entries are contiguous `[0, n)`
-/// (`del`/`pop`/`discard` swap-last-into-hole + `count--`), so a post-mutation
+/// (`del`/`pop`/`discard` shift-down + `count--`), so a post-mutation
 /// set/dict folds its live keys correctly. `all` short-circuits False on the first
 /// empty-string key, `any` short-circuits True on the first non-empty one; the empty
 /// region yields `all == True` / `any == False` (both `== is_all`) — matching CPython.
@@ -9786,7 +9789,7 @@ const SET_TO_LIST_INT_HELPER: &str = "\
 /// pointers), so the values pack into the same `list[int]` record (i32 count @
 /// `r+0`, i64 elements @ `r+8`) the key/set materialiser produces. Duplicates are KEPT
 /// (values need not be distinct — `sorted(d.values())` is a list, not a set),
-/// and live entries are contiguous `[0, count)` after any swap-into-hole delete,
+/// and live entries are contiguous `[0, count)` after any shift-down delete,
 /// so the fresh list holds exactly the dict's live values.
 const DICT_VALUES_TO_LIST_INT_HELPER: &str = "\
   ;; __wasm_dict_values_to_list_i64(dict) -> a NEW list[int] of the dict's VALUES
@@ -10816,19 +10819,23 @@ impl TargetEmitter for WasmSaxpySpecialistEmitter {
 /// `elem_ty` field. `zip`, `Pairs` (`d.items()`), and a non-name enumerate
 /// source still refuse.
 fn desugar_module_foreach(module: &Module) -> Result<Module, BackendError> {
+    let loops = DictLoops {
+        ordered: module_dict_order_offender(module).is_none(),
+        changers: dict_param_changers(module),
+    };
     let mut m = module.clone();
     for item in &mut m.items {
         match item {
             Item::Function(f) => {
                 let env = fn_name_type_env(f);
                 let mut next = 0usize;
-                f.body.stmts = desugar_foreach_stmts(&f.body.stmts, &mut next, &env)?;
+                f.body.stmts = desugar_foreach_stmts(&f.body.stmts, &mut next, &env, &loops)?;
             }
             Item::Struct { methods, .. } => {
                 for f in methods {
                     let env = fn_name_type_env(f);
                     let mut next = 0usize;
-                    f.body.stmts = desugar_foreach_stmts(&f.body.stmts, &mut next, &env)?;
+                    f.body.stmts = desugar_foreach_stmts(&f.body.stmts, &mut next, &env, &loops)?;
                 }
             }
             _ => {}
@@ -11474,13 +11481,198 @@ fn expr_references_any(e: &Expr, names: &HashSet<String>) -> bool {
     }
 }
 
+/// What a loop over a dict must know of the whole module.
+struct DictLoops {
+    /// Every dict is in insertion order, so a body may depend on the order.
+    ordered: bool,
+    /// The functions and methods that change a dict they get.
+    changers: BTreeSet<String>,
+}
+
+/// How a body changes the dict `src`.
+struct DictChanges<'a> {
+    src: &'a str,
+    changers: &'a BTreeSet<String>,
+    adds: bool,
+    removes: bool,
+    given: bool,
+}
+
+impl<'a> DictChanges<'a> {
+    fn of(body: &Block, src: &'a str, changers: &'a BTreeSet<String>) -> Self {
+        let mut found = Self::of_stmts(&body.stmts, src, changers);
+        found.expr(&body.trailing_return);
+        found
+    }
+
+    fn of_stmts(body: &[Stmt], src: &'a str, changers: &'a BTreeSet<String>) -> Self {
+        let mut found = Self {
+            src,
+            changers,
+            adds: false,
+            removes: false,
+            given: false,
+        };
+        body.iter().for_each(|s| found.stmt(s));
+        found
+    }
+
+    fn any(&self) -> bool {
+        self.adds || self.removes || self.given
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        match s {
+            Stmt::Assign { name, .. } | Stmt::Let { name, .. } if name == self.src => {
+                (self.adds, self.removes) = (true, true);
+            }
+            Stmt::DictSet { dict_name: n, .. }
+            | Stmt::DictUpdate { dict_name: n, .. }
+            | Stmt::DictSetdefaultAppend { dict: n, .. } => self.adds |= n == self.src,
+            Stmt::DelItem { name: n, .. } | Stmt::ListMutate { list_name: n, .. } => {
+                self.removes |= n == self.src;
+            }
+            _ => {}
+        }
+        self.walk(stmt_children(s));
+    }
+
+    fn walk(&mut self, children: Vec<Child<'_>>) {
+        for c in children {
+            match c {
+                Child::Stmt(s) => self.stmt(s),
+                Child::Expr(e) => self.expr(e),
+            }
+        }
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        match e {
+            Expr::DictSetDefault { dict, .. } => self.adds |= self.is_src(dict),
+            Expr::DictPop { dict, .. } => self.removes |= self.is_src(dict),
+            Expr::Call { callee, args } if self.changers.contains(callee) => {
+                self.given |= args.iter().any(|a| self.is_src(a));
+            }
+            Expr::MethodCall { method, args, .. } if self.changers.contains(method) => {
+                self.given |= args.iter().any(|a| self.is_src(a));
+            }
+            _ => {}
+        }
+        self.walk(expr_children(e));
+    }
+
+    fn is_src(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Ident(n) => n == self.src,
+            Expr::Clone(v) => self.is_src(v),
+            Expr::IfExpr {
+                then_expr,
+                else_expr,
+                ..
+            } => self.is_src(then_expr) || self.is_src(else_expr),
+            _ => false,
+        }
+    }
+}
+
+/// The functions and methods that change a dict parameter, by name. One that
+/// gives its parameter to another of them is one too, so the scan repeats.
+fn dict_param_changers(module: &Module) -> BTreeSet<String> {
+    let mut changers = BTreeSet::new();
+    loop {
+        let more: Vec<String> = module_functions(module)
+            .filter(|f| !changers.contains(&f.name))
+            .filter(|f| {
+                f.params.iter().any(|p| {
+                    matches!(p.ty, Type::Dict(..))
+                        && DictChanges::of(&f.body, &p.name, &changers).any()
+                })
+            })
+            .map(|f| f.name.clone())
+            .collect();
+        if more.is_empty() {
+            return changers;
+        }
+        changers.extend(more);
+    }
+}
+
+/// Whether the body of a loop over the dict `src` can change its size. CPython
+/// looks at the size before each step and raises `RuntimeError`.
+///
+/// Refused: a body that both adds and removes keys, whose size can come back to
+/// the old one, and a call that changes the dict.
+fn guarded_dict(
+    body: &[Stmt],
+    src: &str,
+    changers: &BTreeSet<String>,
+) -> Result<bool, BackendError> {
+    let found = DictChanges::of_stmts(body, src, changers);
+    if found.given || (found.adds && found.removes) {
+        return Err(unsupported(&format!(
+            "a loop over the dict `{src}` whose body {} — CPython raises \
+             `RuntimeError` when a dict changes during iteration, and the WASM \
+             output can only see a change of its size; loop over a copy of the keys",
+            if found.given {
+                "gives the dict to a function that changes it"
+            } else {
+                "both adds and removes keys"
+            }
+        )));
+    }
+    Ok(found.any())
+}
+
+/// The loop condition and first statement that stop the program when the size of
+/// `src` is not what it was before the loop.
+fn same_size_or_stop(
+    cond: Expr,
+    src: &str,
+    k: usize,
+    out: &mut Vec<Stmt>,
+    body: &mut Vec<Stmt>,
+) -> Expr {
+    let size = format!("__wasm_fe_n_{k}");
+    let len = || Expr::Len(Box::new(Expr::Ident(src.to_string())));
+    let changed = || Expr::BinOp {
+        op: BinOp::NotEq,
+        lhs: Box::new(len()),
+        rhs: Box::new(Expr::Ident(size.clone())),
+    };
+    out.push(Stmt::Let {
+        name: size.clone(),
+        ty: Type::I64,
+        value: len(),
+        mutable: false,
+    });
+    body.insert(
+        0,
+        Stmt::If {
+            cond: changed(),
+            then_body: vec![Stmt::Raise {
+                message: Expr::LitStr(
+                    "RuntimeError: dictionary changed size during iteration".into(),
+                ),
+            }],
+            else_body: Vec::new(),
+        },
+    );
+    Expr::BinOp {
+        op: BinOp::Or,
+        lhs: Box::new(cond),
+        rhs: Box::new(changed()),
+    }
+}
+
 /// The recursive statement rewrite behind [`desugar_module_foreach`].
 /// `next` numbers the synthetic locals within one function; `env` resolves the
-/// enumerate element type (PMAT-1260).
+/// enumerate element type (PMAT-1260). `loops` holds what a loop over a dict
+/// must know of the module.
 fn desugar_foreach_stmts(
     stmts: &[Stmt],
     next: &mut usize,
     env: &HashMap<String, Type>,
+    loops: &DictLoops,
 ) -> Result<Vec<Stmt>, BackendError> {
     let mut out = Vec::with_capacity(stmts.len());
     for s in stmts {
@@ -11491,22 +11683,12 @@ fn desugar_foreach_stmts(
                 elem_ty,
                 body,
                 over_keys,
-                dict_guard,
+                dict_guard: _,
                 mutate_elems,
             } => {
-                // PMAT-1297: `for k in d` over a MUTATED dict arrives from the
-                // frontend as a materialised keys-Vec + size-change guard
-                // (`dict_guard: Some`, `over_keys: false`) — the WASM subset does
-                // not model the snapshot + RuntimeError-on-resize semantics, so it
-                // is refused distinctly from the read-only key iteration handled
-                // below (`over_keys: true`, `dict_guard: None`).
-                if dict_guard.is_some() {
-                    return Err(unsupported(
-                        "for-loop over a MUTATED dict — the keys-snapshot + \
-                         size-change-guard form is not in the WASM subset; \
-                         iterate a read-only dict, a list, or a str",
-                    ));
-                }
+                // PMAT-1297: `for k in d` over a dict that the function changes
+                // arrives as a keys-Vec + size-change guard (`dict_guard: Some`,
+                // `over_keys: false`). `guarded_dict` covers it, with the views.
                 if *mutate_elems {
                     return Err(unsupported(
                         "for-loop mutating its elements in place — the WASM \
@@ -11514,12 +11696,11 @@ fn desugar_foreach_stmts(
                          element mutation cannot propagate; refused honestly",
                     ));
                 }
-                // PMAT-1292/1297: a SET, and a DICT iterated by its keys
-                // (`over_keys`), have NO storage order xpile can guarantee matches
-                // CPython. CPython walks a set's hash table (unordered) and a
-                // dict's INSERTION order; xpile walks the bump-heap live-entry
-                // region in STORAGE order, and a `discard`/`del` swaps the last
-                // entry into the hole — so storage order can DIVERGE from either.
+                // PMAT-1292/1297: CPython walks a set in the order of its hash
+                // table and xpile in the order of insertion, so the order of a SET
+                // differs. A DICT keeps CPython's order through every removal
+                // (#2127), except in a module that uses a set, from which the dict
+                // can be filled. In those two cases the body must not see the order.
                 // A COMMUTATIVE reduction (sum / count / product / min / max — a
                 // commutative fold) is invariant under that permutation, so it is
                 // CPython-exact; an ORDER-DEPENDENT body (`acc = acc*10 + x`, a
@@ -11538,8 +11719,7 @@ fn desugar_foreach_stmts(
                     }
                     // PMAT-1298: `for v in d.values()` walks the VALUE slot of the
                     // SAME bump-heap live-entry region a key/set iteration walks, so
-                    // it is order-sensitive identically — a `del` swaps the last
-                    // entry into the hole, permuting storage order. Gate the body
+                    // it is order-sensitive identically. Beside a set, gate the body
                     // with the same commutative-fold whitelist; the escape hatch is
                     // `sorted(d.values())`.
                     Expr::DictView {
@@ -11557,11 +11737,10 @@ fn desugar_foreach_stmts(
                     // PMAT-1299: `for k in d.keys()` — the EXPLICIT keys view over a
                     // NAMED dict walks the SAME bump-heap live-entry region the bare
                     // `for k in d` (`over_keys`) and `for v in d.values()` walk, so it
-                    // is order-sensitive identically (a `del` swaps the last entry
-                    // into the hole, permuting storage order). Gate the body with the
+                    // is order-sensitive identically. Beside a set, gate the body with the
                     // same commutative-fold whitelist; the escape hatch is
-                    // `sorted(d.keys())`. (A MUTATED-dict keys view arrives as
-                    // `dict_guard: Some` and is already refused above, so any
+                    // `sorted(d.keys())`. (A changed dict's keys view arrives
+                    // as `dict_guard: Some`; `guarded_dict` covers it. Any
                     // `DictView{Keys}` reaching here is the read-only explicit view.)
                     Expr::DictView {
                         dict,
@@ -11577,13 +11756,20 @@ fn desugar_foreach_stmts(
                     },
                     _ => None,
                 };
-                if let Some((display, kind, escape, src_name)) = hash_order_iter {
+                let is_dict = !matches!(&hash_order_iter, Some((_, "set", _, _)));
+                let guard = match &hash_order_iter {
+                    Some((_, _, _, src)) if is_dict => guarded_dict(body, src, &loops.changers)?,
+                    _ => false,
+                };
+                if let Some((display, kind, escape, src_name)) =
+                    hash_order_iter.filter(|_| !(is_dict && loops.ordered))
+                {
                     let iter_vars = HashIterVars::single(var, &src_name);
                     set_iteration_body_order_safe(body, &iter_vars).map_err(|why| {
                         unsupported(&format!(
                             "order-dependent `for … in {display}` over a {kind} — {why}. \
-                             xpile walks bump-heap storage order (a `del`/`discard` \
-                             swaps the last entry into the hole), so only an \
+                             This module uses a set, and xpile walks a set in the order \
+                             of its insertion, not in CPython's hash order, so only an \
                              order-INDEPENDENT reduction (sum / count / product / \
                              min / max — a commutative fold), a loop-var-keyed \
                              store (`dst[{var}] = <pure fn of {var}>`, PMAT-1314), \
@@ -11593,7 +11779,7 @@ fn desugar_foreach_stmts(
                         ))
                     })?;
                 }
-                let body = desugar_foreach_stmts(body, next, env)?;
+                let body = desugar_foreach_stmts(body, next, env, loops)?;
                 let k = *next;
                 *next += 1;
                 let idx = format!("{FOREACH_IDX_PREFIX}{k}");
@@ -11777,14 +11963,15 @@ fn desugar_foreach_stmts(
                     value: Expr::LitInt(0),
                     mutable: true,
                 });
-                out.push(Stmt::While {
-                    cond: Expr::BinOp {
-                        op: BinOp::Lt,
-                        lhs: Box::new(Expr::Ident(idx.clone())),
-                        rhs: Box::new(Expr::Len(Box::new(Expr::Ident(src)))),
-                    },
-                    body: wbody,
-                });
+                let mut cond = Expr::BinOp {
+                    op: BinOp::Lt,
+                    lhs: Box::new(Expr::Ident(idx.clone())),
+                    rhs: Box::new(Expr::Len(Box::new(Expr::Ident(src.clone())))),
+                };
+                if guard {
+                    cond = same_size_or_stop(cond, &src, k, &mut out, &mut wbody);
+                }
+                out.push(Stmt::While { cond, body: wbody });
             }
             // PMAT-1260: `for i, x in enumerate(xs[, start])` over a NAMED
             // `list[scalar]`. The enumerate index IS the loop counter (offset
@@ -11822,7 +12009,7 @@ fn desugar_foreach_stmts(
                                 )));
                             }
                         };
-                        let body = desugar_foreach_stmts(body, next, env)?;
+                        let body = desugar_foreach_stmts(body, next, env, loops)?;
                         let k = *next;
                         *next += 1;
                         let idx = format!("{FOREACH_IDX_PREFIX}{k}");
@@ -11929,7 +12116,7 @@ fn desugar_foreach_stmts(
                                 )));
                             }
                         };
-                        let body = desugar_foreach_stmts(body, next, env)?;
+                        let body = desugar_foreach_stmts(body, next, env, loops)?;
                         let k = *next;
                         *next += 1;
                         let idx = format!("{FOREACH_IDX_PREFIX}{k}");
@@ -12056,21 +12243,26 @@ fn desugar_foreach_stmts(
                                  WASM subset yet (int values only)"
                             )));
                         }
-                        // Hash-order guard (PMAT-1292/1297/1298/1299): CPython
-                        // iterates `.items()` in INSERTION order, but xpile walks
-                        // bump-heap STORAGE order (a `del`/`discard` swaps the last
-                        // entry into the hole), so only an order-INDEPENDENT body (a
+                        // Hash-order guard (PMAT-1292/1297/1298/1299), in a module
+                        // that uses a set: a dict filled from one has the set's
+                        // STORAGE order, so only an order-INDEPENDENT body (a
                         // commutative fold over the (k, v) pairs) is CPython-exact.
                         // Both `k` and `v` are fresh per-iteration Lets (not carried
                         // accumulators), so a `total = total + k + v` sum / count /
                         // product passes; an order-DEPENDENT body (`r = r*10 + k`)
                         // refuses honestly with a `sorted(d.items())` escape hatch.
+                        let guard = guarded_dict(body, src, &loops.changers)?;
                         let iter_vars = HashIterVars::items(first, second, src);
-                        set_iteration_body_order_safe(body, &iter_vars).map_err(|why| {
+                        let safe = if loops.ordered {
+                            Ok(())
+                        } else {
+                            set_iteration_body_order_safe(body, &iter_vars)
+                        };
+                        safe.map_err(|why| {
                             unsupported(&format!(
                                 "order-dependent `for k, v in {src}.items()` — {why}. \
-                                 xpile walks bump-heap storage order (a \
-                                 `del`/`discard` swaps the last entry into the hole), \
+                                 This module uses a set, and xpile walks a set in the \
+                                 order of its insertion, not in CPython's hash order, \
                                  so only an order-INDEPENDENT reduction (sum / count / \
                                  product / min / max — a commutative fold over the \
                                  (k, v) pairs), a KEY-keyed store \
@@ -12082,7 +12274,7 @@ fn desugar_foreach_stmts(
                                  that."
                             ))
                         })?;
-                        let body = desugar_foreach_stmts(body, next, env)?;
+                        let body = desugar_foreach_stmts(body, next, env, loops)?;
                         let k = *next;
                         *next += 1;
                         let idx = format!("{FOREACH_IDX_PREFIX}{k}");
@@ -12133,20 +12325,21 @@ fn desugar_foreach_stmts(
                             value: Expr::LitInt(0),
                             mutable: true,
                         });
-                        out.push(Stmt::While {
-                            cond: Expr::BinOp {
-                                op: BinOp::Lt,
-                                lhs: Box::new(Expr::Ident(idx.clone())),
-                                rhs: Box::new(Expr::Len(Box::new(Expr::Ident(src.clone())))),
-                            },
-                            body: wbody,
-                        });
+                        let mut cond = Expr::BinOp {
+                            op: BinOp::Lt,
+                            lhs: Box::new(Expr::Ident(idx.clone())),
+                            rhs: Box::new(Expr::Len(Box::new(Expr::Ident(src.clone())))),
+                        };
+                        if guard {
+                            cond = same_size_or_stop(cond, src, k, &mut out, &mut wbody);
+                        }
+                        out.push(Stmt::While { cond, body: wbody });
                     }
                 }
             }
             Stmt::While { cond, body } => out.push(Stmt::While {
                 cond: cond.clone(),
-                body: desugar_foreach_stmts(body, next, env)?,
+                body: desugar_foreach_stmts(body, next, env, loops)?,
             }),
             Stmt::If {
                 cond,
@@ -12154,8 +12347,8 @@ fn desugar_foreach_stmts(
                 else_body,
             } => out.push(Stmt::If {
                 cond: cond.clone(),
-                then_body: desugar_foreach_stmts(then_body, next, env)?,
-                else_body: desugar_foreach_stmts(else_body, next, env)?,
+                then_body: desugar_foreach_stmts(then_body, next, env, loops)?,
+                else_body: desugar_foreach_stmts(else_body, next, env, loops)?,
             }),
             other => out.push(other.clone()),
         }
@@ -14849,40 +15042,18 @@ fn expr_has_int_to_str(e: &Expr) -> bool {
 /// [`module_dict_order_offender`] for why the scan is textual), `why` names the
 /// hazard in the refusal.
 ///
-/// * A REMOVAL (`del d[k]` / `d.pop(k)` / `s.remove(x)` / `s.discard(x)`) is
-///   swap-last-into-hole + `count--` (see `$__wasm_dict_pop_*`), so the surviving
-///   entries are permuted — CPython's `dict` instead preserves the relative order
-///   of everything that stays.
 /// * A `set` is stored in xpile INSERTION order but CPython iterates a set in
 ///   HASH order, so any dict whose keys were inserted while iterating a set
 ///   (`for x in s: d[x] = …`, which this backend accepts — PMAT-1314) carries a
 ///   non-CPython insertion order into the dict itself.
 ///
-/// Every needle over-approximates in the SAFE direction only (`DelItem` also
-/// matches the harmless `del xs[i]` on a list; `Clear` also matches
-/// `xs.clear()`; a user identifier literally spelled `DictPop` would match too).
+/// A removal is no hazard (#2127): `$__wasm_dict_pop_*` moves the later entries
+/// down, so the ones that stay keep their order, and `.clear()` leaves none.
+///
+/// Every needle over-approximates in the SAFE direction only (a user identifier
+/// literally spelled `SetLit` would match too).
 /// An extra refusal is a capability gap; a MISS would be a silent wrong answer.
 const DICT_ORDER_HAZARDS: &[(&str, &str)] = &[
-    (
-        "DictPop",
-        "a dict `pop` (`d.pop(k)`) — removal is swap-last-into-hole, so the \
-         surviving keys are no longer in insertion order",
-    ),
-    (
-        "DelItem",
-        "an item `del` (`del d[k]`) — dict removal is swap-last-into-hole, so \
-         the surviving keys are no longer in insertion order",
-    ),
-    (
-        "SetRemove",
-        "a set removal (`s.remove(x)` / `s.discard(x)`) — removal is \
-         swap-last-into-hole, so the surviving entries are permuted",
-    ),
-    (
-        "Clear",
-        "a `.clear()` — the emptied region's later refills need not match the \
-         source order",
-    ),
     (
         "Set(",
         "a `set` local/param — xpile stores a set in INSERTION order while \
@@ -18660,9 +18831,8 @@ struct Scope<'a> {
     str_rets: &'a StrReturners,
     /// PMAT-1365: `Some(why)` when the MODULE contains a construct that makes a
     /// dict's bump-heap entry order diverge from Python's INSERTION order — a
-    /// removal (swap-last-into-hole) or a `set` (xpile-insertion vs CPython-hash
-    /// iteration order). Module-wide, not per-function: a dict crosses call
-    /// boundaries by base-pointer, so a removal in ANY function can permute the
+    /// `set` (xpile-insertion vs CPython-hash iteration order). Module-wide, not per-function: a dict crosses call
+    /// boundaries by base-pointer, so a set in ANY function can order the
     /// record a `list(d)` here observes. Gates the order-OBSERVING dict
     /// materialisations in [`emit_list_expr`]; the order-INDEPENDENT reductions
     /// (`sum`/`min`/`max`) and the order-DEFINING `sorted(d)` ignore it.
@@ -19582,7 +19752,7 @@ fn emit_stmt(
         } => emit_dict_set(dict_name, key, value, scope, out, depth),
         // PMAT-1234: `del d[k]` — dict entry removal as a STATEMENT. The
         // companion of `d.pop(k)`: it reuses the SAME removal helper
-        // (`$__wasm_dict_pop_<k>`, swap-last-into-hole + count--, in place —
+        // (`$__wasm_dict_pop_<k>`, shift-down + count--, in place —
         // the base pointer never moves, so there is NO local write-back) and
         // simply DROPS the returned value; the removal IS the point. The
         // helper's not-found tail traps (`unreachable`), matching CPython
@@ -19598,7 +19768,7 @@ fn emit_stmt(
         Stmt::SetAdd { set_name, elem } => emit_set_add(set_name, elem, scope, out, depth),
         // PMAT-1240: `s.remove(e)` / `s.discard(e)` — set-element removal in
         // statement position. A set is a keys-only dict, so removal reuses the
-        // shared `$__wasm_dict_pop_<k>` swap-last-into-hole helper exactly as
+        // shared `$__wasm_dict_pop_<k>` shift-down helper exactly as
         // `del d[k]` (`emit_dict_del`) does, dropping the popped dummy value.
         Stmt::SetRemove {
             set_name,
@@ -21322,7 +21492,7 @@ fn emit_list_elem_addr(
 /// the list/str/dict layout).
 ///
 /// Iteration walks the LIVE-entry region `0..count` in STORAGE order. A
-/// `discard`/`remove` swaps the last entry into the hole, so this is NOT
+/// `discard`/`remove` moves the later entries down, and this is NOT
 /// CPython's hash-order iteration — but a set has no defined order, and every
 /// witness reduces the elements COMMUTATIVELY (sum / count / max / membership),
 /// for which storage order is irrelevant: both sides agree on the multiset, and
@@ -23243,7 +23413,7 @@ fn emit_str_expr(
         // PMAT-1306: `d.pop(k)` / `d.pop(k, default)` over a str-VALUED dict in
         // a string position — the removing read. The value slot holds the
         // string's i32 base-pointer (zero-extended at store time), so the SAME
-        // keyed `pop` helper the int lane uses (swap-last-into-hole + count--,
+        // keyed `pop` helper the int lane uses (shift-down + count--,
         // in place — the base-pointer never moves, so no write-back) returns
         // the pointer in its i64 slot, wrapped back to i32. The bare form
         // TRAPS on an absent key (KeyError); the 2-arg form gates the MUTATING
@@ -24710,8 +24880,8 @@ fn emit_dict_get_or(
 
 /// PMAT-1225: lower `d.pop(k)` / `d.pop(k, default)` (`Expr::DictPop`) — a dict
 /// read that ALSO REMOVES the entry. The keyed `pop` helper
-/// (`$__wasm_dict_pop_<k>`, i64) scans for the key, captures its value, swaps
-/// the last entry into the hole, decrements the count, and returns the value;
+/// (`$__wasm_dict_pop_<k>`, i64) scans for the key, captures its value, moves
+/// the later entries down by one, decrements the count, and returns the value;
 /// removal shrinks the region in place, so the dict's base pointer never moves
 /// and — unlike `d[k] = v` ([`emit_dict_set`]) — there is NO local write-back.
 ///
@@ -24823,7 +24993,7 @@ fn emit_dict_pop(
 /// PMAT-1234: lower `del d[k]` (`Stmt::DelItem`, `is_dict`) — dict entry removal
 /// in STATEMENT position. It is exactly the bare `d.pop(k)` ([`emit_dict_pop`]
 /// with `default: None`) with the returned value discarded: the shared keyed
-/// removal helper (`$__wasm_dict_pop_<k>`, swap-last-into-hole + count--) does
+/// removal helper (`$__wasm_dict_pop_<k>`, shift-down + count--) does
 /// the mutation IN PLACE (the region only shrinks, so the base pointer never
 /// moves and there is NO local write-back — unlike `d[k] = v`), and the trailing
 /// `drop` throws away the i64 value nobody asked for. The helper's not-found
@@ -25643,7 +25813,7 @@ fn emit_set_add(
 /// PMAT-1240: lower `s.remove(e)` / `s.discard(e)` (`Stmt::SetRemove`) — set
 /// element removal in STATEMENT position. A set is a keys-only dict (16-byte
 /// entries, a dummy value), so removal reuses the shared keyed removal helper
-/// `$__wasm_dict_pop_<k>` (swap-last-into-hole + count--) exactly as `del d[k]`
+/// `$__wasm_dict_pop_<k>` (shift-down + count--) exactly as `del d[k]`
 /// ([`emit_dict_del`]) does, with the popped dummy value dropped — the removal,
 /// not the value, is the point. Both mutate IN PLACE: the region only shrinks,
 /// so the base pointer never moves and there is NO local write-back (unlike
@@ -26650,7 +26820,7 @@ fn emit_set_to_list(
 /// 16-byte stride for `count` entries from the front — so it materialises a
 /// dict's keys byte-for-byte the same way, never touching the value slot. Live
 /// entries are contiguous `[0, count)` because `del d[k]` / `d.pop(k)`
-/// swap-last-into-hole + `count--` (never tombstone — see `$__wasm_dict_pop_*`),
+/// shift-down + `count--` (never tombstone — see `$__wasm_dict_pop_*`),
 /// so a post-deletion dict materialises its live keys correctly.
 ///
 /// The destination `elem` must be I64 (an `int` key → a `list[int]`). A str-keyed
@@ -26722,7 +26892,7 @@ fn emit_dict_keys_to_list(
 /// (`i64.load offset=8`) instead of the key at `entry+0`. An INT-valued dict
 /// stores i64 values ([`dict_value_kind`]; a str-valued dict refuses below —
 /// PMAT-1305), so the values pack into a `list[int]`. Live
-/// entries are contiguous `[0, count)` (`del`/`pop` swap-last-into-hole + `count--`),
+/// entries are contiguous `[0, count)` (`del`/`pop` shift-down + `count--`),
 /// so a post-deletion dict materialises its live values correctly. Value-order is
 /// the dict's arbitrary storage order, but sum/min/max are order-INDEPENDENT and
 /// `sorted` re-sorts, so the reduction/sort result is CPython-EXACT.

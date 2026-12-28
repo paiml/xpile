@@ -7,7 +7,7 @@
 //!
 //! Set equality (`==`/`!=`, PMAT-1242) was the first structural set comparison;
 //! this extends the set surface to the ORDERING relations. Like equality, they
-//! are ORDER-INDEPENDENT (the boolean never depends on the swap-into-hole storage
+//! are ORDER-INDEPENDENT (the boolean never depends on the shift-down storage
 //! order a removal leaves behind), so they are tractable and CPython-exact while
 //! full order-exposing dict/set *iteration* is not yet wired.
 //!
@@ -45,7 +45,7 @@
 //!     a naive `subset`-only check would wrongly say True), non-subset → 0;
 //!   * superset `>=`/`>`: the operand-swapped mirror, both truth values;
 //!   * empty-set edges: `∅ ⊆ {1}`, `∅ ⊊ {1}`, `∅ ⊆ ∅` → 1, `∅ ⊊ ∅` → 0;
-//!   * `<=` after a swap-into-hole `discard` (order-independence over a MUTATED
+//!   * `<=` after a shift-down `discard` (order-independence over a MUTATED
 //!     set's storage);
 //!   * str-keyed (`$__wasm_str_eq` CONTENT compare via the has helper):
 //!     proper subset / strict non-subset / superset / non-proper superset.
@@ -85,7 +85,7 @@ fn sset(name: &str, vals: &[&str]) -> Stmt {
     }
 }
 
-/// `<name>.discard(e)` — a removal that reorders the entry array (swap-into-hole).
+/// `<name>.discard(e)` — a removal that reorders the entry array (shift-down).
 fn discard(name: &str, elem: Expr) -> Stmt {
     Stmt::SetRemove {
         set_name: name.into(),
@@ -176,7 +176,7 @@ fn probe_module() -> Module {
             cmp_fn("lt_empty", iset("a", &[]), iset("b", &[1]), Lt),
             cmp_fn("le_empty_both", iset("a", &[]), iset("b", &[]), LtEq),
             cmp_fn("lt_empty_both", iset("a", &[]), iset("b", &[]), Lt),
-            // ── order-independence AFTER a swap-into-hole removal ─────────────
+            // ── order-independence AFTER a shift-down removal ─────────────
             // build {1,2,3}, discard 2 (reorders storage → {1,3}), then {1,3} ⊆
             // {1,3,5} → still 1.
             func(
@@ -424,7 +424,7 @@ fn set_subset_executes_in_wasm_and_matches_cpython() {
         "PMAT-1244: EXECUTED set-subset witness PASSED — non-strict subset held \
          for a proper subset AND equal sets, strict `<` correctly rejected equal \
          sets (the size gate is load-bearing), superset mirrored via operand swap, \
-         empty-set edges held, order-independence survived a swap-into-hole \
+         empty-set edges held, order-independence survived a shift-down \
          discard, and the str-keyed content-compare path matched. All == CPython \
          {PINS:?}."
     );

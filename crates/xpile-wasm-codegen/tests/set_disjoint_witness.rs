@@ -18,7 +18,7 @@
 //!   * SYMMETRIC — `a.isdisjoint(b) == b.isdisjoint(a)` (walking either side is
 //!     CPython-exact); the witness builds both directions.
 //!   * two EMPTY sets are disjoint (the loop never runs → falls through to 1).
-//!   * order-INDEPENDENT — survives a swap-into-hole `discard`.
+//!   * order-INDEPENDENT — survives a shift-down `discard`.
 //!   * str-keyed compare goes through `$__wasm_str_eq` (content, not pointer).
 //!
 //! Gated on `wasm_runtime_available()` — a clean skip (still asserting the EMIT
@@ -55,7 +55,7 @@ fn sset(name: &str, vals: &[&str]) -> Stmt {
     }
 }
 
-/// `<name>.discard(e)` — a removal that reorders the entry array (swap-into-hole).
+/// `<name>.discard(e)` — a removal that reorders the entry array (shift-down).
 fn discard(name: &str, elem: Expr) -> Stmt {
     Stmt::SetRemove {
         set_name: name.into(),
@@ -136,7 +136,7 @@ fn probe_module() -> Module {
             dj_fn("dj_empty_rhs", iset("a", &[1, 2]), iset("b", &[])),
             // both empty → disjoint (1)
             dj_fn("dj_empty_both", iset("a", &[]), iset("b", &[])),
-            // ── order-independence AFTER a swap-into-hole removal ─────────────
+            // ── order-independence AFTER a shift-down removal ─────────────
             // remove the ONLY shared element (2) → now disjoint → 1
             func(
                 "dj_after_discard",

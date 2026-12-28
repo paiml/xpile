@@ -12,7 +12,7 @@
 //! mutated container — and the bump-heap dict runtime's danger is precisely in
 //! those interactions:
 //!
-//!   * `del d[mid]` swaps the LAST entry into the hole (`memory.copy`); a later
+//!   * `del d[mid]` moves the later entries down (`memory.copy`); a later
 //!     `d[swapped_key] = v` must UPDATE that relocated entry in place, not append
 //!     a duplicate.
 //!   * `d[k] = v` / `d.setdefault(k, v)` on a MISS can RELOCATE the whole region
@@ -297,7 +297,7 @@ fn curated_dicts(tag_prefix: &str, keys: &'static [K]) -> Vec<DictSeq> {
                 Op::Set(k(5), 55),
             ],
         ),
-        // del a MIDDLE entry (swap-last-into-hole) then re-set the swapped key:
+        // del a MIDDLE entry (shift-down) then re-set the swapped key:
         // the update must land on the relocated entry, not append a duplicate.
         mk(
             "delmid_reset",
@@ -357,7 +357,7 @@ fn curated_dicts(tag_prefix: &str, keys: &'static [K]) -> Vec<DictSeq> {
 
 /// Curated set interaction edges: grow past cap, clear-then-regrow, re-add dup,
 /// and (PMAT-1240) removal edges — remove-swap-then-readd, discard-absent no-op,
-/// drain-via-remove-then-regrow — the swap-last-into-hole paths a single-op
+/// drain-via-remove-then-regrow — the shift-down paths a single-op
 /// witness cannot reach when interleaved with grow/clear.
 fn curated_sets(tag_prefix: &str, keys: &'static [K]) -> Vec<SetSeq> {
     let k = |i: usize| keys[i].clone();
@@ -398,7 +398,7 @@ fn curated_sets(tag_prefix: &str, keys: &'static [K]) -> Vec<SetSeq> {
             vec![k(0), k(1), k(2)],
             vec![SOp::Clear, SOp::Add(k(3)), SOp::Add(k(4)), SOp::Add(k(0))],
         ),
-        // remove a MIDDLE element (swap-last-into-hole), a bystander survives,
+        // remove a MIDDLE element (shift-down), a bystander survives,
         // then re-add the swapped element: the re-add must UPDATE in place (no
         // duplicate), and re-adding the removed element must restore membership.
         mk(

@@ -12,7 +12,7 @@
 //!   (PMAT-1307) with a PARAM operand;
 //! * IN-PLACE mutation with **caller-visible reference semantics** — `d.pop`
 //!   / `del d[k]` / `s.discard` / `d.clear()` never relocate the record
-//!   (swap-last-into-hole / count-header write), so the caller observes the
+//!   (shift-down / count-header write), so the caller observes the
 //!   mutation through its own pointer, exactly Python. Pinned by reading
 //!   `len`/`get` IN THE CALLER after the helper mutates;
 //! * param HANDOFF (`outer(d)` passes `d` on to `inner(d)`), the same dict

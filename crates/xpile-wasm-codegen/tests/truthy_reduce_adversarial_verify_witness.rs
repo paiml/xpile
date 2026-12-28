@@ -16,7 +16,7 @@
 //! its `0x8000…` bits would read truthy), the classic Python str gotchas (`"0"`,
 //! `" "`, `"\t"` are ALL truthy — only `""` is falsey), the short-circuit
 //! position (a falsey element at index 0 vs the last of a 40-element list), and
-//! the post-mutation live region (a swap-last-into-hole `discard`/`del` and a
+//! the post-mutation live region (a shift-down `discard`/`del` and a
 //! RELOCATING grow whose moved slot holds the falsey element).
 //!
 //! The probes below drive exactly those, plus cross-lane compositions
@@ -310,8 +310,8 @@ fn str_probes() -> Vec<Probe> {
     ]
 }
 
-/// Mutation-then-reduce + relocating grows. A `discard`/`del` swaps the last live
-/// entry into the hole and decrements the count, so the live region `[0, n)` must
+/// Mutation-then-reduce + relocating grows. A `discard`/`del` moves the later
+/// entries down and decrements the count, so the live region `[0, n)` must
 /// still fold correctly; a >16-element literal outruns the slot slack and forces a
 /// real relocation whose MOVED slot holds the falsey element (`0` / `""`).
 fn mutation_probes() -> Vec<Probe> {
