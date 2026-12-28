@@ -3065,3 +3065,2024 @@ def main() -> None:
     for k in sorted(d):
         print(k, d[k])
     print(sum(d.values()), max(d.values()))
+### reuse_bind_tup
+def main() -> None:
+    v: tuple[int, str] = (1, "a")
+    w = v
+    print(w)
+    print(v)
+### reuse_bind_tups
+def main() -> None:
+    v: list[tuple[str, int]] = [("a", 1), ("b", 2)]
+    w = v
+    print(w)
+    print(v)
+### reuse_cond_dict
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    w = v if len(v) > 0 else v
+    print(len(w), w["a"])
+    print(len(v), v["a"])
+### reuse_cond_list
+def main() -> None:
+    v: list[int] = [2, 1]
+    w = v if len(v) > 0 else v
+    print(w)
+    print(v)
+### reuse_cond_nest
+def main() -> None:
+    v: list[list[int]] = [[1], [2, 3]]
+    w = v if len(v) > 0 else v
+    print(w)
+    print(v)
+### reuse_cond_set
+def main() -> None:
+    v: set[int] = {1}
+    w = v if len(v) > 0 else v
+    print(len(w))
+    print(len(v))
+### reuse_cond_str
+def main() -> None:
+    v: str = "ab"
+    w = v if len(v) > 0 else v
+    print(w)
+    print(v)
+### reuse_cond_strs
+def main() -> None:
+    v: list[str] = ["b", "a"]
+    w = v if len(v) > 0 else v
+    print(w)
+    print(v)
+### reuse_cond_tup
+def main() -> None:
+    v: tuple[int, str] = (1, "a")
+    w = v if len(v) > 0 else v
+    print(w)
+    print(v)
+### reuse_cond_tups
+def main() -> None:
+    v: list[tuple[str, int]] = [("a", 1), ("b", 2)]
+    w = v if len(v) > 0 else v
+    print(w)
+    print(v)
+### reuse_eq_tup
+def main() -> None:
+    v: tuple[int, str] = (1, "a")
+    w = v
+    print(w == v, v == v, v != w)
+    print(v)
+### reuse_eq_tups
+def main() -> None:
+    v: list[tuple[str, int]] = [("a", 1), ("b", 2)]
+    w = v
+    print(w == v, v == v, v != w)
+    print(v)
+### reuse_field_dict
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+    def get(self) -> dict[str, int]:
+        return self.x
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    c = C(v)
+    print(len(c.x), len(c.get()), len(c.x))
+    print(len(v), v["a"])
+### reuse_field_list
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+    def get(self) -> list[int]:
+        return self.x
+def main() -> None:
+    v: list[int] = [2, 1]
+    c = C(v)
+    print(len(c.x), len(c.get()), len(c.x))
+    print(v)
+### reuse_field_nest
+class C:
+    def __init__(self, x: list[list[int]]) -> None:
+        self.x = x
+    def get(self) -> list[list[int]]:
+        return self.x
+def main() -> None:
+    v: list[list[int]] = [[1], [2, 3]]
+    c = C(v)
+    print(len(c.x), len(c.get()), len(c.x))
+    print(v)
+### reuse_field_set
+class C:
+    def __init__(self, x: set[int]) -> None:
+        self.x = x
+    def get(self) -> set[int]:
+        return self.x
+def main() -> None:
+    v: set[int] = {1}
+    c = C(v)
+    print(len(c.x), len(c.get()), len(c.x))
+    print(len(v))
+### reuse_field_str
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+    def get(self) -> str:
+        return self.x
+def main() -> None:
+    v: str = "ab"
+    c = C(v)
+    print(len(c.x), len(c.get()), len(c.x))
+    print(v)
+### reuse_field_strs
+class C:
+    def __init__(self, x: list[str]) -> None:
+        self.x = x
+    def get(self) -> list[str]:
+        return self.x
+def main() -> None:
+    v: list[str] = ["b", "a"]
+    c = C(v)
+    print(len(c.x), len(c.get()), len(c.x))
+    print(v)
+### reuse_field_tup
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+    def get(self) -> tuple[int, str]:
+        return self.x
+def main() -> None:
+    v: tuple[int, str] = (1, "a")
+    c = C(v)
+    print(len(c.x), len(c.get()), len(c.x))
+    print(v)
+### reuse_field_tups
+class C:
+    def __init__(self, x: list[tuple[str, int]]) -> None:
+        self.x = x
+    def get(self) -> list[tuple[str, int]]:
+        return self.x
+def main() -> None:
+    v: list[tuple[str, int]] = [("a", 1), ("b", 2)]
+    c = C(v)
+    print(len(c.x), len(c.get()), len(c.x))
+    print(v)
+### reuse_inner_dict
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f() -> int:
+        return take(v)
+    print(f() + f())
+    print(len(v), v["a"])
+### reuse_inner_list
+def take(x: list[int]) -> int:
+    return len(x)
+def main() -> None:
+    v: list[int] = [2, 1]
+    def f() -> int:
+        return take(v)
+    print(f() + f())
+    print(v)
+### reuse_inner_nest
+def take(x: list[list[int]]) -> int:
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1], [2, 3]]
+    def f() -> int:
+        return take(v)
+    print(f() + f())
+    print(v)
+### reuse_inner_set
+def take(x: set[int]) -> int:
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f() -> int:
+        return take(v)
+    print(f() + f())
+    print(len(v))
+### reuse_inner_str
+def take(x: str) -> int:
+    return len(x)
+def main() -> None:
+    v: str = "ab"
+    def f() -> int:
+        return take(v)
+    print(f() + f())
+    print(v)
+### reuse_inner_strs
+def take(x: list[str]) -> int:
+    return len(x)
+def main() -> None:
+    v: list[str] = ["b", "a"]
+    def f() -> int:
+        return take(v)
+    print(f() + f())
+    print(v)
+### reuse_inner_tup
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def main() -> None:
+    v: tuple[int, str] = (1, "a")
+    def f() -> int:
+        return take(v)
+    print(f() + f())
+    print(v)
+### reuse_inner_tups
+def take(x: list[tuple[str, int]]) -> int:
+    return len(x)
+def main() -> None:
+    v: list[tuple[str, int]] = [("a", 1), ("b", 2)]
+    def f() -> int:
+        return take(v)
+    print(f() + f())
+    print(v)
+### reuse_intuple_dict
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    w = (v, 1)
+    print(w[1])
+    print(len(v), v["a"])
+### reuse_intuple_list
+def main() -> None:
+    v: list[int] = [2, 1]
+    w = (v, 1)
+    print(w[1])
+    print(v)
+### reuse_intuple_nest
+def main() -> None:
+    v: list[list[int]] = [[1], [2, 3]]
+    w = (v, 1)
+    print(w[1])
+    print(v)
+### reuse_intuple_set
+def main() -> None:
+    v: set[int] = {1}
+    w = (v, 1)
+    print(w[1])
+    print(len(v))
+### reuse_intuple_str
+def main() -> None:
+    v: str = "ab"
+    w = (v, 1)
+    print(w[1])
+    print(v)
+### reuse_intuple_strs
+def main() -> None:
+    v: list[str] = ["b", "a"]
+    w = (v, 1)
+    print(w[1])
+    print(v)
+### reuse_intuple_tup
+def main() -> None:
+    v: tuple[int, str] = (1, "a")
+    w = (v, 1)
+    print(w[1])
+    print(v)
+### reuse_intuple_tups
+def main() -> None:
+    v: list[tuple[str, int]] = [("a", 1), ("b", 2)]
+    w = (v, 1)
+    print(w[1])
+    print(v)
+### reuse_mapl_dict
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    print([take(v) for i in range(2)])
+    print(len(v), v["a"])
+### reuse_mapl_list
+def take(x: list[int]) -> int:
+    return len(x)
+def main() -> None:
+    v: list[int] = [2, 1]
+    print([take(v) for i in range(2)])
+    print(v)
+### reuse_mapl_nest
+def take(x: list[list[int]]) -> int:
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1], [2, 3]]
+    print([take(v) for i in range(2)])
+    print(v)
+### reuse_mapl_set
+def take(x: set[int]) -> int:
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    print([take(v) for i in range(2)])
+    print(len(v))
+### reuse_mapl_str
+def take(x: str) -> int:
+    return len(x)
+def main() -> None:
+    v: str = "ab"
+    print([take(v) for i in range(2)])
+    print(v)
+### reuse_mapl_strs
+def take(x: list[str]) -> int:
+    return len(x)
+def main() -> None:
+    v: list[str] = ["b", "a"]
+    print([take(v) for i in range(2)])
+    print(v)
+### reuse_mapl_tup
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def main() -> None:
+    v: tuple[int, str] = (1, "a")
+    print([take(v) for i in range(2)])
+    print(v)
+### reuse_mapl_tups
+def take(x: list[tuple[str, int]]) -> int:
+    return len(x)
+def main() -> None:
+    v: list[tuple[str, int]] = [("a", 1), ("b", 2)]
+    print([take(v) for i in range(2)])
+    print(v)
+### reuse_unp_dict
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    a, b = v, v
+    print(len(a) + len(b))
+    print(len(v), v["a"])
+### reuse_unp_list
+def main() -> None:
+    v: list[int] = [2, 1]
+    a, b = v, v
+    print(len(a) + len(b))
+    print(v)
+### reuse_unp_nest
+def main() -> None:
+    v: list[list[int]] = [[1], [2, 3]]
+    a, b = v, v
+    print(len(a) + len(b))
+    print(v)
+### reuse_unp_set
+def main() -> None:
+    v: set[int] = {1}
+    a, b = v, v
+    print(len(a) + len(b))
+    print(len(v))
+### reuse_unp_str
+def main() -> None:
+    v: str = "ab"
+    a, b = v, v
+    print(len(a) + len(b))
+    print(v)
+### reuse_unp_strs
+def main() -> None:
+    v: list[str] = ["b", "a"]
+    a, b = v, v
+    print(len(a) + len(b))
+    print(v)
+### reuse_unp_tup
+def main() -> None:
+    v: tuple[int, str] = (1, "a")
+    a, b = v, v
+    print(len(a) + len(b))
+    print(v)
+### reuse_unp_tups
+def main() -> None:
+    v: list[tuple[str, int]] = [("a", 1), ("b", 2)]
+    a, b = v, v
+    print(len(a) + len(b))
+    print(v)
+### share_app_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w: list[dict[str, int]] = []
+    w.append(v)
+    w[0]["z"] = 5
+    print(len(v))
+    print(len(w[0]))
+### share_app_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w: list[dict[str, int]] = []
+    w.append(v)
+    v["z"] = 5
+    print(len(w[0]))
+    print(len(v))
+### share_app_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w: list[list[int]] = []
+    w.append(v)
+    w[0].append(9)
+    print(v)
+    print(w[0])
+### share_app_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w: list[list[int]] = []
+    w.append(v)
+    v.append(9)
+    print(w[0])
+    print(v)
+### share_app_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w: list[list[list[int]]] = []
+    w.append(v)
+    w[0][0].append(4)
+    print(v)
+    print(w[0])
+### share_app_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w: list[list[list[int]]] = []
+    w.append(v)
+    v[0].append(4)
+    print(w[0])
+    print(v)
+### share_app_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w: list[B] = []
+    w.append(v)
+    w[0].n = 8
+    print(v.n)
+    print(w[0].n)
+### share_app_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w: list[B] = []
+    w.append(v)
+    v.n = 8
+    print(w[0].n)
+    print(v.n)
+### share_app_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w: list[set[int]] = []
+    w.append(v)
+    w[0].add(7)
+    print(len(v))
+    print(len(w[0]))
+### share_app_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w: list[set[int]] = []
+    w.append(v)
+    v.add(7)
+    print(len(w[0]))
+    print(len(v))
+### share_closure_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    def f() -> dict[str, int]:
+        return v
+    w = f()
+    w["z"] = 5
+    print(len(v))
+    print(len(w))
+### share_closure_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    def f() -> dict[str, int]:
+        return v
+    w = f()
+    v["z"] = 5
+    print(len(w))
+    print(len(v))
+### share_closure_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    def f() -> list[int]:
+        return v
+    w = f()
+    w.append(9)
+    print(v)
+    print(w)
+### share_closure_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    def f() -> list[int]:
+        return v
+    w = f()
+    v.append(9)
+    print(w)
+    print(v)
+### share_closure_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    def f() -> list[list[int]]:
+        return v
+    w = f()
+    w[0].append(4)
+    print(v)
+    print(w)
+### share_closure_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    def f() -> list[list[int]]:
+        return v
+    w = f()
+    v[0].append(4)
+    print(w)
+    print(v)
+### share_closure_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    def f() -> B:
+        return v
+    w = f()
+    w.n = 8
+    print(v.n)
+    print(w.n)
+### share_closure_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    def f() -> B:
+        return v
+    w = f()
+    v.n = 8
+    print(w.n)
+    print(v.n)
+### share_closure_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    def f() -> set[int]:
+        return v
+    w = f()
+    w.add(7)
+    print(len(v))
+    print(len(w))
+### share_closure_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    def f() -> set[int]:
+        return v
+    w = f()
+    v.add(7)
+    print(len(w))
+    print(len(v))
+### share_comp_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = [v for i in range(2)]
+    w[0]["z"] = 5
+    print(len(v))
+    print(len(w[0]))
+### share_comp_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = [v for i in range(2)]
+    v["z"] = 5
+    print(len(w[0]))
+    print(len(v))
+### share_comp_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = [v for i in range(2)]
+    w[0].append(9)
+    print(v)
+    print(w[0])
+### share_comp_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = [v for i in range(2)]
+    v.append(9)
+    print(w[0])
+    print(v)
+### share_comp_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = [v for i in range(2)]
+    w[0][0].append(4)
+    print(v)
+    print(w[0])
+### share_comp_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = [v for i in range(2)]
+    v[0].append(4)
+    print(w[0])
+    print(v)
+### share_comp_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = [v for i in range(2)]
+    w[0].n = 8
+    print(v.n)
+    print(w[0].n)
+### share_comp_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = [v for i in range(2)]
+    v.n = 8
+    print(w[0].n)
+    print(v.n)
+### share_comp_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = [v for i in range(2)]
+    w[0].add(7)
+    print(len(v))
+    print(len(w[0]))
+### share_comp_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = [v for i in range(2)]
+    v.add(7)
+    print(len(w[0]))
+    print(len(v))
+### share_cond2_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    u: dict[str, int] = {"a": 1}
+    w = v if k > 0 else u
+    w["z"] = 5
+    print(len(v))
+    print(len(w))
+### share_cond2_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    u: dict[str, int] = {"a": 1}
+    w = v if k > 0 else u
+    v["z"] = 5
+    print(len(w))
+    print(len(v))
+### share_cond2_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    u: list[int] = [2, 1]
+    w = v if k > 0 else u
+    w.append(9)
+    print(v)
+    print(w)
+### share_cond2_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    u: list[int] = [2, 1]
+    w = v if k > 0 else u
+    v.append(9)
+    print(w)
+    print(v)
+### share_cond2_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    u: list[list[int]] = [[1], [2]]
+    w = v if k > 0 else u
+    w[0].append(4)
+    print(v)
+    print(w)
+### share_cond2_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    u: list[list[int]] = [[1], [2]]
+    w = v if k > 0 else u
+    v[0].append(4)
+    print(w)
+    print(v)
+### share_cond2_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    u: B = B(1)
+    w = v if k > 0 else u
+    w.n = 8
+    print(v.n)
+    print(w.n)
+### share_cond2_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    u: B = B(1)
+    w = v if k > 0 else u
+    v.n = 8
+    print(w.n)
+    print(v.n)
+### share_cond2_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    u: set[int] = {1}
+    w = v if k > 0 else u
+    w.add(7)
+    print(len(v))
+    print(len(w))
+### share_cond2_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    u: set[int] = {1}
+    w = v if k > 0 else u
+    v.add(7)
+    print(len(w))
+    print(len(v))
+### share_cond_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = v if k > 0 else v
+    w["z"] = 5
+    print(len(v))
+    print(len(w))
+### share_cond_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = v if k > 0 else v
+    v["z"] = 5
+    print(len(w))
+    print(len(v))
+### share_cond_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = v if k > 0 else v
+    w.append(9)
+    print(v)
+    print(w)
+### share_cond_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = v if k > 0 else v
+    v.append(9)
+    print(w)
+    print(v)
+### share_cond_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = v if k > 0 else v
+    w[0].append(4)
+    print(v)
+    print(w)
+### share_cond_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = v if k > 0 else v
+    v[0].append(4)
+    print(w)
+    print(v)
+### share_cond_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = v if k > 0 else v
+    w.n = 8
+    print(v.n)
+    print(w.n)
+### share_cond_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = v if k > 0 else v
+    v.n = 8
+    print(w.n)
+    print(v.n)
+### share_cond_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = v if k > 0 else v
+    w.add(7)
+    print(len(v))
+    print(len(w))
+### share_cond_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = v if k > 0 else v
+    v.add(7)
+    print(len(w))
+    print(len(v))
+### share_dictv_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = {1: v}
+    w[1]["z"] = 5
+    print(len(v))
+    print(len(w[1]))
+### share_dictv_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = {1: v}
+    v["z"] = 5
+    print(len(w[1]))
+    print(len(v))
+### share_dictv_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = {1: v}
+    w[1].append(9)
+    print(v)
+    print(w[1])
+### share_dictv_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = {1: v}
+    v.append(9)
+    print(w[1])
+    print(v)
+### share_dictv_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = {1: v}
+    w[1][0].append(4)
+    print(v)
+    print(w[1])
+### share_dictv_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = {1: v}
+    v[0].append(4)
+    print(w[1])
+    print(v)
+### share_dictv_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = {1: v}
+    w[1].n = 8
+    print(v.n)
+    print(w[1].n)
+### share_dictv_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = {1: v}
+    v.n = 8
+    print(w[1].n)
+    print(v.n)
+### share_dictv_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = {1: v}
+    w[1].add(7)
+    print(len(v))
+    print(len(w[1]))
+### share_dictv_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = {1: v}
+    v.add(7)
+    print(len(w[1]))
+    print(len(v))
+### share_dset_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w: dict[int, dict[str, int]] = {}
+    w[1] = v
+    w[1]["z"] = 5
+    print(len(v))
+    print(len(w[1]))
+### share_dset_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w: dict[int, dict[str, int]] = {}
+    w[1] = v
+    v["z"] = 5
+    print(len(w[1]))
+    print(len(v))
+### share_dset_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w: dict[int, list[int]] = {}
+    w[1] = v
+    w[1].append(9)
+    print(v)
+    print(w[1])
+### share_dset_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w: dict[int, list[int]] = {}
+    w[1] = v
+    v.append(9)
+    print(w[1])
+    print(v)
+### share_dset_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w: dict[int, list[list[int]]] = {}
+    w[1] = v
+    w[1][0].append(4)
+    print(v)
+    print(w[1])
+### share_dset_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w: dict[int, list[list[int]]] = {}
+    w[1] = v
+    v[0].append(4)
+    print(w[1])
+    print(v)
+### share_dset_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w: dict[int, B] = {}
+    w[1] = v
+    w[1].n = 8
+    print(v.n)
+    print(w[1].n)
+### share_dset_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w: dict[int, B] = {}
+    w[1] = v
+    v.n = 8
+    print(w[1].n)
+    print(v.n)
+### share_dset_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w: dict[int, set[int]] = {}
+    w[1] = v
+    w[1].add(7)
+    print(len(v))
+    print(len(w[1]))
+### share_dset_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w: dict[int, set[int]] = {}
+    w[1] = v
+    v.add(7)
+    print(len(w[1]))
+    print(len(v))
+### share_field_dict_dst
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+    def get(self) -> dict[str, int]:
+        return self.x
+    def grow(self) -> None:
+        self.x["z"] = 5
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = C(v)
+    w.x["z"] = 5
+    print(len(v))
+    print(len(w.x))
+### share_field_dict_src
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+    def get(self) -> dict[str, int]:
+        return self.x
+    def grow(self) -> None:
+        self.x["z"] = 5
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = C(v)
+    v["z"] = 5
+    print(len(w.x))
+    print(len(v))
+### share_field_list_dst
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+    def get(self) -> list[int]:
+        return self.x
+    def grow(self) -> None:
+        self.x.append(9)
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = C(v)
+    w.x.append(9)
+    print(v)
+    print(w.x)
+### share_field_list_src
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+    def get(self) -> list[int]:
+        return self.x
+    def grow(self) -> None:
+        self.x.append(9)
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = C(v)
+    v.append(9)
+    print(w.x)
+    print(v)
+### share_field_nest_dst
+class C:
+    def __init__(self, x: list[list[int]]) -> None:
+        self.x = x
+    def get(self) -> list[list[int]]:
+        return self.x
+    def grow(self) -> None:
+        self.x[0].append(4)
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = C(v)
+    w.x[0].append(4)
+    print(v)
+    print(w.x)
+### share_field_nest_src
+class C:
+    def __init__(self, x: list[list[int]]) -> None:
+        self.x = x
+    def get(self) -> list[list[int]]:
+        return self.x
+    def grow(self) -> None:
+        self.x[0].append(4)
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = C(v)
+    v[0].append(4)
+    print(w.x)
+    print(v)
+### share_field_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+    def get(self) -> B:
+        return self.x
+    def grow(self) -> None:
+        self.x.n = 8
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = C(v)
+    w.x.n = 8
+    print(v.n)
+    print(w.x.n)
+### share_field_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+    def get(self) -> B:
+        return self.x
+    def grow(self) -> None:
+        self.x.n = 8
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = C(v)
+    v.n = 8
+    print(w.x.n)
+    print(v.n)
+### share_field_set_dst
+class C:
+    def __init__(self, x: set[int]) -> None:
+        self.x = x
+    def get(self) -> set[int]:
+        return self.x
+    def grow(self) -> None:
+        self.x.add(7)
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = C(v)
+    w.x.add(7)
+    print(len(v))
+    print(len(w.x))
+### share_field_set_src
+class C:
+    def __init__(self, x: set[int]) -> None:
+        self.x = x
+    def get(self) -> set[int]:
+        return self.x
+    def grow(self) -> None:
+        self.x.add(7)
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = C(v)
+    v.add(7)
+    print(len(w.x))
+    print(len(v))
+### share_list_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = [v, v]
+    w[1]["z"] = 5
+    print(len(v))
+    print(len(w[1]))
+### share_list_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = [v, v]
+    v["z"] = 5
+    print(len(w[1]))
+    print(len(v))
+### share_list_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = [v, v]
+    w[1].append(9)
+    print(v)
+    print(w[1])
+### share_list_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = [v, v]
+    v.append(9)
+    print(w[1])
+    print(v)
+### share_list_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = [v, v]
+    w[1][0].append(4)
+    print(v)
+    print(w[1])
+### share_list_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = [v, v]
+    v[0].append(4)
+    print(w[1])
+    print(v)
+### share_list_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = [v, v]
+    w[1].n = 8
+    print(v.n)
+    print(w[1].n)
+### share_list_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = [v, v]
+    v.n = 8
+    print(w[1].n)
+    print(v.n)
+### share_list_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = [v, v]
+    w[1].add(7)
+    print(len(v))
+    print(len(w[1]))
+### share_list_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = [v, v]
+    v.add(7)
+    print(len(w[1]))
+    print(len(v))
+### share_tern_call_dict_dst
+def same(x: dict[str, int]) -> dict[str, int]:
+    return x
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = same(v if k > 0 else v)
+    w["z"] = 5
+    print(len(v))
+    print(len(w))
+### share_tern_call_dict_src
+def same(x: dict[str, int]) -> dict[str, int]:
+    return x
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = same(v if k > 0 else v)
+    v["z"] = 5
+    print(len(w))
+    print(len(v))
+### share_tern_call_list_dst
+def same(x: list[int]) -> list[int]:
+    return x
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = same(v if k > 0 else v)
+    w.append(9)
+    print(v)
+    print(w)
+### share_tern_call_list_src
+def same(x: list[int]) -> list[int]:
+    return x
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = same(v if k > 0 else v)
+    v.append(9)
+    print(w)
+    print(v)
+### share_tern_call_nest_dst
+def same(x: list[list[int]]) -> list[list[int]]:
+    return x
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = same(v if k > 0 else v)
+    w[0].append(4)
+    print(v)
+    print(w)
+### share_tern_call_nest_src
+def same(x: list[list[int]]) -> list[list[int]]:
+    return x
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = same(v if k > 0 else v)
+    v[0].append(4)
+    print(w)
+    print(v)
+### share_tern_call_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def same(x: B) -> B:
+    return x
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = same(v if k > 0 else v)
+    w.n = 8
+    print(v.n)
+    print(w.n)
+### share_tern_call_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def same(x: B) -> B:
+    return x
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = same(v if k > 0 else v)
+    v.n = 8
+    print(w.n)
+    print(v.n)
+### share_tern_call_set_dst
+def same(x: set[int]) -> set[int]:
+    return x
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = same(v if k > 0 else v)
+    w.add(7)
+    print(len(v))
+    print(len(w))
+### share_tern_call_set_src
+def same(x: set[int]) -> set[int]:
+    return x
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = same(v if k > 0 else v)
+    v.add(7)
+    print(len(w))
+    print(len(v))
+### share_tup_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = (v, 1)
+    w[0]["z"] = 5
+    print(len(v))
+    print(len(w[0]))
+### share_tup_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = (v, 1)
+    v["z"] = 5
+    print(len(w[0]))
+    print(len(v))
+### share_tup_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = (v, 1)
+    w[0].append(9)
+    print(v)
+    print(w[0])
+### share_tup_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = (v, 1)
+    v.append(9)
+    print(w[0])
+    print(v)
+### share_tup_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = (v, 1)
+    w[0][0].append(4)
+    print(v)
+    print(w[0])
+### share_tup_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = (v, 1)
+    v[0].append(4)
+    print(w[0])
+    print(v)
+### share_tup_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = (v, 1)
+    w[0].n = 8
+    print(v.n)
+    print(w[0].n)
+### share_tup_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = (v, 1)
+    v.n = 8
+    print(w[0].n)
+    print(v.n)
+### share_tup_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = (v, 1)
+    w[0].add(7)
+    print(len(v))
+    print(len(w[0]))
+### share_tup_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = (v, 1)
+    v.add(7)
+    print(len(w[0]))
+    print(len(v))
+### share_tupfn_dict_dst
+def pair(x: dict[str, int]) -> tuple[dict[str, int], int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = pair(v)
+    w[0]["z"] = 5
+    print(len(v))
+    print(len(w[0]))
+### share_tupfn_dict_src
+def pair(x: dict[str, int]) -> tuple[dict[str, int], int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w = pair(v)
+    v["z"] = 5
+    print(len(w[0]))
+    print(len(v))
+### share_tupfn_list_dst
+def pair(x: list[int]) -> tuple[list[int], int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = pair(v)
+    w[0].append(9)
+    print(v)
+    print(w[0])
+### share_tupfn_list_src
+def pair(x: list[int]) -> tuple[list[int], int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w = pair(v)
+    v.append(9)
+    print(w[0])
+    print(v)
+### share_tupfn_nest_dst
+def pair(x: list[list[int]]) -> tuple[list[list[int]], int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = pair(v)
+    w[0][0].append(4)
+    print(v)
+    print(w[0])
+### share_tupfn_nest_src
+def pair(x: list[list[int]]) -> tuple[list[list[int]], int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w = pair(v)
+    v[0].append(4)
+    print(w[0])
+    print(v)
+### share_tupfn_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def pair(x: B) -> tuple[B, int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = pair(v)
+    w[0].n = 8
+    print(v.n)
+    print(w[0].n)
+### share_tupfn_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def pair(x: B) -> tuple[B, int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w = pair(v)
+    v.n = 8
+    print(w[0].n)
+    print(v.n)
+### share_tupfn_set_dst
+def pair(x: set[int]) -> tuple[set[int], int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = pair(v)
+    w[0].add(7)
+    print(len(v))
+    print(len(w[0]))
+### share_tupfn_set_src
+def pair(x: set[int]) -> tuple[set[int], int]:
+    return (x, 1)
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w = pair(v)
+    v.add(7)
+    print(len(w[0]))
+    print(len(v))
+### share_unp2_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w, q = v, v
+    q["z"] = 5
+    print(len(v))
+    print(len(q))
+### share_unp2_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w, q = v, v
+    v["z"] = 5
+    print(len(q))
+    print(len(v))
+### share_unp2_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w, q = v, v
+    q.append(9)
+    print(v)
+    print(q)
+### share_unp2_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w, q = v, v
+    v.append(9)
+    print(q)
+    print(v)
+### share_unp2_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w, q = v, v
+    q[0].append(4)
+    print(v)
+    print(q)
+### share_unp2_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w, q = v, v
+    v[0].append(4)
+    print(q)
+    print(v)
+### share_unp2_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w, q = v, v
+    q.n = 8
+    print(v.n)
+    print(q.n)
+### share_unp2_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w, q = v, v
+    v.n = 8
+    print(q.n)
+    print(v.n)
+### share_unp2_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w, q = v, v
+    q.add(7)
+    print(len(v))
+    print(len(q))
+### share_unp2_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w, q = v, v
+    v.add(7)
+    print(len(q))
+    print(len(v))
+### share_unp_dict_dst
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w, q = v, v
+    w["z"] = 5
+    print(len(v))
+    print(len(w))
+### share_unp_dict_src
+def main() -> None:
+    k = 1
+    v: dict[str, int] = {"a": 1}
+    w, q = v, v
+    v["z"] = 5
+    print(len(w))
+    print(len(v))
+### share_unp_list_dst
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w, q = v, v
+    w.append(9)
+    print(v)
+    print(w)
+### share_unp_list_src
+def main() -> None:
+    k = 1
+    v: list[int] = [2, 1]
+    w, q = v, v
+    v.append(9)
+    print(w)
+    print(v)
+### share_unp_nest_dst
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w, q = v, v
+    w[0].append(4)
+    print(v)
+    print(w)
+### share_unp_nest_src
+def main() -> None:
+    k = 1
+    v: list[list[int]] = [[1], [2]]
+    w, q = v, v
+    v[0].append(4)
+    print(w)
+    print(v)
+### share_unp_obj_dst
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w, q = v, v
+    w.n = 8
+    print(v.n)
+    print(w.n)
+### share_unp_obj_src
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def main() -> None:
+    k = 1
+    v: B = B(1)
+    w, q = v, v
+    v.n = 8
+    print(w.n)
+    print(v.n)
+### share_unp_set_dst
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w, q = v, v
+    w.add(7)
+    print(len(v))
+    print(len(w))
+### share_unp_set_src
+def main() -> None:
+    k = 1
+    v: set[int] = {1}
+    w, q = v, v
+    v.add(7)
+    print(len(w))
+    print(len(v))
+### reuse_mix_chain
+def main() -> None:
+    v = [1]
+    def g() -> list[int]:
+        return v
+    def f() -> list[int]:
+        return g()
+    w = f()
+    w.append(2)
+    print(v)
+### reuse_mix_chain_ok
+def main() -> None:
+    v = [1]
+    def g() -> list[int]:
+        return v
+    def f() -> int:
+        return len(g())
+    print(f(), f(), v)
+### reuse_mix_comp_if
+def main() -> None:
+    s = "ab"
+    xs = [s if i > 0 else s + "!" for i in range(2)]
+    print(xs, s)
+    ys = {i: s for i in range(2)}
+    print(ys[0], s)
+### reuse_mix_concat
+def main() -> None:
+    a = [1]
+    b = [2]
+    c = a + b
+    d = a + a
+    print(c, d, a, b)
+### reuse_mix_dict_def
+def main() -> None:
+    d = {"a": "x"}
+    z = "q"
+    print(d.get("a", z), d.get("b", z), z)
+### reuse_mix_early_ret
+def pick(x: str, n: int) -> str:
+    if n > 1:
+        return x
+    for i in range(3):
+        if i == n:
+            return x
+    return x + "!"
+def main() -> None:
+    print(pick("a", 2), pick("a", 0), pick("a", -1))
+### reuse_mix_inplace
+def main() -> None:
+    v = [1]
+    def f(n: int) -> None:
+        v.append(n)
+    f(2)
+    f(3)
+    print(v)
+### reuse_mix_inplace_alias
+def main() -> None:
+    v = [1]
+    w = v
+    def f(n: int) -> None:
+        v.append(n)
+    f(2)
+    print(w)
+### reuse_mix_inplace_elem
+def main() -> None:
+    v = [[1]]
+    h = v[0]
+    def f(n: int) -> None:
+        v[0].append(n)
+    f(2)
+    print(h)
+### reuse_mix_inplace_mid
+def main() -> None:
+    v = [1]
+    def f(n: int) -> None:
+        v.append(n)
+    f(2)
+    print(v)
+    f(3)
+    print(v)
+### reuse_mix_ins
+def main() -> None:
+    xs = ["a"]
+    s = "b"
+    xs.insert(0, s)
+    print(xs, s)
+    xs.extend([s, s])
+    print(xs, s)
+    xs[0] = s
+    print(s)
+### reuse_mix_lam
+def main() -> None:
+    v = [1]
+    f = lambda n: len(v) + n
+    print(f(1), f(2), v)
+### reuse_mix_lam_ret
+def main() -> None:
+    v = [1]
+    f = lambda n: v
+    w = f(1)
+    w.append(3)
+    print(v)
+### reuse_mix_loop_break
+def take(x: list[int]) -> int:
+    return len(x)
+def main() -> None:
+    v = [1]
+    n = 0
+    while True:
+        n += take(v)
+        if n > 2:
+            break
+    print(n, v)
+### reuse_mix_loop_cont
+def take(x: str) -> int:
+    return len(x)
+def main() -> None:
+    n = 0
+    for s in ["a", "bb"]:
+        if take(s) == 1:
+            continue
+        n += take(s) + take(s)
+    print(n)
+### reuse_mix_loop_rebind
+def grow(x: list[int]) -> list[int]:
+    return x + [len(x)]
+def main() -> None:
+    v = [1]
+    for i in range(3):
+        v = grow(v)
+    print(v)
+### reuse_mix_min_str
+def main() -> None:
+    a = "x"
+    b = "y"
+    print(min(a, b), max(a, b), a, b)
+### reuse_mix_nested_t
+def main() -> None:
+    s = "a"
+    t = ((s, s), s)
+    print(t, s)
+    x, (y, z) = s, (s, s)
+    print(x, y, z, s)
+### reuse_mix_obj_mut
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> None:
+        self.n += 1
+def main() -> None:
+    b = B(3)
+    t = (b, 1)
+    b.up()
+    print(t[0].n)
+### reuse_mix_obj_twice
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+def get(b: B) -> int:
+    return b.n
+def main() -> None:
+    b = B(3)
+    t = (b, 1)
+    print(get(b), get(b), t[0].n, b.n)
+### reuse_mix_opt
+def f(s: str) -> str | None:
+    return s if len(s) > 1 else None
+def main() -> None:
+    s = "ab"
+    r = f(s)
+    if r is not None:
+        print(r, r, s)
+### reuse_mix_or_def
+def main() -> None:
+    s = ""
+    t = "d"
+    u = s or t
+    print(u, t, s)
+### reuse_mix_param_mut
+def main() -> None:
+    v = [1]
+    def f(x: list[int]) -> None:
+        x.append(2)
+    f(v)
+    print(v)
+### reuse_mix_param_ret
+def main() -> None:
+    v = [1]
+    def f(x: list[int]) -> list[int]:
+        return x
+    w = f(v)
+    w.append(2)
+    print(v)
+### reuse_mix_raise_s
+def f(s: str) -> int:
+    if len(s) > 1:
+        raise ValueError(s)
+    print(s)
+    return len(s)
+def main() -> None:
+    s = "abc"
+    try:
+        print(f(s))
+    except ValueError as e:
+        print(e, s)
+### reuse_mix_read_after
+def main() -> None:
+    v = [1]
+    w = v
+    def f() -> int:
+        return len(v)
+    w.append(2)
+    print(f())
+### reuse_mix_rep
+def main() -> None:
+    a = ["x"]
+    c = a * 2
+    print(c, a)
+### reuse_mix_ret_new
+def main() -> None:
+    v = [1]
+    def f() -> list[int]:
+        return v + [2]
+    w = f()
+    w.append(3)
+    print(v, w, f())
+### reuse_mix_setd
+def main() -> None:
+    d: dict[str, list[str]] = {}
+    k = "a"
+    for w in ["x", "y"]:
+        d.setdefault(k, []).append(w)
+        print(w, k)
+    print(d["a"], k)
+### reuse_mix_slice
+def main() -> None:
+    a = ["x", "y"]
+    b = a[:1]
+    c = b if len(b) > 0 else a
+    print(a, b, c)
+### reuse_mix_str_cap
+def main() -> None:
+    s = "ab"
+    def f(n: int) -> str:
+        return s * n
+    print(f(1), f(2), s)
+### reuse_mix_str_ret
+def main() -> None:
+    s = "ab"
+    def f() -> str:
+        return s
+    print(f(), f(), s)
+### reuse_mix_try_fin
+def take(x: list[int]) -> int:
+    return x[5]
+def main() -> None:
+    v = [1]
+    try:
+        print(take(v))
+    except IndexError:
+        print("e", v)
+    finally:
+        print("f", v)
+### reuse_mix_tuple_unknown
+def two() -> tuple[list[int], list[int]]:
+    return ([1], [2])
+def main() -> None:
+    a, b = two()
+    def f() -> list[int]:
+        return a
+    w = f()
+    w.append(3)
+    print(a, b)

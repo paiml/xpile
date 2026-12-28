@@ -32,6 +32,7 @@ mod dropped;
 mod files;
 mod int_in_float;
 mod loop_else;
+mod moves;
 mod reserved_names;
 mod scope_check;
 mod shared_object;
@@ -3760,6 +3761,9 @@ impl PythonFrontend {
         scope_check::check(&module)?;
         shared_object::check(&mut module, !semantics.is_reference())?;
         int_in_float::check(&mut module)?;
+        if !semantics.is_reference() {
+            moves::copy_used_again(&mut module);
+        }
         Ok(module)
     }
 }
