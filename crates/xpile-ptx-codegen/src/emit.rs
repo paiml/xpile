@@ -35,8 +35,7 @@
 //!   `name = expr` reassignment, `if`/`else`, and `while` loops — followed by
 //!   the trailing return expression.
 //!   - **Expressions**: `+ - * /` over floats (`add/sub/mul/div.rn.f64|f32`),
-//!     `+ - *` over i64 (`add/sub/mul.s64`), unary negation, parameter/`let`
-//!     refs, and float/int literals.
+//!     unary negation of a float, parameter/`let` refs, and float/int literals.
 //!   - **Conditions** (`if`/`while`): comparisons `< <= > >= == !=` over the
 //!     element class (`setp.<cmp>.f64|f32|s64` → a `.pred` register), composed
 //!     with `and`/`or` (predicate `and.pred`/`or.pred`). Control flow lowers to
@@ -45,7 +44,9 @@
 //!   - **Locals across branches**: a `let`/param register is *persistent
 //!     storage* (the phi-via-shared-register idiom); `if`/`else`/`while` bodies
 //!     `mov` into it, so its post-join value is well-defined for ptxas's SSA.
-//! - **Refused** (hard [`BackendError::Lower`], never wrong PTX): any
+//! - **Refused** (hard [`BackendError::Lower`], never wrong PTX): integer
+//!   `+ - *`, negation and `abs`, which wrap at 2^63 while a kernel has no way
+//!   to report that; any
 //!   aggregate type (str/list/dict/set/struct/tuple/bigint/optional/pointer),
 //!   `break`/`continue`/early `return`/`print`, a boolean as a *value* (only as
 //!   an `if`/`while` condition), calls, mixed-width arithmetic, integer
@@ -252,6 +253,16 @@ fn refuse(what: &str) -> BackendError {
     BackendError::Lower(format!("xpile-ptx-codegen: unsupported construct — {what}"))
 }
 
+/// Integer arithmetic of the GPU wraps at 2^63 and says nothing. The Rust and
+/// WebAssembly targets stop there, so a kernel that went on would give another
+/// number for the same source. Refused until a kernel can report it.
+fn can_overflow(what: &str) -> BackendError {
+    refuse(&format!(
+        "integer {what} (it can overflow 64 bits, and a PTX kernel cannot report an overflow yet; \
+         use `float`, or another target for `int`)"
+    ))
+}
+
 /// IEEE-754 f64 → the PTX hex-double immediate form `0d<16 hex>` (PTX requires
 /// floating immediates in their exact bit pattern; decimal isn't accepted in
 /// instruction operands).
@@ -415,13 +426,17 @@ impl Emitter {
                 op: UnOp::Neg,
                 operand,
             } => {
+                let instr = match (self.scalar, &**operand) {
+                    (PtxScalar::F64, _) => "neg.f64",
+                    (PtxScalar::F32, _) => "neg.f32",
+                    // `-5` is a number the source writes, not a sum the GPU does.
+                    (PtxScalar::S64, Expr::LitInt(v)) if v.checked_neg().is_some() => {
+                        return self.emit_expr(&Expr::LitInt(-v));
+                    }
+                    (PtxScalar::S64, _) => return Err(can_overflow("negation")),
+                };
                 let a = self.emit_expr(operand)?;
                 let dst = self.fresh();
-                let instr = match self.scalar {
-                    PtxScalar::F64 => "neg.f64",
-                    PtxScalar::F32 => "neg.f32",
-                    PtxScalar::S64 => "neg.s64",
-                };
                 self.line(&format!("{instr} \t{dst}, {a};"));
                 Ok(dst)
             }
@@ -456,7 +471,7 @@ impl Emitter {
                 self.line(&format!("{instr} \t{dst}, {a}, {b};"));
                 Ok(dst)
             }
-            Expr::BinOp { op, lhs, rhs } => {
+            Expr::BinOp { op, .. } => {
                 // A comparison/logical in *value* position is refused (booleans
                 // are only `if`/`while` conditions, never a kernel result). The
                 // arithmetic i64 ops lower; everything else is refused.
@@ -471,23 +486,15 @@ impl Emitter {
                         "integer op {op:?} in a float-typed kernel (mixed width)"
                     )));
                 }
-                let a = self.emit_expr(lhs)?;
-                let b = self.emit_expr(rhs)?;
-                let dst = self.fresh();
-                let instr = match op {
-                    BinOp::Add => "add.s64",
-                    BinOp::Sub => "sub.s64",
-                    BinOp::Mul => "mul.lo.s64",
-                    other => {
-                        return Err(refuse(&format!(
-                            "integer op {other:?} (only + - * over i64 are in the PTX scalar \
-                             subset; division/mod/bitwise/shift are refused — Python \
-                             floor-div is not a single PTX op)"
-                        )))
-                    }
-                };
-                self.line(&format!("{instr} \t{dst}, {a}, {b};"));
-                Ok(dst)
+                Err(match op {
+                    BinOp::Add => can_overflow("`+`"),
+                    BinOp::Sub => can_overflow("`-`"),
+                    BinOp::Mul => can_overflow("`*`"),
+                    other => refuse(&format!(
+                        "integer op {other:?} (division/mod/bitwise/shift over i64 are not in \
+                         the PTX scalar subset — Python floor-div is not a single PTX op)"
+                    )),
+                })
             }
             // PMAT-972: scalar numeric builtins that map to a SINGLE native PTX
             // op — `abs`, `min`, `max` (all three element classes) and
@@ -587,6 +594,9 @@ impl Emitter {
                         args.len()
                     )));
                 };
+                if self.scalar == PtxScalar::S64 {
+                    return Err(can_overflow("`abs`"));
+                }
                 let src = self.emit_expr(a)?;
                 let dst = self.fresh();
                 self.line(&format!("abs.{} \t{dst}, {src};", self.scalar.op_ty()));
@@ -1586,21 +1596,41 @@ mod tests {
         assert!(ptx.contains("abs.f64"), "expected abs.f64 in:\n{ptx}");
     }
 
-    /// PMAT-972 — `abs(x)` over an i64 kernel lowers to `abs.s64`.
+    /// Each integer operation whose result can leave 64 bits is refused, and
+    /// the refusal says why.
     #[test]
-    fn emits_abs_s64() {
-        let f = kernel_returning(
-            "ab",
-            vec![p("x", Type::I64)],
-            Type::I64,
-            Expr::NumBuiltin {
-                op: NumBuiltinOp::Abs,
-                args: vec![Expr::Ident("x".into())],
-                of_float: false,
-            },
-        );
-        let ptx = emit_kernel(&f, "sm_89").unwrap();
-        assert!(ptx.contains("abs.s64"), "expected abs.s64 in:\n{ptx}");
+    fn refuses_integer_arithmetic_that_can_overflow() {
+        let x = || Box::new(Expr::Ident("x".into()));
+        let op = |op| Expr::BinOp {
+            op,
+            lhs: x(),
+            rhs: Box::new(Expr::LitInt(1)),
+        };
+        let abs = Expr::NumBuiltin {
+            op: NumBuiltinOp::Abs,
+            args: vec![*x()],
+            of_float: false,
+        };
+        let neg = |operand| Expr::UnOp {
+            op: UnOp::Neg,
+            operand,
+        };
+        for (value, name) in [
+            (op(BinOp::Add), "integer `+`"),
+            (op(BinOp::Sub), "integer `-`"),
+            (op(BinOp::Mul), "integer `*`"),
+            (abs, "integer `abs`"),
+            (neg(x()), "integer negation"),
+            (neg(Box::new(Expr::LitInt(i64::MIN))), "integer negation"),
+        ] {
+            let f = kernel_returning("k", vec![p("x", Type::I64)], Type::I64, value);
+            let why = emit_kernel(&f, "sm_89").unwrap_err().to_string();
+            assert!(why.contains(name) && why.contains("overflow"), "{why}");
+        }
+        // A negative number that the source writes is not arithmetic.
+        let five = neg(Box::new(Expr::LitInt(5)));
+        let f = kernel_returning("k", vec![p("x", Type::I64)], Type::I64, five);
+        assert!(emit_kernel(&f, "sm_89").unwrap().contains("-5;"));
     }
 
     /// PMAT-972 — `math.sqrt(x)` lowers to `sqrt.rn.f64` (the `.rn` rounding
@@ -1845,18 +1875,13 @@ mod tests {
     #[test]
     fn emits_i64_array_kernel() {
         let f = kernel_returning(
-            "addi",
+            "same",
             vec![lp("xs", Type::I64)],
             Type::I64,
-            Expr::BinOp {
-                op: BinOp::Add,
-                lhs: Box::new(index("xs", "i")),
-                rhs: Box::new(Expr::LitInt(7)),
-            },
+            index("xs", "i"),
         );
         let ptx = emit_kernel(&f, "sm_89").unwrap();
         assert!(ptx.contains("ld.global.s64"));
-        assert!(ptx.contains("add.s64"));
         assert!(ptx.contains("st.global.s64"));
     }
 

@@ -47,8 +47,11 @@ fn bin() -> PathBuf {
 /// any refusal below is attributable to the capability and nothing else.
 fn kernel_src(dir: &std::path::Path) -> PathBuf {
     let p = dir.join("k.py");
-    std::fs::write(&p, "def add(a: int, b: int) -> int:\n    return a + b\n")
-        .expect("write kernel fixture");
+    std::fs::write(
+        &p,
+        "def add(a: float, b: float) -> float:\n    return a + b\n",
+    )
+    .expect("write kernel fixture");
     p
 }
 
@@ -260,20 +263,20 @@ fn library_emit_path_refuses_independently_of_the_cli() {
     // And the refusal is reached through `emit_kernel` itself, not just the
     // free function — that is what makes it a choke point rather than a
     // helper nothing calls (the exact failure mode `validate_ptx` had).
-    use xpile_meta_hir::{BinOp, Block, Expr, Function, Param, Type};
+    use xpile_meta_hir::{Block, Expr, FloatOp, Function, Param, Type};
     let param = |name: &str| Param {
         name: name.into(),
-        ty: Type::I64,
+        ty: Type::F64,
         mutable: false,
     };
     let f = Function {
         name: "add".into(),
         params: vec![param("a"), param("b")],
-        return_type: Type::I64,
+        return_type: Type::F64,
         body: Block {
             stmts: Vec::new(),
-            trailing_return: Expr::BinOp {
-                op: BinOp::Add,
+            trailing_return: Expr::FloatBinOp {
+                op: FloatOp::Add,
                 lhs: Box::new(Expr::Ident("a".into())),
                 rhs: Box::new(Expr::Ident("b".into())),
             },

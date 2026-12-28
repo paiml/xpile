@@ -322,20 +322,22 @@ fn c_int_and_python_int_still_reach_the_gpu_lanes() {
 /// this test reds — which is the point.
 #[test]
 fn every_non_gpu_backend_preserves_the_declared_64_bit_width() {
-    // (lane, target, the token that proves 64 bits survived)
-    let cases: &[(&str, Target, &str)] = &[
-        ("rust", Target::Rust, "i64"),
-        ("wasm", Target::Wasm, "i64"),
-        ("ptx", Target::Ptx, ".s64"),
+    // (lane, target, source, the token that proves 64 bits survived). PTX
+    // refuses integer arithmetic, which it could only do by wrapping, so its
+    // source has none.
+    let cases: &[(&str, Target, &str, &str)] = &[
+        ("rust", Target::Rust, CANONICAL_LONG_C, "i64"),
+        ("wasm", Target::Wasm, CANONICAL_LONG_C, "i64"),
+        ("ptx", Target::Ptx, "long f(long a) { return a; }\n", ".s64"),
     ];
 
-    for (lane, target, width_token) in cases {
-        let emitted = emit(CANONICAL_LONG_C, "c", *target).unwrap_or_else(|why| {
+    for (lane, target, source, width_token) in cases {
+        let emitted = emit(source, "c", *target).unwrap_or_else(|why| {
             panic!(
                 "{lane}: REFUSED `{}` — this backend is expected to honour the \
                  declared 64-bit width, and PMAT-1404's WGSL refusal is only \
                  defensible because these lanes do: {why}",
-                CANONICAL_LONG_C.trim()
+                source.trim()
             )
         });
         assert!(

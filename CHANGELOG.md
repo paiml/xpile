@@ -60,6 +60,15 @@ Work merged after the `v0.1.620` tag is cut lands here.
   on all eight targets. Eight refusals of `--target shell` now name the `for`
   loop instead of a `while` loop.
 
+### `--target ptx` refuses integer arithmetic
+
+- Integer `+`, `-`, `*`, negation and `abs` wrapped at 2^63 on the GPU without a
+  word, where the Rust and WebAssembly targets stop with an error. They are
+  refused by name until a kernel can report an overflow, for C sources too.
+- A counted loop adds its step, so a kernel with `for ... in range(...)` is refused.
+- Integer loads, literals, comparisons, `min` and `max` are still written, and
+  float kernels are unchanged.
+
 ## [0.1.620] - 2026-12-28
 
 This release publishes 32 crates. `xpile-ruchy5-codegen` is new on crates.io.

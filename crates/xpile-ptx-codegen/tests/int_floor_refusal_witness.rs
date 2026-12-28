@@ -50,11 +50,10 @@ fn refuses_int_floordiv_and_mod_pending_floor_op() {
         "Mod refusal should mention `{EXPECTED_REFUSAL}`, got: {mod_msg}"
     );
 
-    // Accept side: supported i64 arithmetic over the same kernel signature emits add.s64.
-    let add_ptx = emit_kernel(&i64_binop_kernel(BinOp::Add), "sm_80")
-        .expect("i64 Add over (a: i64, b: i64) should succeed");
-    assert!(
-        add_ptx.contains("add.s64"),
-        "expected `add.s64` in emitted PTX:\n{add_ptx}"
-    );
+    // Control: the kernel's shape is accepted, so the refusals above are about the
+    // operator. (`+` is refused too, since it wraps: see `emit.rs`.)
+    let mut control = i64_binop_kernel(BinOp::Add);
+    control.body.trailing_return = Expr::Ident("a".into());
+    let ptx = emit_kernel(&control, "sm_80").expect("returning `a` should succeed");
+    assert!(ptx.contains("ld.param.u64"), "no parameter load:\n{ptx}");
 }
