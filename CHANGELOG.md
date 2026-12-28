@@ -24,6 +24,21 @@ Work merged after the `v0.1.621` tag is cut lands here.
   `casefold`, `encode`, `format`, `format_map`, `isdecimal`, `isidentifier`,
   `isprintable`, `istitle`, `maketrans`, `rsplit` without a separator, and `translate`.
 
+### WASM: a dict keeps its order after a removal (Refs #2127)
+
+- On `--target wasm`, `del d[k]` and `d.pop(k)` move the later entries down.
+  Before, the last entry went into the hole, and the backend refused every
+  program that could show it. A key that is removed and inserted again is now
+  last, as in CPython.
+- A loop over a dict may depend on the order (`r = r * 10 + k`), and the function
+  may change the dict: `for k in d`, `.keys()`, `.values()` and `.items()`.
+  `list(d)` is accepted beside a removal too.
+- A change of the size of the dict during the loop stops the program, where
+  CPython raises `RuntimeError`.
+- Refused by name: a loop whose body both adds and removes keys, a loop that
+  gives the dict to a function that changes it, and a body that depends on the
+  order in a module that uses a set.
+
 ## [0.1.621] - 2026-12-28
 
 This release publishes 32 crates, the same as `0.1.620`.

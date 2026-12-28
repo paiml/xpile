@@ -3,7 +3,7 @@
 //! + `C-WASM-HEAP`).
 //!
 //! A set is a keys-only dict (16-byte entries, `key` @ entry+0, a dummy value @
-//! entry+8), so element removal reuses the SAME swap-last-into-hole helper
+//! entry+8), so element removal reuses the SAME shift-down helper
 //! `del d[k]` (PMAT-1234, `Stmt::DelItem`) and `d.pop(k)` (PMAT-1225) use —
 //! `$__wasm_dict_pop_<k>` (count--, base pointer never moves) — with the popped
 //! dummy value dropped. NO bespoke set-removal helper is minted.
@@ -32,7 +32,7 @@
 //! (`Expr::Len` → i64):
 //!
 //!   * remove-middle → the element is gone (`in` == 0), a bystander survives, AND
-//!     the swapped-in last element is still a member (proof the swap-into-hole
+//!     the swapped-in last element is still a member (proof the shift-down
 //!     kept it in the scan range);
 //!   * remove-last / remove-first cover the `$ea == $last` no-op-copy and head
 //!     branches;
@@ -221,7 +221,7 @@ fn probe_module() -> Module {
     module(
         "set_remove_witness",
         vec![
-            // ── remove a MIDDLE element (2): swap-last-into-hole ──────────────
+            // ── remove a MIDDLE element (2): shift-down ──────────────
             func(
                 "rm_mid_gone",
                 Type::Bool,
@@ -234,7 +234,7 @@ fn probe_module() -> Module {
                 vec![int_set_let(), remove(Expr::LitInt(2))],
                 member(Expr::LitInt(1)),
             ),
-            // the LAST element (3) was swapped into the hole — still a member
+            // the later element (3) moved down — still a member
             func(
                 "rm_mid_swapped",
                 Type::Bool,
@@ -533,11 +533,11 @@ fn set_remove_lowers_and_carries_shape() {
             "discard must gate on {helper}:\n{wat}"
         );
     }
-    // The pop helper carries the swap-last-into-hole `memory.copy` + count-- and
+    // The pop helper carries the shift-down `memory.copy` + count-- and
     // the KeyError not-found trap.
     assert!(
         wat.contains("memory.copy") && wat.contains("unreachable"),
-        "the pop helper must carry the swap-into-hole copy + the KeyError trap:\n{wat}"
+        "the pop helper must carry the shift-down copy + the KeyError trap:\n{wat}"
     );
     // A removal statement DROPS the popped dummy value.
     assert!(

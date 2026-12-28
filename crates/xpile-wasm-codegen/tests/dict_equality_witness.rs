@@ -36,7 +36,7 @@
 //! and `ne_diff_val` pin the same property on str keys and `!=`.
 //!
 //! **Order-INDEPENDENCE**: `eq_after_del` builds `{1:10, 2:20, 3:30}`, `del`s
-//! key 2 (a swap-into-hole removal that reorders storage), and compares to
+//! key 2 (a shift-down removal that reorders storage), and compares to
 //! `{3:30, 1:10}` → still equal. The boolean result never depends on entry
 //! order, exactly as for set equality.
 //!
@@ -88,7 +88,7 @@ fn sdict(name: &str, entries: &[(&str, i64)]) -> Stmt {
     }
 }
 
-/// `del <name>[key]` — a removal that reorders the entry array (swap-into-hole).
+/// `del <name>[key]` — a removal that reorders the entry array (shift-down).
 fn del(name: &str, key: Expr) -> Stmt {
     Stmt::DelItem {
         name: name.into(),
@@ -209,7 +209,7 @@ fn probe_module() -> Module {
                 idict("b", &[(1, 10)]),
                 eq("a", "b"),
             ),
-            // order-independence AFTER a swap-into-hole removal: build
+            // order-independence AFTER a shift-down removal: build
             // {1:10,2:20,3:30}, del key 2 (reorders storage), compare to
             // {3:30,1:10} → still equal.
             func(
@@ -461,7 +461,7 @@ fn dict_equality_executes_in_wasm_and_matches_cpython() {
          equal, the size check rejected differing sizes, a same-keys/differing-VALUE \
          pair compared UNEQUAL (the case a membership-only set_eq gets wrong), a \
          differing key compared unequal, `!=` inverted, empty-dict edges held, \
-         order-independence survived a swap-into-hole `del`, and the str-keyed \
+         order-independence survived a shift-down `del`, and the str-keyed \
          content-compare path matched. All == CPython {PINS:?}."
     );
 }

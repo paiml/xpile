@@ -13,7 +13,7 @@
 //! 1. **eq-after-scramble was never pinned.** PMAT-1307's probes are
 //!    hand-curated: literal dicts, one del, one convergence walk. Nothing
 //!    compares a receiver whose STORAGE was scrambled by an interleaved
-//!    pop/del/setdefault/update/clear history — swap-into-hole reorder,
+//!    pop/del/setdefault/update/clear history — shift-down reorder,
 //!    relocated regions, heap-built value slots — against a fresh all-literal
 //!    spelling of the same CONTENT. Every fuzz sequence here carries an `eqm`
 //!    observable (scrambled receiver `==` literal model, expect 1) and an
@@ -34,7 +34,7 @@
 //!    side-effecting-expr belts (PMAT-1306) refuse a pop inside a concat /
 //!    f-string / lazily-lowered default — but a pop as the VALUE of a
 //!    subscript store is ACCEPTED, and no witness executed it: the pop
-//!    mutates the receiver (swap-into-hole) while the store's base-pointer /
+//!    mutates the receiver (shift-down) while the store's base-pointer /
 //!    key / value operands are being evaluated. `x_setpop_*` pin the fresh-key,
 //!    same-key (delete-then-reinsert semantics: CPython evaluates the RHS
 //!    first) and content-preserving variants.
@@ -601,7 +601,7 @@ fn corpus() -> Vec<Seq> {
             gets: vec![1, 119],
         },
         // ps: pop-scramble — the full pop family interleaved with stores over
-        // an 8-key receiver; swap-into-hole moves str value slots around, a
+        // an 8-key receiver; shift-down moves str value slots around, a
         // present-key setdefault must return the HEAP-built stored value.
         Seq {
             tag: "ps".into(),

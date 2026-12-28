@@ -27,7 +27,7 @@
 //!
 //! Key correctness properties this pins against live `python3`:
 //!   * `sum(s)` / `min(s)` / `max(s)` over an int set == CPython.
-//!   * ORDER-INDEPENDENCE after a swap-into-hole `discard` (the fold is blind to
+//!   * ORDER-INDEPENDENCE after a shift-down `discard` (the fold is blind to
 //!     the scrambled storage order).
 //!   * DEDUP: a set literal with repeated keys reduces over the unique elements.
 //!   * NEGATIVES fold correctly (signed `i64.add` / `i64.lt_s` / `i64.gt_s`).
@@ -252,7 +252,7 @@ fn set_sum_dedup_matches_cpython() {
 
 // ---------------------------------------------------------------------------
 // EXECUTED: ORDER-INDEPENDENCE — a `discard` scrambles the set's storage order
-// (swap-last-into-hole), but sum/min are blind to it. This is the load-bearing
+// (shift-down), but sum/min are blind to it. This is the load-bearing
 // property that makes set reductions CPython-exact.
 // ---------------------------------------------------------------------------
 

@@ -22,7 +22,7 @@
 //!
 //! Key correctness properties this pins against live `python3`:
 //!   * ascending + descending (`reverse=True`) sort of an int set == CPython.
-//!   * ORDER-INDEPENDENCE after a swap-into-hole `discard` (storage order is
+//!   * ORDER-INDEPENDENCE after a shift-down `discard` (storage order is
 //!     scrambled, the sorted result is not).
 //!   * DEDUP: a set literal with repeated keys sorts to the unique elements.
 //!   * the EMPTY set sorts to `[]` (no trap — `n == 0` allocs an empty record).
@@ -198,7 +198,7 @@ fn sorted_set_descending_matches_cpython() {
 
 // ---------------------------------------------------------------------------
 // EXECUTED: ORDER-INDEPENDENCE — a `discard` scrambles the set's storage order
-// (swap-last-into-hole), but the sorted result is unchanged (CPython-exact).
+// (shift-down), but the sorted result is unchanged (CPython-exact).
 // This is the load-bearing property that makes `sorted(s)` tractable.
 // ---------------------------------------------------------------------------
 

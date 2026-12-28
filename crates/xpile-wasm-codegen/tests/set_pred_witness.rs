@@ -69,7 +69,7 @@ fn sset(name: &str, vals: &[&str]) -> Stmt {
     }
 }
 
-/// `<name>.discard(e)` — a removal that reorders the entry array (swap-into-hole).
+/// `<name>.discard(e)` — a removal that reorders the entry array (shift-down).
 fn discard(name: &str, elem: Expr) -> Stmt {
     Stmt::SetRemove {
         set_name: name.into(),
@@ -197,7 +197,7 @@ fn probe_module() -> Module {
                 iset("b", &[]),
                 ProperSubset,
             ),
-            // ── order-independence AFTER a swap-into-hole removal ─────────────
+            // ── order-independence AFTER a shift-down removal ─────────────
             func(
                 "le_after_discard",
                 vec![

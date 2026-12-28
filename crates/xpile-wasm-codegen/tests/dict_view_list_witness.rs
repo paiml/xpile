@@ -18,7 +18,7 @@
 //! entry. Two things break it, and both are refused module-wide (PMAT-1365):
 //!
 //!   * a REMOVAL (`del d[k]` / `d.pop(k)` / `s.remove(x)` / `s.discard(x)`) is
-//!     swap-last-into-hole + `count--`, so survivors are PERMUTED, while CPython
+//!     shift-down + `count--`, so survivors are PERMUTED, while CPython
 //!     preserves the relative order of everything that stays;
 //!   * a `set`, which xpile stores in insertion order but CPython iterates in
 //!     HASH order — so a dict filled while iterating one (`for x in s: d[x] = …`,
@@ -49,6 +49,8 @@
 //! (avoiding the PMAT-1244/1245 reachability trap), then assembles + runs the
 //! emitted WAT in WABT. Gated on `wasm_runtime_available()` — a clean skip (still
 //! asserting the EMIT path lowers) without WABT.
+
+mod dict_order;
 
 use std::path::Path;
 use std::process::Command;
@@ -352,22 +354,18 @@ fn sorted_of_the_materialised_view_still_matches_cpython() {
 
 /// The red half in its purest form: the SAME program is accepted without the
 /// `del` and refused with it. If the gate were removed, this test emits — and
-/// the emitted answer diverges from CPython, because swap-last-into-hole leaves
+/// the emitted answer diverges from CPython, because shift-down leaves
 /// the keys as `[2, 1]` where CPython leaves `[1, 2]`.
 #[test]
-fn a_dict_del_refuses_the_order_observing_view() {
+fn a_dict_del_leaves_the_order_of_the_view() {
     let clean = "def go() -> int:\n    d: dict[int, int] = {3: 30, 1: 10, 2: 20}\n    ks: list[int] = list(d)\n    return ks[0]\n";
     let with_del = "def go() -> int:\n    d: dict[int, int] = {3: 30, 1: 10, 2: 20}\n    del d[3]\n    ks: list[int] = list(d)\n    return ks[0]\n";
     assert!(emit(clean).is_ok(), "the removal-free program must emit");
-    let e = refusal(with_del);
-    assert!(
-        e.contains("BUMP-HEAP STORAGE order") && e.contains("del"),
-        "the refusal must name the storage-order hazard and the `del`, got: {e}"
-    );
+    dict_order::runs_as_python(with_del, "go");
 }
 
 #[test]
-fn a_dict_pop_refuses_even_nested_in_a_condition() {
+fn a_dict_pop_nested_in_a_condition_leaves_the_order() {
     // `d.pop(k)` is an EXPRESSION, so it can hide arbitrarily deep. The gate is
     // structural over the whole module, so nesting cannot smuggle it past.
     for src in [
@@ -375,11 +373,7 @@ fn a_dict_pop_refuses_even_nested_in_a_condition() {
         "def go() -> int:\n    d: dict[int, int] = {1: 10, 2: 20}\n    ks: list[int] = list(d)\n    t: int = 0\n    while d.pop(1) > 5:\n        t = t + 1\n    return ks[0] + t\n",
         "def id2(x: int) -> int:\n    return x\n\ndef go() -> int:\n    d: dict[int, int] = {1: 10, 2: 20}\n    ks: list[int] = list(d)\n    return ks[0] + id2(d.pop(2))\n",
     ] {
-        let e = refusal(src);
-        assert!(
-            e.contains("BUMP-HEAP STORAGE order"),
-            "a nested `d.pop` must still refuse the view, got: {e}"
-        );
+        dict_order::runs_as_python(src, "go");
     }
 }
 
@@ -387,13 +381,9 @@ fn a_dict_pop_refuses_even_nested_in_a_condition() {
 /// base-pointer, so a removal in an unrelated function can still permute the
 /// record this `list(d)` observes.
 #[test]
-fn a_removal_in_another_function_refuses_the_view() {
+fn a_removal_in_another_function_leaves_the_order() {
     let src = "def scrub() -> int:\n    e: dict[int, int] = {7: 70}\n    del e[7]\n    return 0\n\ndef go() -> int:\n    d: dict[int, int] = {1: 10, 2: 20}\n    ks: list[int] = list(d)\n    return ks[0]\n";
-    let e = refusal(src);
-    assert!(
-        e.contains("BUMP-HEAP STORAGE order"),
-        "a removal in a DIFFERENT function must still refuse, got: {e}"
-    );
+    dict_order::runs_as_python(src, "go");
 }
 
 /// A `set` is stored in xpile-insertion order but iterated by CPython in HASH

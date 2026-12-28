@@ -20,11 +20,11 @@
 //!
 //! So the interaction the reductions are MOST at risk in is unwitnessed: a
 //! reduction observing a container AFTER a `del`/`discard` sequence
-//! (swap-last-into-hole scrambles storage order), over RANDOMIZED value
+//! (shift-down scrambles storage order), over RANDOMIZED value
 //! distributions, and — for the order-DEFINING `sorted` — element-by-element order
 //! over that scrambled storage. A hash-order divergence (the PMAT-1292 class — an
 //! order-DEPENDENT observation reading the bump-heap's arbitrary storage order
-//! instead of CPython's) or a swap-into-hole materialiser bug would surface here and
+//! instead of CPython's) or a shift-down materialiser bug would surface here and
 //! nowhere else.
 //!
 //! ## What this fuzzes
@@ -68,6 +68,8 @@
 //! The executed diff runs only when BOTH WABT (`wat2wasm` / `wasm-interp`) AND
 //! `python3` are present; without WABT it skips cleanly after still exercising the
 //! EMIT path for every sequence. CITES `C-COMPILE-RUST-TO-WASM` + `C-WASM-HEAP`.
+
+mod dict_order;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -256,7 +258,7 @@ impl Seq {
 fn corpus() -> Vec<Seq> {
     // --- curated edges (the paths a random walk may under-sample) ---
     let mut seqs: Vec<Seq> = vec![
-        // dict: delete a MIDDLE key (swap-last-into-hole) then reduce over survivors.
+        // dict: delete a MIDDLE key (shift-down) then reduce over survivors.
         Seq {
             tag: "cd_delmid".into(),
             is_dict: true,
@@ -575,7 +577,7 @@ fn reductions_match_cpython_over_random_sequences() {
         "PMAT-1296: reduction fuzz PASSED — {checked} reduction observables across {} \
          dict/set sequences executed in WABT and matched live python3. No divergence in \
          sum/min/max over keys or values, and sorted(d)/sorted(d.values())/sorted(s) \
-         element order held CPython-exact after random del/discard swap-into-hole \
+         element order held CPython-exact after random del/discard shift-down \
          scrambling.",
         seqs.len()
     );
@@ -588,15 +590,10 @@ fn reductions_match_cpython_over_random_sequences() {
 /// model. EMIT path only — no WABT required.
 ///
 /// PMAT-1365 supplied exactly that order-safe model for `list(d)` / `list(d.keys())`
-/// / `list(d.values())`, so those three moved OFF this roster — but only under a
-/// module-wide gate, and the gated shapes are re-pinned below. A dict's storage
-/// order IS Python's insertion order (`$__wasm_dict_set_<k>` is
-/// update-in-place-else-append-at-count) UNTIL a removal permutes it
-/// (swap-last-into-hole) or a `set` seeds it (xpile-insertion vs CPython-hash
-/// iteration), which is why the cases here now carry a hazard. A dict view in a
-/// hazard-FREE module is CPython-exact and executed against live python3 by
-/// `dict_view_list_witness.rs`. `list(s)` over a set stays refused unconditionally
-/// — a set has no hazard-free module, its order is unfaithful by construction.
+/// / `list(d.values())`, and #2127 for a loop over a dict: a dict's storage order
+/// IS Python's insertion order, also after a removal. Each form of a dict runs
+/// here as in python3 and refuses beside a `set`, which can seed a dict in an
+/// order that is not CPython's. `list(s)` over a set stays refused always.
 #[test]
 fn order_dependent_iteration_refuses() {
     let cases: &[(&str, &str)] = &[
@@ -613,17 +610,12 @@ fn order_dependent_iteration_refuses() {
             "def go() -> int:\n    d: dict[int, int] = {50: 1, 3: 1, 27: 1}\n    r: int = 0\n    for k in d.keys():\n        r = r * 10 + k\n    return r\n",
         ),
         (
-            // PMAT-1365: the bare form now EMITS; what still refuses is the form
-            // whose module perturbs the insertion order — here a `del`, which
-            // swaps the LAST entry into the hole and would walk [27, 3] where
-            // CPython walks [3, 27].
+            // A removal keeps the order (#2127), so only the set refuses it.
             "list-of-dict-after-del",
             "def go() -> int:\n    d: dict[int, int] = {50: 1, 3: 1, 27: 1}\n    del d[50]\n    xs: list[int] = list(d)\n    return xs[0]\n",
         ),
         (
-            // Same gate through the VALUE materialiser, and via `d.pop(k)` — a
-            // removal that hides in EXPRESSION position rather than statement
-            // position.
+            // The same through the VALUES, with a removal in an expression.
             "list-of-values-after-pop",
             "def go() -> int:\n    d: dict[int, int] = {50: 1, 3: 1, 27: 1}\n    p: int = d.pop(50)\n    xs: list[int] = list(d.values())\n    return xs[0] + p\n",
         ),
@@ -647,7 +639,10 @@ fn order_dependent_iteration_refuses() {
         ),
     ];
     for (name, src) in cases {
-        let err = emit(src).err().unwrap_or_else(|| {
+        if !src.contains("set[int]") && *name != "index-sorted-temporary" {
+            dict_order::runs_as_python(src, "go");
+        }
+        let err = emit(&dict_order::with_a_set(src)).err().unwrap_or_else(|| {
             panic!(
                 "PMAT-1296: `{name}` is an order-DEPENDENT (or unsupported-temporary) \
                  observation and MUST refuse — a silent accept is the PMAT-1292 miscompile \

@@ -19,8 +19,8 @@
 //! So the interaction the iteration forms are MOST at risk in is unwitnessed: an
 //! order-INDEPENDENT loop body (`acc = acc + e`, `acc = acc * e`, `acc = acc ^ e`,
 //! `acc = acc + 1`, the `if e > acc: acc = e` min/max idiom) observing a container
-//! AFTER a `del`/`discard`/`add` sequence — a `del`/`discard` swaps the last entry
-//! into the hole and an `add` re-fills it, so bump-heap STORAGE order genuinely
+//! AFTER a `del`/`discard`/`add` sequence — a `del`/`discard` moves the later entries
+//! down and an `add` re-fills it, so bump-heap STORAGE order genuinely
 //! diverges from CPython's INSERTION order. The order-safety claim
 //! (`set_iteration_body_order_safe`: only a commutative fold is accepted, so the
 //! result is storage-order-INVARIANT and therefore CPython-exact) is exactly what
@@ -42,7 +42,7 @@
 //!
 //! (Bare `for k in d` over a scrambled dict deliberately refuses — a
 //! function-level dict mutation routes it to the keys-snapshot + size-change-guard
-//! form the WASM subset does not model; pinned in `bare_for_k_over_mutated_dict_refuses`.)
+//! form the WASM subset does not model; pinned in `bare_for_k_over_a_changed_dict_runs_as_python`.)
 //!
 //! Each observable is a standalone `-> int` function; a whole sequence is ONE
 //! module (its own fresh single-page bump heap). Value/key ranges are bounded so no
@@ -67,6 +67,8 @@
 //! The executed diff runs only when BOTH WABT (`wat2wasm` / `wasm-interp`) AND
 //! `python3` are present; without WABT it skips cleanly after still exercising the
 //! EMIT path for every sequence. CITES `C-COMPILE-RUST-TO-WASM` + `C-WASM-HEAP`.
+
+mod dict_order;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -328,7 +330,7 @@ impl Seq {
 /// the deep-neg element as the SOLE survivor so ITS product is itself.
 fn corpus() -> Vec<Seq> {
     let mut seqs: Vec<Seq> = vec![
-        // dict: delete a MIDDLE key (swap-last-into-hole) then iterate survivors.
+        // dict: delete a MIDDLE key (shift-down) then iterate survivors.
         Seq {
             tag: "cd_delmid".into(),
             is_dict: true,
@@ -693,7 +695,7 @@ fn iteration_matches_cpython_over_scrambled_sequences() {
         "PMAT-1300: iteration fuzz PASSED — {checked} commutative-body iteration observables \
          across {} dict/set sequences executed in WABT and matched live python3. \
          `for x in s` / `for v in d.values()` / `for k in d.keys()` stayed CPython-exact \
-         for sum/product/xor/count/min/max after random del/discard/add swap-into-hole \
+         for sum/product/xor/count/min/max after random del/discard/add shift-down \
          scrambling.",
         seqs.len()
     );
@@ -719,7 +721,11 @@ fn order_dependent_iteration_refuses() {
         ),
     ];
     for (name, src) in cases {
-        let err = emit(src).err().unwrap_or_else(|| {
+        let beside = dict_order::with_a_set(src);
+        if !src.contains("set[int]") {
+            dict_order::runs_as_python(src, "go");
+        }
+        let err = emit(&beside).err().unwrap_or_else(|| {
             panic!(
                 "PMAT-1300: `{name}` is an order-DEPENDENT iteration and MUST refuse — a silent \
                  accept is the PMAT-1292 storage-order-misread miscompile class"
@@ -737,13 +743,9 @@ fn order_dependent_iteration_refuses() {
 /// refuses — a scrambled dict must be iterated through `.keys()` / `.values()`
 /// (which lower as `List(K)` views and hit the order-safety gate instead).
 #[test]
-fn bare_for_k_over_mutated_dict_refuses() {
+fn bare_for_k_over_a_changed_dict_runs_as_python() {
     let src = "def go() -> int:\n    d: dict[int, int] = {10: 1, 20: 2, 30: 3}\n    del d[20]\n    total: int = 0\n    for k in d:\n        total = total + k\n    return total\n";
-    let err = emit(src).expect_err("bare `for k in d` over a mutated dict must refuse");
-    assert!(
-        err.contains("MUTATED dict") || err.contains("unsupported construct"),
-        "refusal should name the mutated-dict snapshot form, got: {err}"
-    );
+    dict_order::runs_as_python(src, "go");
 }
 
 /// A str-VALUED `.values()` iteration is not in the int-only value lane and MUST

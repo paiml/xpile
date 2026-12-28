@@ -38,7 +38,7 @@
 //! * the FULL boundary composition `distinct(src)` — dict param IN, set
 //!   build, set return OUT (PMAT-1309 + PMAT-1310 + this), called twice for
 //!   per-call-fresh builds;
-//! * a SCRAMBLED source (`discard` swap-into-hole + re-`add`) whose storage
+//! * a SCRAMBLED source (`discard` shift-down + re-`add`) whose storage
 //!   order provably diverges from CPython's — membership still matches;
 //! * growth of the destination past the 16-slot literal slack THROUGH the
 //!   desugared loop (25 inserts from empty: realloc + write-back mid-loop);
@@ -586,7 +586,7 @@ fn set_comprehension_over_hash_source_now_lowers() {
 /// the same source through live CPython. Headlines: `check_pipeline` (dict
 /// param IN, set build, set return OUT — the full boundary composition,
 /// twice for per-call freshness), `check_scrambled_src` (storage order
-/// provably diverged via a `discard` swap-into-hole; membership still
+/// provably diverged via a `discard` shift-down; membership still
 /// matches), `check_growth` (the destination relocates past the literal
 /// slack THROUGH the loop's write-back), `check_distinct_values` (duplicate
 /// elements collapse — the dedup that MAKES the insert order-independent),

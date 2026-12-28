@@ -14,12 +14,12 @@
 //!
 //! ```wat
 //! ;; del d[k]:
-//! ;;   call $__wasm_dict_pop_<k>   ;; swap-last-into-hole + count-- (in place)
+//! ;;   call $__wasm_dict_pop_<k>   ;; shift-down + count-- (in place)
 //! ;;   drop                        ;; the removed value nobody asked for
 //! ;; the helper's not-found tail is `unreachable` == CPython del d[missing] KeyError
 //! ```
 //!
-//! Removal shrinks the region IN PLACE (swap-last-into-hole), so — unlike
+//! Removal shrinks the region IN PLACE (shift-down), so — unlike
 //! `d[k] = v` / `d.setdefault` on a miss — the base pointer NEVER moves and there
 //! is NO local write-back. Deleting a MIDDLE entry moves the last entry into the
 //! hole (a real `memory.copy`); deleting the LAST-indexed entry is a no-op copy
@@ -32,7 +32,7 @@
 //! `d.get(k, -1)` and `len(d)`:
 //!
 //!   * delete-middle → the key is gone (`get == -1`), a bystander survives, AND
-//!     the swapped-in last entry is still readable (proof the swap-into-hole kept
+//!     the swapped-in last entry is still readable (proof the shift-down kept
 //!     it in the scan range).
 //!   * delete-last-indexed → the `$ea == $last` no-op-copy branch; key gone,
 //!     bystander survives.
@@ -197,7 +197,7 @@ fn probe_module() -> Module {
     module(
         "dict_del_item_witness",
         vec![
-            // ── delete a MIDDLE entry (key 2): swap-last-into-hole ───────────
+            // ── delete a MIDDLE entry (key 2): shift-down ───────────
             // the deleted key is gone
             func(
                 "del_mid_gone",
@@ -210,7 +210,7 @@ fn probe_module() -> Module {
                 vec![int_dict_let(), del(Expr::LitInt(2))],
                 get_or(Expr::LitInt(1), -1),
             ),
-            // the LAST entry (key 3) was swapped into the hole — still readable
+            // the later entry (key 3) moved down — still readable
             func(
                 "del_mid_swapped",
                 vec![int_dict_let(), del(Expr::LitInt(2))],
@@ -427,11 +427,11 @@ fn dict_del_item_lowers_and_carries_shape() {
     for helper in ["call $__wasm_dict_pop_i", "call $__wasm_dict_pop_s"] {
         assert!(wat.contains(helper), "missing pop call {helper}:\n{wat}");
     }
-    // The pop helper carries the swap-last-into-hole `memory.copy` + count-- and
+    // The pop helper carries the shift-down `memory.copy` + count-- and
     // the KeyError not-found trap.
     assert!(
         wat.contains("memory.copy") && wat.contains("unreachable"),
-        "the pop helper must carry the swap-into-hole copy + the KeyError trap:\n{wat}"
+        "the pop helper must carry the shift-down copy + the KeyError trap:\n{wat}"
     );
     // A `del` statement DROPS the removed value (it is a statement, not an expr).
     assert!(

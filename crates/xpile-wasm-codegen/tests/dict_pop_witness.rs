@@ -6,8 +6,8 @@
 //! absent key), `k in d` (`Expr::DictContains`), `d[k] = v` (`Stmt::DictSet`),
 //! and the total read `d.get(k, default)` (PMAT-1223, `Expr::DictGetOr`). This
 //! slice adds `d.pop(k[, default])` — a dict read that ALSO REMOVES the entry.
-//! The keyed helper scans for the key, captures its value, swaps the LAST entry
-//! into the hole, decrements the count, and returns the value:
+//! The keyed helper scans for the key, captures its value, moves the later entries
+//! down, decrements the count, and returns the value:
 //!
 //! ```wat
 //! ;; $__wasm_dict_pop_<k>(p, key) -> value; removes the entry; traps if absent
@@ -28,9 +28,9 @@
 //! position (the returned value). Removal-proof probes pop as a BARE STATEMENT
 //! (`Stmt::SideEffectCall`, its value dropped — the in-place mutation IS the
 //! point) then read the post-pop dict with the known-good `d.get(k, -1)` so the
-//! removal + swap-last-into-hole is observable as a single scalar:
+//! removal + shift-down is observable as a single scalar:
 //!
-//!   * pop-FIRST (index 0): the LAST entry is swapped into the hole — assert the
+//!   * pop-FIRST (index 0): the later entries move down — assert the
 //!     moved entry AND a bystander both still read back.
 //!   * pop-MIDDLE (index 1): same swap, from a middle hole.
 //!   * pop-LAST (index n-1): the `memory.copy` is a self-copy (no-op) — assert
@@ -172,7 +172,7 @@ fn probe_module() -> Module {
                 vec![int_dict_let(), pop_stmt(Expr::LitInt(2))],
                 get_or(Expr::LitInt(2), -1),
             ),
-            // pop FIRST key 1 (index 0): last entry (3,30) swaps into the hole
+            // pop FIRST key 1 (index 0): the later entries move down
             // → key 3 still reads back (the moved entry survives)
             func(
                 "pop_first_moved",
@@ -185,7 +185,7 @@ fn probe_module() -> Module {
                 vec![int_dict_let(), pop_stmt(Expr::LitInt(1))],
                 get_or(Expr::LitInt(2), -1),
             ),
-            // pop MIDDLE key 2 (index 1): last (3,30) swaps into the hole
+            // pop MIDDLE key 2 (index 1): (3,30) moves down
             // → key 3 still reads back
             func(
                 "pop_mid_moved",
@@ -338,10 +338,10 @@ fn dict_pop_lowers_and_carries_helper() {
     for helper in ["$__wasm_dict_pop_i", "$__wasm_dict_pop_s"] {
         assert!(wat.contains(helper), "missing helper {helper}:\n{wat}");
     }
-    // Removal is swap-last-into-hole: the helper uses memory.copy.
+    // Removal is shift-down: the helper uses memory.copy.
     assert!(
         wat.contains("memory.copy"),
-        "the pop helper must move the last entry into the hole via memory.copy:\n{wat}"
+        "the pop helper must move the later entries down via memory.copy:\n{wat}"
     );
     // The 2-arg total form gates the mutating pop with `has` under `if (result
     // i64)` — NOT a bare unconditional pop.
@@ -392,7 +392,7 @@ fn dict_pop_executes_in_wasm_and_matches_cpython() {
     eprintln!(
         "PMAT-1225: EXECUTED `d.pop(k[, default])` witness PASSED — pop returned \
          the stored value and REMOVED the entry (re-read == default), \
-         swap-last-into-hole kept every bystander + moved entry readable across \
+         shift-down kept every bystander + moved entry readable across \
          first/middle/last/double pops, absent-with-default did not mutate, and \
          the str-keyed path matched. All value-match CPython {PINS:?}."
     );

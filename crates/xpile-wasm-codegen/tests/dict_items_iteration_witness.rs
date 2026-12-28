@@ -18,10 +18,13 @@
 //!
 //! ## The order-safety contract (why this is NOT a silent miscompile)
 //!
+//! Since paiml/xpile#2127 a removal keeps the order, so this gate holds only in a
+//! module that uses a set. Elsewhere any body is accepted (`dict_order_witness.rs`).
+//!
 //! CPython ≥3.7 iterates `d.items()` in the dict's INSERTION order; xpile walks the
-//! bump-heap live-entry region in STORAGE order, and a `del d[k]` swaps the last
-//! entry into the hole — so storage order can DIVERGE from insertion order after a
-//! delete. The items iteration is gated by the SAME `set_iteration_body_order_safe`
+//! bump-heap live-entry region in STORAGE order, and a `del d[k]` moves the later
+//! entries down — so storage order stays CPython's insertion order after a
+//! delete. The items iteration is, beside a set, gated by the SAME `set_iteration_body_order_safe`
 //! under-approximation the set / bare-dict-key / keys-view / values lanes use: only
 //! an order-INDEPENDENT (commutative / associative) body over the `(k, v)` pair —
 //! `sum`, `count`, `product`, `xor`, the `if v < m: m = v` min/max idiom — is
@@ -53,6 +56,8 @@
 //! then assembles + runs the emitted WAT in WABT and value-matches the IDENTICAL
 //! source under `python3`. Gated on `wasm_runtime_available()` — a clean skip
 //! (still asserting the EMIT path lowers) without WABT.
+
+mod dict_order;
 
 use std::path::Path;
 use std::process::Command;
@@ -304,7 +309,7 @@ fn dict_items_negatives_sum_matches_cpython() {
 
 // ---------------------------------------------------------------------------
 // EXECUTED: items observed AFTER a `del` — storage order is scrambled
-// (swap-last-into-hole), but the commutative fold is invariant → == CPython.
+// (shift-down), but the commutative fold is invariant → == CPython.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -372,10 +377,12 @@ fn dict_items_outer_list_inner_nested_matches_cpython() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn order_dependent_items_over_key_refuses() {
+fn order_dependent_items_over_key_refuses_beside_a_set() {
     // `r = r * 10 + k` — a positional (Horner) fold; value depends on order.
     let src = "def go() -> int:\n    d: dict[int, int] = {50: 1, 3: 2, 27: 3}\n    r: int = 0\n    for k, v in d.items():\n        r = r * 10 + k\n    return r\n";
-    let err = emit(src).expect_err("an order-dependent items body (over key) must refuse");
+    dict_order::runs_as_python(src, "go");
+    let err = emit(&dict_order::with_a_set(src))
+        .expect_err("an order-dependent items body (over key) must refuse");
     assert!(
         err.contains("order-dependent") && err.contains("items"),
         "refusal should name the order-dependent items iteration, got: {err}"
@@ -383,9 +390,11 @@ fn order_dependent_items_over_key_refuses() {
 }
 
 #[test]
-fn order_dependent_items_over_value_refuses() {
+fn order_dependent_items_over_value_refuses_beside_a_set() {
     let src = "def go() -> int:\n    d: dict[int, int] = {50: 1, 3: 2, 27: 3}\n    r: int = 0\n    for k, v in d.items():\n        r = r * 10 + v\n    return r\n";
-    let err = emit(src).expect_err("an order-dependent items body (over value) must refuse");
+    dict_order::runs_as_python(src, "go");
+    let err = emit(&dict_order::with_a_set(src))
+        .expect_err("an order-dependent items body (over value) must refuse");
     assert!(
         err.contains("order-dependent") && err.contains("items"),
         "refusal should name the order-dependent items iteration, got: {err}"
@@ -393,24 +402,21 @@ fn order_dependent_items_over_value_refuses() {
 }
 
 #[test]
-fn dict_mutating_items_body_refuses() {
+fn dict_mutating_items_body_runs_as_python() {
     // Assigning into the dict during its own items iteration is not a whitelisted
     // (commutative) statement form → refuses.
     let src = "def go() -> int:\n    d: dict[int, int] = {1: 2, 3: 4}\n    total: int = 0\n    for k, v in d.items():\n        d[k] = v + 1\n        total = total + v\n    return total\n";
-    let err = emit(src).expect_err("a dict-mutating items body must refuse");
-    assert!(
-        err.contains("order-dependent") || err.contains("MUTATED"),
-        "refusal should reject the dict-mutating items iteration, got: {err}"
-    );
+    dict_order::runs_as_python(src, "go");
 }
 
 #[test]
-fn horner_mixed_op_spine_refuses() {
+fn horner_mixed_op_spine_refuses_beside_a_set() {
     // `total = (total + k) * v` — a MIXED-op spine (Horner): the accumulator's
     // spine is `+` but the outer op is `*`, so it is order-DEPENDENT. The
     // PMAT-1301 same-op fold-spine widening must NOT admit it.
     let src = "def go() -> int:\n    d: dict[int, int] = {2: 3, 4: 5}\n    total: int = 1\n    for k, v in d.items():\n        total = (total + k) * v\n    return total\n";
-    let err = emit(src).expect_err("a mixed-op Horner spine must refuse");
+    dict_order::runs_as_python(src, "go");
+    let err = emit(&dict_order::with_a_set(src)).expect_err("a mixed-op Horner spine must refuse");
     assert!(
         err.contains("order-dependent") && err.contains("items"),
         "refusal should reject the mixed-op items accumulation, got: {err}"

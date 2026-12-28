@@ -15,8 +15,7 @@
 //! flag idiom diverged the same way. Nothing was refused.
 //!
 //! A set has NO defined iteration order (CPython walks its hash table; the
-//! bump-heap walks storage order, and `discard` swaps the last entry into the
-//! hole), so xpile CANNOT match CPython's order without replicating the exact
+//! bump-heap walks storage order, and `discard` moves the later entries down), so xpile CANNOT match CPython's order without replicating the exact
 //! hash table. PMAT-1292 makes the claim TRUE by construction: a set-iteration
 //! body is emitted ONLY when it is a provably order-INDEPENDENT reduction
 //! (`set_iteration_body_order_safe`); an order-DEPENDENT body refuses with a

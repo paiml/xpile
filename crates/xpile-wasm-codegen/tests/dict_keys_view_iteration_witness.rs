@@ -19,10 +19,13 @@
 //!
 //! ## The order-safety contract (why this is NOT a silent miscompile)
 //!
+//! Since paiml/xpile#2127 a removal keeps the order, so this gate holds only in a
+//! module that uses a set. Elsewhere any body is accepted (`dict_order_witness.rs`).
+//!
 //! CPython ≥3.7 iterates `d.keys()` in the dict's INSERTION order; xpile walks the
-//! bump-heap live-entry region in STORAGE order, and a `del d[k]` swaps the last
-//! entry into the hole — so storage order can DIVERGE from insertion order after a
-//! delete. The keys view is gated by the SAME `set_iteration_body_order_safe`
+//! bump-heap live-entry region in STORAGE order, and a `del d[k]` moves the later
+//! entries down — so storage order stays CPython's insertion order after a
+//! delete. The keys view is, beside a set, gated by the SAME `set_iteration_body_order_safe`
 //! under-approximation the set / bare-dict-key / dict-value lanes use: only an
 //! order-INDEPENDENT (commutative / associative) body — `sum`, `count`, `product`,
 //! `xor`, the `if k < m: m = k` min/max idiom — is accepted; any order-DEPENDENT
@@ -46,6 +49,8 @@
 //! then assembles + runs the emitted WAT in WABT and value-matches the IDENTICAL
 //! source under `python3`. Gated on `wasm_runtime_available()` — a clean skip
 //! (still asserting the EMIT path lowers) without WABT.
+
+mod dict_order;
 
 use std::path::Path;
 use std::process::Command;
@@ -325,10 +330,12 @@ fn dict_keys_view_outer_list_inner_nested_matches_cpython() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn order_dependent_keys_view_iteration_refuses() {
+fn order_dependent_keys_view_iteration_refuses_beside_a_set() {
     // `r = r * 10 + k` — a positional fold; its value depends on iteration order.
     let src = "def go() -> int:\n    d: dict[int, int] = {50: 1, 3: 2, 27: 3}\n    r: int = 0\n    for k in d.keys():\n        r = r * 10 + k\n    return r\n";
-    let err = emit(src).expect_err("an order-dependent keys-view iteration must refuse");
+    dict_order::runs_as_python(src, "go");
+    let err = emit(&dict_order::with_a_set(src))
+        .expect_err("an order-dependent keys-view iteration must refuse");
     assert!(
         err.contains("order-dependent") && err.contains("keys"),
         "refusal should name the order-dependent keys-view iteration, got: {err}"

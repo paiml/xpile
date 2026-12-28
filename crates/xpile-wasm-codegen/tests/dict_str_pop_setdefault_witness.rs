@@ -14,7 +14,7 @@
 //! didn't exist. This slice is pure ROUTING and CLASSIFIER PARITY:
 //!
 //! * `d.pop(k)` in a string position = the SAME `$__wasm_dict_pop_<k>` call
-//!   (swap-last-into-hole + count--, in place, no write-back) wrapped
+//!   (shift-down + count--, in place, no write-back) wrapped
 //!   `i32.wrap_i64`; the 2-arg form gates the MUTATING pop on membership and
 //!   falls to the default STRING without mutating — exactly CPython.
 //! * `d.setdefault(k, default)` = insert-if-absent through the shared
