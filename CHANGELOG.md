@@ -7,7 +7,16 @@ meta-HIR and the trait surfaces.
 
 ## [Unreleased]
 
-Work merged after the `v0.1.619` tag is cut lands here.
+Work merged after the `v0.1.620` tag is cut lands here.
+
+### The `[0.1.620]` section is opened by the version bump (Refs #2125, PMAT-1496)
+
+- The commit that bumps the workspace to `0.1.620` moves the entries below under
+  a `## [0.1.620]` heading and opens this section above it.
+
+## [0.1.620] - 2026-12-28
+
+This release publishes 32 crates. `xpile-ruchy5-codegen` is new on crates.io.
 
 ### A Python name that starts with `__` is not hidden by a made-up one (Closes #2481)
 
@@ -52,15 +61,69 @@ Work merged after the `v0.1.619` tag is cut lands here.
   results that assign names and return one value; the book lists all of it.
 - Everything else in the source is refused by name, no file is written, and
   `xpile program comply --target ruchy5` refuses the same.
-- `--target rust` and `--target ruchy` do not change; both still have #2484.
+- `--target rust` and `--target ruchy` do not change.
 - No CI job gives the written samples to `ruchy` 5.20.0.
 
-### The `[0.1.619]` section is opened by the version bump (Refs #2124, PMAT-1496)
+### What still REFUSES
 
-- The release commit that bumps the workspace to `0.1.619` promotes the work
-  recorded below into a `## [0.1.619]` heading and opens this section above it,
-  so `changelog_freshness` and `changelog_release_membership_witness` both hold
-  before the tag exists (PMAT-1496).
+The main shapes; each refusal names itself when it happens.
+
+- **WASM:** the `emit_surface.refused` rows of
+  `contracts/compile-rust-to-wasm-v1.yaml`: tuples, `print`, lambdas, integers
+  outside i64, `list[str]`, nested lists and dict values, container struct
+  fields, `set[float]`, tuple dict keys, `str(float)`, `list(d)` in a module
+  that removes keys or builds a set, and `round` to digits.
+- **Ruchy 5:** everything but the small set above.
+- **Lean:** non-Python sources, division unless the divisor is a provably
+  non-zero literal, every `while` but a single one right before `return name`,
+  and among others `print`, `break`, early return and in-place mutation.
+- **Inputs:** Ruchy, Makefile and Dockerfile have no parser.
+- **Shell:** here-documents, `;&`, `;;&`, `case` nested in a loop or `if`, a
+  redirect or pipe after `done`, `fi` or `esac`, and a string that spans lines.
+  Some shell operators are accepted unmodelled (XPILE-SHELLPASS-001).
+- **C:** pointer-to-pointer, and `return` inside a `while` body.
+
+### What is NOT merge-blocking
+
+Only `gate` and `workspace-test` block a merge, as read with
+`gh api repos/paiml/xpile/rules/branches/main`. `docs`, `kani`, `lake-build`,
+`lean-models`, `license-scan`, `shader-validate` and `wasi` are advisory and run
+only nightly or on dispatch, so a pull request does not run them. The book build
+and the weekly `readme-shape` check block nothing, and the clean-room publish
+check runs only on dispatch or a `v*` tag. A branch need not be up to date to
+merge. `workspace-test` installs no ruchy or Lean toolchain, so witnesses that
+need one skip there.
+
+### Known divergences
+
+Items 1-5, 8 and 9 are behavioural; 6 and 7 are metric. The behavioural items were
+run again on 2026-12-28.
+
+**1. WASM: `abs` and `<<` can wrap.** In WASM `+`, `-`, `*` and unary `-` trap on i64 overflow, but
+`abs(i64::MIN)` silently returns `i64::MIN`, and `<<` by less than 64 wraps:
+`1 << 63` gives `i64::MIN`, where CPython gives `9223372036854775808`.
+
+**2. A loop that never runs.** In Rust output, a loop that never runs can print a default value where
+CPython raises `UnboundLocalError`.
+
+**3. Mixed lists print as floats.** In Rust output, `xs: list[float] = [1, 2.5]` prints `[1.0, 2.5]`; CPython prints `[1, 2.5]`.
+
+**4. Set order.** Set iteration follows insertion order, not CPython's hash order.
+
+**5. A function as a value.** In Rust output, `f = g` with a function `g` is accepted, and `rustc` rejects the result.
+
+**6. Quorum totals.** Do not read a quorum total as that many contracts executed: only
+`C-COMPILE-RUST-TO-WASM` and `C-WASM-HEAP` are heavily executed. Run
+`xpile quorum` for the rows.
+
+**7. Witness floors.** Witness floors are lower bounds, not coverage. Derive them with
+`cargo test -p xpile --test witness_floor -- --nocapture`.
+
+**8. C integer widths.** In the C lane, an `int` parameter widens to `i64` in a `long` function
+and becomes `u32` in an `unsigned` one, where a negative argument cannot be passed.
+
+**9. Lean: recursion without a proof.** A recursive function such as `factorial` is written at exit 0, and
+Lean rejects it, because it cannot show that the function terminates.
 
 ## [0.1.619] - 2026-12-26
 

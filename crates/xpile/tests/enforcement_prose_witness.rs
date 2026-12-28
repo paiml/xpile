@@ -516,12 +516,13 @@ fn the_attribution_screen_fires_and_spares_the_honest_forms() {
         "the screen fires on a correct per-ruleset attribution: {per_ruleset:?}"
     );
 
-    // The `[Unreleased]` scoper actually finds something to read.
+    // The `[Unreleased]` scoper reads up to the end of a released section, which
+    // closes with this heading. A size cannot say so: a release can be small.
     let raw = std::fs::read_to_string(workspace_root().join("CHANGELOG.md"))
         .expect("CHANGELOG.md is readable");
     let scoped = present_tense_surface("CHANGELOG.md", &raw);
     assert!(
-        scoped.len() > 20_000 && scoped.len() < raw.len(),
+        scoped.contains("\n### Known divergences\n") && scoped.len() < raw.len(),
         "the [Unreleased] scoper is degenerate: {} of {} bytes",
         scoped.len(),
         raw.len()

@@ -130,7 +130,7 @@ checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
 
 [[package]]
 name = "bashrs-backend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-backend",
  "xpile-contracts",
@@ -139,7 +139,7 @@ dependencies = [
 
 [[package]]
 name = "bashrs-frontend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-frontend",
  "xpile-meta-hir",
@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "decy-frontend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-frontend",
  "xpile-meta-hir",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "depyler-frontend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "rustpython-ast",
  "rustpython-parser",
@@ -548,7 +548,7 @@ checksum = "507460a910eb7b32ee961886ff48539633b788a36b65692b95f225b844c82553"
 
 [[package]]
 name = "latex-contract-frontend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-contract-frontend",
  "xpile-contracts",
@@ -974,7 +974,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "ruchy-frontend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-frontend",
  "xpile-meta-hir",
@@ -1627,7 +1627,7 @@ dependencies = [
 
 [[package]]
 name = "xpile"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "anyhow",
  "bashrs-frontend",
@@ -1657,7 +1657,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-agent"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "thiserror 1.0.69",
  "xpile-frontend",
@@ -1667,7 +1667,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-backend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "serde",
  "serde_json",
@@ -1678,7 +1678,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-bigint"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "num-bigint",
  "num-integer",
@@ -1687,7 +1687,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-contract-backend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-contract-frontend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -1705,7 +1705,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-contracts"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "aprender-contracts",
  "serde",
@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-core"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "anyhow",
  "bashrs-backend",
@@ -1749,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-ffi-manifest"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "serde",
  "xpile-meta-hir",
@@ -1757,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-forjar-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "serde",
  "serde_yaml",
@@ -1768,7 +1768,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-frontend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "thiserror 1.0.69",
  "xpile-meta-hir",
@@ -1776,7 +1776,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-latex-contract-backend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-contract-backend",
  "xpile-contracts",
@@ -1784,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-lean-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "thiserror 1.0.69",
  "xpile-backend",
@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-lean-contract-backend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-contract-backend",
  "xpile-contracts",
@@ -1801,7 +1801,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-llm"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "hex",
  "serde",
@@ -1811,7 +1811,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-mcp"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "anyhow",
  "xpile-agent",
@@ -1819,14 +1819,14 @@ dependencies = [
 
 [[package]]
 name = "xpile-meta-hir"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "xpile-oracle"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "serde",
  "serde_json",
@@ -1835,7 +1835,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-ptx-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-backend",
  "xpile-contracts",
@@ -1844,7 +1844,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-ruchy-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "thiserror 1.0.69",
  "xpile-backend",
@@ -1853,14 +1853,14 @@ dependencies = [
 
 [[package]]
 name = "xpile-ruchy5-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-meta-hir",
 ]
 
 [[package]]
 name = "xpile-rust-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "thiserror 1.0.69",
  "xpile-backend",
@@ -1869,7 +1869,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-spirv-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "bytemuck",
  "naga",
@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-wasm-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "decy-frontend",
  "depyler-frontend",
@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-wasm-frontend"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "xpile-backend",
  "xpile-frontend",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "xpile-wgsl-codegen"
-version = "0.1.619"
+version = "0.1.620"
 dependencies = [
  "bytemuck",
  "naga",
