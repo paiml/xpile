@@ -342,13 +342,10 @@ fn released_binary_matches_the_known_answer() {
 
     let mut result = check_answers(&known_answer(), &python, &xpile);
     for (name, now, source) in GONE {
-        if let Err(e) = result
-            .is_ok()
-            .then(|| gone(&bin, &scratch, now, source))
-            .unwrap_or(Ok(()))
-        {
-            result = Err(format!("{name}: {e}"));
+        if result.is_err() {
+            break;
         }
+        result = gone(&bin, &scratch, now, source).map_err(|e| format!("{name}: {e}"));
     }
     let _ = fs::remove_dir_all(&scratch);
     if let Err(e) = result {
