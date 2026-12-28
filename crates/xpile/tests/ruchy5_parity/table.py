@@ -1,8 +1,12 @@
 """Runs each program of a file under CPython and prints one line for each call:
 the program, the function, the types, the arguments for CPython, Rust and
-Ruchy 5, and the result. `stop` is any exception."""
+Ruchy 5, and the result. `stop` is any exception, `past` is any int step whose
+value is outside 64 bits.
+
+    table.py <programs> <seed> <random calls of each program>"""
 
 import itertools
+import random
 import re
 import struct
 import sys
@@ -16,6 +20,48 @@ VALUES = {
     "FLOAT": [0.0, -0.0, 1.0, 0.1, -2.5, 7.3, 2.0**53, 1e308, 5e-324, INF, -INF, NAN],
     "BOOL": [False, True],
 }
+
+
+def any_value(kind):
+    """An edge value or one of a random size; a float is also one of any bits."""
+    way = random.randrange(4)
+    if kind == "BOOL" or way == 0:
+        return random.choice(VALUES[kind])
+    if kind == "INT":
+        size = 4 if way == 1 else random.randint(1, 63)
+        v = random.getrandbits(size)
+        return random.choice([v, -v])
+    if way == 1:
+        return random.randint(-1000, 1000) / 10
+    return struct.unpack(">d", random.getrandbits(64).to_bytes(8, "big"))[0]
+
+
+class Past(Exception):
+    pass
+
+
+class Int(int):
+    """An int that raises `Past` when a step of the program leaves 64 bits."""
+
+
+def followed(name):
+    step = getattr(int, name)
+
+    def method(*args):
+        v = step(*args)
+        if type(v) is not int:
+            return v
+        if not MIN <= v <= MAX:
+            raise Past
+        return Int(v)
+
+    return method
+
+
+for step in ["add", "sub", "mul", "neg", "abs", "floordiv", "mod"]:
+    for name in [f"__{step}__", f"__r{step}__"]:
+        if hasattr(int, name):
+            setattr(Int, name, followed(name))
 
 
 def rust(v):
@@ -39,10 +85,22 @@ def text(v):
     if isinstance(v, bool):
         return str(v).lower()
     if isinstance(v, int):
-        return str(v) if MIN <= v <= MAX else "past 64 bits"
+        return str(int(v))
     return "nan" if v != v else struct.pack(">d", v).hex()
 
 
+def result_of(function, args, ret):
+    args = [Int(v) if type(v) is int else v for v in args]
+    try:
+        result = function(*args)
+        return text(float(result) if ret == "float" else result)
+    except ArithmeticError:
+        return "stop"
+    except Past:
+        return "past"
+
+
+random.seed(int(sys.argv[2]))
 blocks = open(sys.argv[1]).read().split("---\n")
 for number, source in enumerate(blocks):
     env = {}
@@ -50,12 +108,10 @@ for number, source in enumerate(blocks):
     name, params, ret = re.findall(r"^def (\w+)\((.*)\) -> (.*):$", source, re.M)[-1]
     kinds = re.search(r"^# with (.*)$", source, re.M)[1].split()
     types = [p.split(": ")[1] for p in params.split(", ")]
-    for args in itertools.product(*(VALUES[k] for k in kinds)):
-        try:
-            result = env[name](*args)
-            result = text(float(result) if ret == "float" else result)
-        except ArithmeticError:
-            result = "stop"
+    calls = list(itertools.product(*(VALUES[k] for k in kinds)))
+    calls += [[any_value(k) for k in kinds] for _ in range(int(sys.argv[3]))]
+    for args in calls:
+        result = result_of(env[name], args, ret)
         columns = [str(number), name, ret, "|".join(types), ", ".join(map(repr, args))]
         columns += ["|".join(map(rust, args)), " ".join(map(ruchy, args)), result]
         print("\t".join(columns))

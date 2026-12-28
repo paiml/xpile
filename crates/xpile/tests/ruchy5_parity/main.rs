@@ -1,13 +1,15 @@
 //! One source, four answers: each program of `programs.py` runs under CPython,
 //! as the Rust that xpile writes, and as the Ruchy 5 that xpile writes, both in
 //! Ruchy's interpreter and as the Rust that Ruchy makes of it. The arguments are
-//! the edge values of `table.py`. The answers are equal by bits, except for the
-//! calls in `known.txt`, and that list is exact in both directions.
+//! the edge values of `table.py` and random ones. The answers are equal by bits.
 //!
-//! An int result outside 64 bits is no difference when all three programs stop.
+//! The one known difference is on the written list in
+//! `book/src/reference/ruchy5.md`: when an int step leaves 64 bits, CPython goes
+//! on and the other three stop. `table.py` follows each step, so such a call is
+//! known by its cause, and one of the three that does not stop is an error too.
 //!
 //! `XPILE_RUCHY5=<ruchy> cargo test -p xpile --test ruchy5_parity -- --ignored`
-//! `XPILE_PARITY_WRITE=1` writes the list again; read the diff.
+//! prints the seed; `XPILE_SEED=<seed>` runs the same arguments again.
 
 #[allow(dead_code)]
 #[path = "../ruchy5_support/mod.rs"]
@@ -19,7 +21,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const STOP: &str = "stop";
-const PAST: &str = "past 64 bits";
+const PAST: &str = "past";
+const RANDOM_CALLS: &str = "200";
 
 /// One call of the table.
 #[derive(Clone)]
@@ -55,6 +58,15 @@ fn data(name: &str) -> PathBuf {
     Path::new(TESTS).join("ruchy5_parity").join(name)
 }
 
+/// From `XPILE_SEED`, or a new one for each run.
+fn seed() -> u64 {
+    let now = std::time::UNIX_EPOCH.elapsed().expect("a clock");
+    let given = std::env::var("XPILE_SEED").ok();
+    given.map_or(now.as_nanos() as u64, |s| {
+        s.parse().expect("XPILE_SEED is a number")
+    })
+}
+
 fn run(program: &mut Command) -> String {
     let out = program.output().expect("the program starts");
     let errors = String::from_utf8_lossy(&out.stderr);
@@ -83,10 +95,13 @@ struct Lanes {
 }
 
 impl Lanes {
-    fn new(ruchy: &Path, dir: &Path) -> Lanes {
+    fn new(ruchy: &Path, dir: &Path, seed: u64) -> Lanes {
         let programs = std::fs::read_to_string(data("programs.py")).expect("programs");
         let mut python = Command::new("python3");
-        let table = run(python.arg(data("table.py")).arg(data("programs.py")));
+        let table = run(python
+            .arg(data("table.py"))
+            .arg(data("programs.py"))
+            .args([&seed.to_string(), RANDOM_CALLS]));
         let mut lanes = Lanes {
             calls: table.lines().map(call).collect(),
             rust: Vec::new(),
@@ -270,9 +285,10 @@ impl Lanes {
     }
 }
 
-/// The line of `known.txt` for a call without one answer.
+/// Names a call without one answer. Where a step leaves 64 bits all three stop.
 fn difference(c: &Call, got: [&str; 3]) -> Option<String> {
-    let same = |got: &&str| **got == c.want || (c.want == PAST && **got == *STOP);
+    let want = if c.want == PAST { STOP } else { &c.want };
+    let same = |got: &&str| **got == *want;
     let line = || {
         let [rust, run, compiled] = got;
         let (function, python, want) = (&c.function, &c.python, &c.want);
@@ -284,35 +300,32 @@ fn difference(c: &Call, got: [&str; 3]) -> Option<String> {
 #[test]
 #[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn cpython_rust_and_ruchy_give_one_answer() {
-    let (ruchy, dir) = (ruchy5(), scratch("ruchy5-parity"));
-    let lanes = Lanes::new(&ruchy, &dir);
+    let (ruchy, dir, seed) = (ruchy5(), scratch("ruchy5-parity"), seed());
+    println!("XPILE_SEED={seed}");
+    let lanes = Lanes::new(&ruchy, &dir, seed);
     let found = lanes.differences(&ruchy, &dir);
+    let past = lanes.calls.iter().filter(|c| c.want == PAST).count();
     println!(
-        "parity: programs {}, calls {}, different {}",
+        "parity: programs {}, calls {}, past 64 bits {past}, other differences {}",
         lanes.rust.len(),
         lanes.calls.len(),
         found.len()
     );
-    let list = std::fs::read_to_string(data("known.txt")).expect("known.txt");
-    let (notes, known): (Vec<&str>, Vec<&str>) = list.lines().partition(|l| l.starts_with('#'));
-    if std::env::var_os("XPILE_PARITY_WRITE").is_some() {
-        let text = [notes.join("\n"), found.join("\n")].join("\n") + "\n";
-        std::fs::write(data("known.txt"), text).expect("write the list");
-        return;
-    }
-    let new: Vec<_> = found
-        .iter()
-        .filter(|f| !known.contains(&f.as_str()))
-        .collect();
-    let gone: Vec<_> = known
-        .iter()
-        .filter(|k| !found.iter().any(|f| f == *k))
-        .collect();
-    assert!(new.is_empty(), "not in known.txt: {new:#?}");
-    assert!(
-        gone.is_empty(),
-        "in known.txt, but no difference: {gone:#?}"
-    );
+    assert!(found.is_empty(), "XPILE_SEED={seed}: {found:#?}");
+    assert!(past > 0, "the known difference is not met");
+}
+
+/// The rule for `past` above is the whole written list: a second row needs a
+/// second rule here.
+#[test]
+fn the_written_list_has_the_one_known_difference() {
+    let file = format!("{TESTS}/../../../book/src/reference/ruchy5.md");
+    let page = std::fs::read_to_string(file).expect("the page");
+    let list = page.split_once("## Known differences").expect("the list").1;
+    let list = list.split("\n## ").next().unwrap_or_default();
+    let rows: Vec<&str> = list.lines().filter(|l| l.starts_with("- ")).collect();
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert!(rows[0].contains("outside 64 bits"), "{rows:#?}");
 }
 
 /// The comparison sees a wrong rounding, a dropped overflow check and a swapped
@@ -321,7 +334,7 @@ fn cpython_rust_and_ruchy_give_one_answer() {
 #[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn planted_faults_are_differences() {
     let (ruchy, dir) = (ruchy5(), scratch("ruchy5-parity-planted"));
-    let lanes = Lanes::new(&ruchy, &dir);
+    let lanes = Lanes::new(&ruchy, &dir, 1);
     let wrong = |lane: &str, function: &str, from: &str, to: &str| {
         let calls: Vec<Call> = lanes
             .calls

@@ -23,10 +23,11 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### One answer from CPython, xpile's Rust and Ruchy 5 (Refs #2494)
 
-- `ruchy5_parity` runs 34 programs on edge values, 3,230 calls, under CPython, as
-  xpile's Rust, in Ruchy's interpreter and as the Rust that Ruchy compiles to.
-  Answers are equal by bits, or the call is in `known.txt`, which is exact in both
-  directions. Its 24 calls are all steps that leave 64 bits.
+- `ruchy5_parity` runs 34 programs under CPython, as xpile's Rust, in Ruchy's
+  interpreter and as the Rust that Ruchy compiles to: 3,230 calls on edge values
+  and 6,800 on random ones. It prints the seed, and `XPILE_SEED` runs it again.
+- Answers are equal by bits. The written list of known differences has one row:
+  when an int step leaves 64 bits, CPython goes on and the other three stop.
 - A planted wrong rounding, dropped overflow check or swapped operand turns it red.
 - `workspace-test` installs Ruchy 5.21.0 (was 5.20.0, by hand) and runs this and
   the other tests that need it. Its new words are refused as names.

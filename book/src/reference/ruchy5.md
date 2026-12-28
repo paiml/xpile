@@ -9,6 +9,14 @@ and runs every row, so a row cannot be wrong for long.
   the message. A line break in a cell is a line break in the program.
 - "stops" means that the program ends with an error and gives no number.
 
+## Known differences
+
+CPython, xpile's Rust, and Ruchy 5 interpreted or compiled give one answer, equal
+by bits. `crates/xpile/tests/ruchy5_parity/` runs all four on edge values and on
+random ones, and any difference that is not on this list turns it red:
+
+- An int step whose value is outside 64 bits: CPython goes on, the other three stop.
+
 ## Written
 
 | Signature | Python | Ruchy 5 | Notes |
