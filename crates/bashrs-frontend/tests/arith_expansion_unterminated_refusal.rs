@@ -132,15 +132,32 @@ fn pipe_after_arithmetic_expansion_still_splits_the_line() {
 }
 
 #[test]
-fn quoted_or_commented_opener_does_not_hide_a_pipe() {
-    for source in [
-        "echo '$((' | cat '))'\n",
-        "echo \"$((\" | cat \"))\"\n",
-        "echo # $(( | cat ))\n",
-    ] {
-        assert!(
-            matches!(lower_one(source), Stmt::Pipeline { ref stages } if stages.len() == 2),
-            "two stages for {source:?}"
-        );
-    }
+fn quoted_opener_does_not_hide_a_pipe() {
+    let source = "echo '$((' | cat '))'\n";
+    assert!(
+        matches!(lower_one(source), Stmt::Pipeline { ref stages } if stages.len() == 2),
+        "two stages for {source:?}"
+    );
+}
+
+#[test]
+fn opener_in_double_quotes_runs_to_its_closer() {
+    // `sh` reads the `$((` inside `"…"` too, up to the `))`: one string, and
+    // no pipeline.
+    let word = "$((\" | cat \"))";
+    let stmt = lower_one(&format!("echo \"{word}\"\n"));
+    assert!(
+        matches!(&stmt, Stmt::Cmd { args, .. }
+            if matches!(args.as_slice(), [Expr::QuotedString { content, .. }] if content == word)),
+        "{stmt:?}"
+    );
+}
+
+#[test]
+fn commented_pipe_does_not_split_the_line() {
+    let bare = Stmt::Cmd {
+        program: "echo".to_string(),
+        args: vec![],
+    };
+    assert_eq!(lower_one("echo # $(( | cat ))\n"), bare);
 }

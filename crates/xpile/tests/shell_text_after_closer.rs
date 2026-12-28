@@ -52,13 +52,19 @@ cases! { "trailing content";
     nested_redirect: "for i in 1; do\n  if true; then :; fi>f\ndone\n",
     second_block_redirect: "if true; then :; fi; for i in 1; do :; done >f\n",
 }
-cases! { "inside a word";
-    escaped_then_hash: "case a in a) echo a\\;#b; echo NO ;; esac\n",
-    escaped_then_blank: "case a in a) echo x\\;# ; echo LOST ;; esac\n",
-    escaped_in_loop: "for i in 1; do echo x\\;# ; echo LOST\ndone\n",
-    braced_in_loop: "for i in 1; do echo ${x:-;#}; echo LOST\ndone\n",
-    escaped_brace: "for i in 1; do echo ${x:-\\};y}; echo LOST\ndone\n",
+cases! { "";
+    escaped_then_hash: "case a in a) echo a\\;#b; echo YES ;; esac\n",
+    escaped_then_blank: "case a in a) echo x\\;# ; echo YES ;; esac\n",
+    escaped_in_loop: "for i in 1; do echo x\\;# ; echo YES\ndone\n",
+    braced_in_loop: "for i in 1; do echo ${x:-;#}; echo YES\ndone\n",
+    escaped_brace: "for i in 1; do echo ${x:-\\};y}; echo YES\ndone\n",
+    after_esac: "case a in a) :;; esac; echo x\n",
+    two_cases: "case a in a) echo 1 ;; esac; case b in b) echo 2 ;; esac\n",
+    commented_closer: "for i in 1; do echo $i # x; done; for j in 1; do echo NO\ndone\n",
+    glued_comment: "for i in 1; do echo $i;# x; done; for j in 1; do echo NO\ndone\n",
 }
-cases! { "`esac` terminator"; after_esac: "case a in a) :;; esac; echo x\n", }
+cases! { "trailing content";
+    esac_pipe: "case a in a) echo x ;; esac | cat\n",
+    esac_redirect: "case a in a) echo x ;; esac >f\n",
+}
 cases! { "cannot follow"; empty_command: "for i in 1; do :; done;; echo x\n", }
-cases! { "inside a comment"; commented_closer: "for i in 1; do echo $i # x; done; for j in 1; do echo NO\ndone\n", glued_comment: "for i in 1; do echo $i;# x; done; for j in 1; do echo NO\ndone\n", }

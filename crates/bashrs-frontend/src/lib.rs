@@ -38,9 +38,9 @@ mod block;
 mod case;
 mod flat;
 mod keywords;
+mod lex;
 mod pipes;
 mod segments;
-mod splice;
 mod tokenizer;
 mod words;
 
@@ -48,7 +48,8 @@ use crate::block::parse_block;
 use crate::case::parse_case;
 use crate::flat::lower_flat_line;
 use crate::keywords::{control_flow_keyword, first_word};
-use crate::splice::splice_line_continuations;
+use crate::lex::{logical_source, trim_blanks};
+use crate::segments::after_closer;
 #[cfg(test)]
 use crate::{
     pipes::line_has_unambiguous_pipe,
@@ -168,8 +169,13 @@ fn lower_line_at(
     // is parsed here rather than through the segment machinery;
     // a `case` nested in a loop/if body is refused downstream.
     if first_word(line) == "case" {
-        let (case_stmt, next) = parse_case(trimmed_lines, i)?;
-        return Ok((Some(case_stmt), next));
+        let text = trimmed_lines[i..].join("\n");
+        let (case_stmt, end) = parse_case(&text)?;
+        let close_line = i + text[..end].matches('\n').count();
+        let line = trimmed_lines[close_line];
+        let after = text[end..].split('\n').next().unwrap_or("");
+        trimmed_lines[close_line] = after_esac(line, after)?;
+        return Ok((Some(case_stmt), close_line));
     }
     // PMAT-989: REFUSE the remaining shell control-flow (`case`,
     // and any stray `do`/`done`/`then`/`elif`/`else`/`fi`/`esac`
@@ -189,6 +195,19 @@ fn lower_line_at(
     }
     // Flat (non-control-flow) command line.
     Ok((lower_flat_line(line)?, i + 1))
+}
+
+/// The text to lower next on `line`, which ends in `after`, the text behind an
+/// `esac`.
+fn after_esac<'a>(line: &'a str, after: &str) -> Result<&'a str, FrontendError> {
+    if !trim_blanks(after).is_empty() && !trim_blanks(after).starts_with(';') {
+        return Err(FrontendError::Parse(format!(
+            "bashrs-frontend: `esac` has trailing content `{}` (redirects / chained commands \
+             after `esac` are not supported); refusing rather than dropping it",
+            trim_blanks(after)
+        )));
+    }
+    after_closer(line, &line[..line.len() - after.len()])
 }
 
 /// Wrap the statements of the script at `path` in its `Module`.
@@ -297,28 +316,13 @@ impl Frontend for BashrsFrontend {
 
     fn parse_and_lower(&self, path: &Path, source: &str) -> Result<Module, FrontendError> {
         refuse_build_driver_dialect(path)?;
-        // PMAT-039: minimum-viable Layer B parser. Each non-empty,
-        // non-comment line is split by whitespace; the first token
-        // becomes `Stmt::Cmd::program`, the rest become
-        // `Stmt::Cmd::args`. This is intentionally NOT a real shell
-        // parser — no quoting, no variables, no command substitution,
-        // no pipes / redirections / loops. The point is to demonstrate
-        // the Layer B IR carries shell semantics end-to-end; the real
-        // parser (with the full bashrs corpus and ShellCheck-compatible
-        // verifier) folds in at v0.2.0.
-        //
-        // Shebang lines (`#!/...`) are skipped — they're meta, not a
-        // shell statement to execute. Per-line `#` comments are also
-        // skipped. Inline `#` comments (e.g., `echo hi  # noisy`) are
-        // NOT supported yet — the args would include the `#` token.
-        //
-        // PMAT-086: POSIX backslash-newline line continuation is
-        // handled BEFORE `.lines()` splitting. The splicing happens
-        // at the source level, so a multi-line command like
+        // Comments are dropped and backslash-newline continuations are
+        // joined (PMAT-086) in one pass over the source, BEFORE it is
+        // split into lines, so a multi-line command like
         //     echo \
         //       foo bar
         // is treated as a single logical line `echo foo bar`.
-        let spliced = splice_line_continuations(source);
+        let spliced = logical_source(source)?;
         // PMAT-1268/1276/1281: the TOP level stays line-based (so a
         // top-level `;` keeps its pre-1281 literal-passthrough
         // behaviour and quoted `;` / `$(…)` are unaffected). A
@@ -326,7 +330,7 @@ impl Frontend for BashrsFrontend {
         // collects the loop region and parses it — including
         // arbitrarily NESTED loops — via the recursive segment parser,
         // returning the LINE index just past the matching `done`.
-        let trimmed_lines: Vec<&str> = spliced.lines().map(str::trim).collect();
+        let trimmed_lines: Vec<&str> = spliced.split('\n').map(trim_blanks).collect();
         let stmts = lower_lines(&trimmed_lines)?;
         Ok(module_of(path, stmts))
     }
@@ -1136,7 +1140,8 @@ clean:
     }
 
     #[test]
-    fn splice_line_continuations_handles_pmat_086_cases() {
+    fn logical_source_joins_continuations_pmat_086() {
+        let logical = |s: &str| logical_source(s).expect(s);
         // PMAT-086: backslash-newline splicing semantics.
         //
         // Simple continuation: `\<newline>` removes both, joining
@@ -1144,38 +1149,30 @@ clean:
         // on the next line becomes whitespace within the joined
         // logical line (the bashrs tokenizer's whitespace-aware
         // splitting then re-separates the tokens).
-        assert_eq!(splice_line_continuations("foo \\\nbar"), "foo bar");
-        assert_eq!(splice_line_continuations("foo \\\n  bar"), "foo   bar");
-        assert_eq!(
-            splice_line_continuations("echo \\\n  one \\\n  two\n"),
-            "echo   one   two\n"
-        );
+        assert_eq!(logical("foo \\\nbar"), "foo bar");
+        assert_eq!(logical("foo \\\n  bar"), "foo   bar");
+        assert_eq!(logical("echo \\\n  one \\\n  two\n"), "echo   one   two\n");
 
         // Even run of backslashes before newline = all literal, no
         // continuation. `\\<newline>` = literal-backslash followed
         // by newline-ending-the-line.
-        assert_eq!(
-            splice_line_continuations("printf foo\\\\\n"),
-            "printf foo\\\\\n"
-        );
+        assert_eq!(logical("printf foo\\\\\n"), "printf foo\\\\\n");
 
         // Odd run > 1: `\\\<newline>` = literal-backslash + line
         // continuation. The first backslash is kept (it's an
         // escaped-backslash literal); the second is the continuation
         // marker (dropped along with the newline).
-        assert_eq!(splice_line_continuations("foo\\\\\\\nbar"), "foo\\\\bar");
+        assert_eq!(logical("foo\\\\\\\nbar"), "foo\\\\bar");
 
-        // No newline after backslash = backslash is literal.
-        assert_eq!(splice_line_continuations("foo \\ bar"), "foo \\ bar");
-        assert_eq!(splice_line_continuations("trailing\\"), "trailing\\");
+        // No newline after backslash = no continuation. At the end of the
+        // input the shell reads a literal backslash, which is spelled `\\`.
+        assert_eq!(logical("foo \\ bar"), "foo \\ bar");
+        assert_eq!(logical("trailing\\"), "trailing\\\\");
 
         // No backslash = pass-through.
-        assert_eq!(splice_line_continuations(""), "");
-        assert_eq!(splice_line_continuations("plain text\n"), "plain text\n");
-        assert_eq!(
-            splice_line_continuations("multi\nline\nplain"),
-            "multi\nline\nplain"
-        );
+        assert_eq!(logical(""), "");
+        assert_eq!(logical("plain text\n"), "plain text\n");
+        assert_eq!(logical("multi\nline\nplain"), "multi\nline\nplain");
     }
 
     #[test]

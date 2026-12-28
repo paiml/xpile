@@ -1,6 +1,8 @@
 //! Command-position words: the shell control-flow keywords and the
 //! checks that look for them.
 
+use crate::lex::{is_blank, split_code};
+
 /// PMAT-989: POSIX shell control-flow keywords. A line that opens,
 /// closes, or chains a compound command — loops (`for`/`while`/
 /// `until`/`do`/`done`), conditionals (`if`/`then`/`elif`/`else`/
@@ -50,8 +52,8 @@ pub(crate) fn control_flow_keyword(line: &str) -> Option<&'static str> {
     // following a `;`, `&`, or `|` separator. The first whole word
     // of any such segment being a control-flow keyword means the
     // line participates in a compound command.
-    for segment in line.split([';', '&', '|']) {
-        let first_word = segment.split_whitespace().next().unwrap_or("");
+    for segment in split_code(line, &[';', '&', '|']) {
+        let first_word = first_word(segment);
         if let Some(kw) = CONTROL_FLOW_KEYWORDS.iter().find(|kw| **kw == first_word) {
             return Some(kw);
         }
@@ -63,5 +65,5 @@ pub(crate) fn control_flow_keyword(line: &str) -> Option<&'static str> {
 /// or `""` if the line is blank. Used for command-position keyword
 /// checks (`for` / `do` / `done`).
 pub(crate) fn first_word(s: &str) -> &str {
-    s.split_whitespace().next().unwrap_or("")
+    s.split(is_blank).find(|w| !w.is_empty()).unwrap_or("")
 }

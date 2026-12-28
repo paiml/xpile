@@ -1,76 +1,20 @@
 //! Where the pipeline `|` characters of a line are.
 
-/// Byte offsets of the `|` characters that can separate pipeline
-/// stages: every `|` except those inside a closed `$((...))`, where it
-/// is the arithmetic bitwise or logical OR. Quoted text and comments
-/// never open an expansion; their pipes are still reported.
+use crate::lex::code_chars;
+
+/// Byte offsets of the `|` characters that can separate pipeline stages: those
+/// outside quotes and expansions, except the `|` of the redirection `>|`.
 pub(crate) fn pipe_offsets(line: &str) -> Vec<usize> {
     let mut offsets = Vec::new();
-    let mut quote: Option<char> = None;
-    let mut comment = false;
-    let mut escaped = false;
-    let mut prev = ' ';
-    let mut skip_to = 0;
-    for (i, c) in line.char_indices() {
-        if i < skip_to {
-            continue;
-        }
-        if c == '|' {
+    let mut prev = None;
+    for (i, c) in code_chars(line) {
+        let clobber = i > 0 && prev == Some((i - 1, '>'));
+        if c == '|' && !clobber {
             offsets.push(i);
         }
-        if let Some(q) = quote {
-            quote = quote_after(q, c, &mut escaped);
-        } else if !comment {
-            match c {
-                '\'' | '"' | '`' => quote = Some(c),
-                '#' if opens_comment_after(prev) => comment = true,
-                '$' => skip_to = i + closed_arithmetic_len(&line[i..]),
-                _ => {}
-            }
-        }
-        prev = c;
+        prev = Some((i, c));
     }
     offsets
-}
-
-/// The quote still open after reading `c` inside the quote `q`. A `\`
-/// escapes the next character inside `"…"` only.
-fn quote_after(q: char, c: char, escaped: &mut bool) -> Option<char> {
-    if *escaped {
-        *escaped = false;
-    } else if c == '\\' && q == '"' {
-        *escaped = true;
-    } else if c == q {
-        return None;
-    }
-    Some(q)
-}
-
-/// Whether a `#` that follows `prev` starts a comment.
-fn opens_comment_after(prev: char) -> bool {
-    prev.is_whitespace() || matches!(prev, '|' | '\'' | '"' | '`')
-}
-
-/// Byte length of the closed `$((...))` at the start of `text`, or 0 if
-/// there is none (other text, still open, or a split closing `))`).
-fn closed_arithmetic_len(text: &str) -> usize {
-    if !text.starts_with("$((") {
-        return 0;
-    }
-    let mut depth: usize = 0;
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return if text[..=i].ends_with("))") { i + 1 } else { 0 };
-                }
-            }
-            _ => {}
-        }
-    }
-    0
 }
 
 /// PMAT-088: detect whether a shell line has an *unambiguous* pipe
@@ -96,10 +40,7 @@ fn closed_arithmetic_len(text: &str) -> usize {
 ///     a pipeline). Current behavior is a known v0.1.0 limitation
 ///     called out in the PMAT-041 comment of `lower_flat_line`.
 pub(crate) fn line_has_unambiguous_pipe(line: &str) -> bool {
-    let bytes = line.as_bytes();
-    pipe_offsets(line).into_iter().any(|i| {
-        let prev_is_pipe = i > 0 && bytes[i - 1] == b'|';
-        let next_is_pipe = bytes.get(i + 1) == Some(&b'|');
-        !prev_is_pipe && !next_is_pipe
-    })
+    let offsets = pipe_offsets(line);
+    let doubled = |i: usize| (i > 0 && offsets.contains(&(i - 1))) || offsets.contains(&(i + 1));
+    offsets.iter().any(|&i| !doubled(i))
 }

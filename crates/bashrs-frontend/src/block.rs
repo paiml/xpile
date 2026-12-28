@@ -3,6 +3,7 @@
 
 use crate::flat::lower_flat_line;
 use crate::keywords::{control_flow_keyword, first_word};
+use crate::lex::trim_blanks;
 use crate::segments::{block_closer, collect_block_region};
 use crate::tokenizer::{tokenize_line, RawToken};
 use crate::words::{is_posix_identifier, lower_raw_token};
@@ -94,10 +95,11 @@ fn parse_loop_header(header: &str) -> Result<LoopKind, FrontendError> {
             // verbatim as an opaque LitStr (round-trips through the
             // backend unchanged). `$VAR` refs inside stay literal in
             // the string; the shell expands them at run time.
-            let cond_text = header
-                .strip_prefix(kw)
-                .expect("first_word matched implies a prefix")
-                .trim();
+            let cond_text = trim_blanks(
+                header
+                    .strip_prefix(kw)
+                    .expect("first_word matched implies a prefix"),
+            );
             if cond_text.is_empty() {
                 return Err(FrontendError::Parse(format!(
                     "bashrs-frontend: `{kw}` loop has an empty condition; \
@@ -294,10 +296,11 @@ fn parse_if_at(segs: &[String], start: usize) -> Result<(Stmt, usize), FrontendE
 /// The condition of the `if` / `elif` at `segs[start]`, which must be
 /// followed by `then`.
 fn parse_if_condition(segs: &[String], start: usize, opener: &str) -> Result<Expr, FrontendError> {
-    let cond_text = segs[start]
-        .strip_prefix(opener)
-        .expect("caller dispatched on the opener keyword")
-        .trim();
+    let cond_text = trim_blanks(
+        segs[start]
+            .strip_prefix(opener)
+            .expect("caller dispatched on the opener keyword"),
+    );
     if cond_text.is_empty() {
         return Err(FrontendError::Parse(format!(
             "bashrs-frontend: `{opener}` has an empty condition; write \

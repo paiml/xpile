@@ -1,6 +1,7 @@
 //! Lowering one raw token to an `Expr`: variables, special parameters,
 //! literals, quoted strings and command substitutions.
 
+use crate::lex::trim_blanks;
 use crate::tokenizer::{tokenize_line, RawToken};
 use xpile_frontend::FrontendError;
 use xpile_meta_hir::{Expr, QuotingStrategy, Stmt};
@@ -25,7 +26,7 @@ pub(crate) fn lower_raw_token(t: &RawToken) -> Result<Expr, FrontendError> {
             // Recursively tokenize the inner content as a single Cmd.
             // Empty `$()` is rejected since shell `$()` requires a
             // command to substitute.
-            let trimmed = inner.trim();
+            let trimmed = trim_blanks(inner);
             if trimmed.is_empty() {
                 return Err(FrontendError::Lower(
                     "command substitution `$()` is empty; v0.1.0 requires \
