@@ -2311,7 +2311,7 @@ roadmap:
   github_issue: null
   item_type: bug
   title: 'PMAT-1087: [diagnostics/file-io] refusal-precision polish from the PMAT-1081 skeptic pass, all currently loud-but-misleading: `open(P, "r").read()` (the EXPLICIT-"r" spelling of a SUPPORTED op) falls through to the generic "method calls not supported at v0.1.0" instead of working or refusing precisely; same generic refusal for `open(P,"a").read()` and handle-in-var `f = open(P)`; `open(P,"r").write(s)` refuses with a bizarre "receiver isn''t a simple `subprocess` Name" message. Route mode-bearing open() through the file-I/O recognizers: accept explicit "r" (trivial), give mode-mismatch ops a precise FileIo refusal.'
-  status: planned
+  status: done
   priority: medium
   created: 2026-07-03T00:00:00Z
   notes: 'Probes: /tmp/pmat1081-fileio/p17, p6d, p6e, p12. The claimed with-form refusals (two f-ops, write-in-r, r+, print(f)) ARE precise.'
@@ -2406,21 +2406,21 @@ roadmap:
   github_issue: null
   item_type: bug
   title: 'PMAT-1100: [rust+ruchy/correctness/exceptions] KeyError payload repr — close the two documented/discovered gaps one step past PMAT-1091 (skeptic pass PMAT-1098, A-F1/A-F2): (a) the __XpileKeyRepr autoref family has impls only for 1/2/3-tuples — arity >= 4 silently falls through to the {:?} Debug fallback: d[(9, "z", 8, 7)] miss gives KeyError: (9, "z", 8, 7) vs CPython (9, ''z'', 8, 7), and with escape-bearing strings RUST escape syntax leaks into the payload (KeyError: (1, "a\u{2028}b", 2, 3) vs CPython (1, ''a b'', 2, 3)) — an exact cliff at 4 (arity 3 verified correct; ruchy emits the identical 1..3 set). Extend the impl family (macro-generate to 12 like std''s tuple impls) in BOTH codegens. (b) the escape predicate''s known-HONEST-GAP (CHANGELOG PMAT-1091: "general unassigned Cn still prints raw") now has confirmed divergence probes — keys containing U+0378 / U+FFF0 / U+E0002 / U+3134B print RAW vs CPython ͸-escaped (od-verified against 3.10) — filed for closure: a real isprintable classifier (per-version unicodedata general-category table, or invert the predicate to escape-unless-known-printable).'
-  status: todo
+  status: done
   priority: medium
   created: 2026-07-03T00:00:00Z
 - id: PMAT-1101
   github_issue: null
   item_type: bug
   title: 'PMAT-1101: [rust+ruchy/diagnostics/payload-precision] the PMAT-1097b digit-class honesty message asserts a FALSEHOOD for No/Nl numerics (skeptic pass PMAT-1098, A-F3): int("²") (No superscript), int("¼") (No fraction), int("Ⅻ") (Nl roman numeral) panic "int() with non-ASCII digits: CPython accepts Unicode decimal digits; not yet implemented" — but CPython REJECTS all three with the plain invalid-literal ValueError (only Nd is int()-acceptable). PMAT-1097''s notes flagged the over-refusal as honest-loud, but the MESSAGE is factually wrong for these inputs (states CPython accepts what it rejects) and suppresses the exact invalid-literal payload the lanes already produce byte-perfectly for other non-ASCII rejects ("é", "١.٢"). FIX: narrow the classifier from the is_numeric-shaped predicate to Nd-only — No/Nl inputs then fall into the already-exact invalid-literal path automatically. Both codegens; identical string confirmed in the ruchy lane.'
-  status: todo
+  status: done
   priority: low
   created: 2026-07-03T00:00:00Z
 - id: PMAT-1102B
   github_issue: null
   item_type: bug
   title: 'PMAT-1102B: [frontend/correctness/typing] acceptance-honesty pair — valid-or-refusable programs accepted into NON-COMPILING artifacts (skeptic pass PMAT-1098, A-F4 + B method note): (a) a dict subscript whose key expression''s static type differs from the dict''s key type is accepted at transpile time (exit 0) and emits ill-typed Rust: d = {"x": 1}; print(d[42]) → rustc E0277 "the trait bound String: Borrow<i64> is not satisfied" deep in the emitted miss-machinery, far from cause; CPython answers with a plain KeyError: 42 (exit 1). 5 reproductions incl. tuple-arity and nested-tuple mismatches. Honest posture: refuse at transpile time citing the key-type mismatch, or (CPython-faithful and cheap, since the miss is statically certain) lower directly to the guaranteed key_error_panic. (b) def main() -> int is accepted and emitted as pub fn main() -> i64 → rustc E0277 "main has invalid return type i64" — the Python entry-point name collides with Rust''s main signature rules. Emit a renamed __py_main plus a () wrapper (exit-code semantics via std::process::exit, matching the oracle harness convention) or refuse int-returning main honestly. def main() -> None unaffected (pinned by existing fixtures).'
-  status: todo
+  status: done
   priority: medium
   created: 2026-07-03T00:00:00Z
 - id: PMAT-1103
@@ -2979,7 +2979,7 @@ roadmap:
   github_issue: null
   item_type: bug
   title: 'PMAT-1102: [frontend/acceptance-honesty] statically-certain non-compiling artifacts accepted then E0308/E0277 (skeptic pass PMAT-1098). CASE A DONE: a dict key-type MISMATCH — `d[5] = 1` over `dict[str, int]` (an int LITERAL key into a str-keyed dict, or vice-versa) — was accepted and emitted `HashMap<String,_>.insert(5i64,…)` → rustc E0308 (non-compiling artifact), violating the no-non-compiling-artifact meta-invariant. Now REFUSES honestly at transpile time ("key type doesn`t match its declared type; Python allows mixed keys at runtime but Rust HashMap needs uniform keys"). Only LITERAL keys checked (a loosely-typed I64-default key variable must not false-refuse); bool→i64 coercion into an int dict stays sanctioned. CASE B DEFERRED (design question): `def main() -> int` emits `fn main() -> i64` (E0277 — Rust main must return ()/Termination); xpile treats a Python `main` as the Rust entry unconditionally — needs a decision (refuse non-None main, or don`t special-case the name).'
-  status: inprogress
+  status: done
   priority: high
   created: 2026-07-03T00:00:00Z
   notes: 'Case A shipped (dict key-type-mismatch honest refusal). Verified: int-key-on-str-dict + str-key-on-int-dict refuse; matching/variable/bool-coercion keys unaffected; e2e 813 green + 1 refusal unit test. Case B (main->int) is a design decision, left open.'
@@ -3156,7 +3156,7 @@ roadmap:
   github_issue: null
   item_type: task
   title: 'PMAT-1039: [rust/capability] Sweep-#10 residual over-refusals: (a) if/else branch-assignment PARITY demanded even when every assigned name is initialized BEFORE the conditional (plain if-reassignment — refused; 2 findings); (b) the canonical grouping idiom `if k not in d: d[k] = []` refused though the dict annotation determines the element type; (c) bare `[]` call arg refused though the param annotation types it; (d) `math.fabs` unmapped (trivial f64::abs); (e) per-param returns_param precision (the PMAT-1022 residual: refusals can name the wrong argument); (f) the element-alias guard is flow-insensitive (refuses `header = rows[0]` when all appends precede the alias — documented conservatism, revisit with flow).'
-  status: planned
+  status: done
   priority: medium
   created: 2026-07-02T00:00:00Z
   acceptance_criteria:
