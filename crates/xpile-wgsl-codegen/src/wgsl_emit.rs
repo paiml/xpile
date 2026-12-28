@@ -306,7 +306,6 @@ impl Scope {
 /// scaffold-comment placeholder (PMAT-970). The output parses and
 /// type-checks under [`naga_validate_wgsl`].
 pub fn emit_wgsl_module(module: &Module) -> Result<String, BackendError> {
-    let module = &*xpile_meta_hir::expand_for_ranges(module);
     // Collect every list-param buffer FIRST so all bindings are declared
     // at module scope (WGSL requires resource vars at module scope), then
     // the function bodies reference them.

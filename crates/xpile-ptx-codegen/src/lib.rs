@@ -245,7 +245,6 @@ impl Backend for PtxBackend {
             Some(HwProfile::Ptx { .. }) => {}
             _ => return Err(BackendError::MissingHardware(Target::Ptx)),
         }
-        let module = &*xpile_meta_hir::expand_for_ranges(module);
         self.inner
             .lower(module, config)
             .map(|a| a.with_citations(config.emit_contracts))

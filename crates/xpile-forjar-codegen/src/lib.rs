@@ -271,7 +271,7 @@ fn render_command_sequence(stmts: &[Stmt]) -> Result<Vec<String>, BackendError> 
                      only unconditional resources emit",
                 ));
             }
-            Stmt::If { .. } | Stmt::While { .. } | Stmt::ForRange { .. } => {
+            Stmt::If { .. } | Stmt::While { .. } => {
                 return Err(unsupported(
                     "a shell conditional / loop — forjar.yaml has no conditional \
                      resource kind, so an idempotence guard cannot be lowered to a \
