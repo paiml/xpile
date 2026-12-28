@@ -14,6 +14,7 @@
 
 use std::fmt::Write;
 use xpile_backend::{Artifact, Backend, BackendConfig, BackendError, QuorumStatus, Target};
+use xpile_meta_hir::exact_as_f64;
 use xpile_meta_hir::{
     BinOp, Block, DictViewKind, Expr, FloatOp, Function, Item, ListMutateOp, ListQueryOp, Module,
     NumBuiltinOp, Param, Radix, SetOp, SetPredOp, SourceLang, Stmt, StrMethodOp, Type, UnOp,
@@ -50,12 +51,25 @@ fn escape_format_literal(s: &str) -> String {
     out
 }
 
+/// The rest of `__ta / __tb` for two `i64`, rounded once. Above 2^53 the quotient
+/// gets at least 64 bits, the last one set when something is cut off, so the cast
+/// to `f64` rounds as the exact quotient would; the power of two divides exactly.
+const ROUNDED_ONCE: &str = "; \
+if __tb == 0 { panic!(\"xpile: ZeroDivisionError: division by zero\"); } \
+if __ta == 0 || (__ta >= -9007199254740992 && __ta <= 9007199254740992 && __tb >= -9007199254740992 && __tb <= 9007199254740992) { (__ta as f64) / (__tb as f64) } else { \
+let (__tn, __td) = (__ta.unsigned_abs(), __tb.unsigned_abs()); \
+let __ts = 64 + __tn.leading_zeros(); \
+let (__tn, __td) = ((__tn as u128) << __ts, __td as u128); \
+let __tq = (__tn / __td) | ((__tn % __td != 0) as u128); \
+let __tr = (__tq as f64) / ((1u128 << __ts) as f64); \
+if (__ta < 0) != (__tb < 0) { -__tr } else { __tr } } }";
+
 fn float_op_sym(op: FloatOp) -> &'static str {
     match op {
         FloatOp::Add => "+",
         FloatOp::Sub => "-",
         FloatOp::Mul => "*",
-        FloatOp::Div => "/",
+        FloatOp::Div | FloatOp::TrueDiv => "/",
         // FloorDiv/Mod/Pow + math method-ops use dedicated formulas — keep the
         // match exhaustive.
         FloatOp::FloorDiv => "//",
@@ -1810,38 +1824,34 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
             }
             // PMAT-581: float `/` (and int true-division) raises ZeroDivisionError.
             FloatOp::Div => {
-                // PMAT-862 (HUNT-V29 #9): int/int true division → "division by
-                // zero"; only a float operand → "float division by zero".
-                let both_int = matches!(
-                    &**lhs,
-                    Expr::NumCast {
-                        to_float: true,
-                        from_float: false,
-                        from_str: false,
-                        ..
-                    }
-                ) && matches!(
-                    &**rhs,
-                    Expr::NumCast {
-                        to_float: true,
-                        from_float: false,
-                        from_str: false,
-                        ..
-                    }
-                );
-                let zmsg = if both_int {
-                    "division by zero"
-                } else {
-                    "float division by zero"
-                };
                 out.push_str("{ let __fz: f64 = ");
                 emit_expr(out, rhs, mode)?;
-                write!(
-                    out,
-                    "; if __fz == 0.0 {{ panic!(\"xpile: ZeroDivisionError: {zmsg}\"); }} ("
-                )?;
+                out.push_str("; if __fz == 0.0 { panic!(\"xpile: ZeroDivisionError: float division by zero\"); } (");
                 emit_expr(out, lhs, mode)?;
                 out.push_str(") / __fz }");
+            }
+            // PMAT-862 (HUNT-V29 #9): for two ints CPython says "division by
+            // zero", without "float".
+            FloatOp::TrueDiv if exact_as_f64(lhs) && exact_as_f64(rhs) => {
+                out.push_str("{ let __fz: f64 = ");
+                emit_expr(out, rhs, mode)?;
+                out.push_str("; if __fz == 0.0 { panic!(\"xpile: ZeroDivisionError: division by zero\"); } (");
+                emit_expr(out, lhs, mode)?;
+                out.push_str(") / __fz }");
+            }
+            FloatOp::TrueDiv => {
+                let (Expr::NumCast { value: a, .. }, Expr::NumCast { value: b, .. }) =
+                    (&**lhs, &**rhs)
+                else {
+                    return Err(RuchyCodegenError::Unsupported(
+                        "an int division with an operand that is no int".into(),
+                    ));
+                };
+                out.push_str("{ let __ta: i64 = ");
+                emit_expr(out, a, mode)?;
+                out.push_str("; let __tb: i64 = ");
+                emit_expr(out, b, mode)?;
+                out.push_str(ROUNDED_ONCE);
             }
             FloatOp::Add | FloatOp::Sub | FloatOp::Mul => {
                 out.push('(');

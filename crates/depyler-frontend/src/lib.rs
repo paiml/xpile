@@ -21959,8 +21959,10 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
             // mixed `float_var / int_literal` (the int side gets cast, so
             // no `f64 / i64` mismatch). Floor-division `//` stays integer.
             if matches!(b.op, ast::Operator::Div) {
+                let ints = |t| matches!(t, Type::I64 | Type::Bool);
+                let both = ints(infer_type_in_ctx(ctx, &lhs)) && ints(infer_type_in_ctx(ctx, &rhs));
                 return Ok(Expr::FloatBinOp {
-                    op: FloatOp::Div,
+                    op: if both { FloatOp::TrueDiv } else { FloatOp::Div },
                     lhs: Box::new(to_f64_operand(ctx, lhs)),
                     rhs: Box::new(to_f64_operand(ctx, rhs)),
                 });
@@ -24212,8 +24214,10 @@ fn lower_expr(e: ast::Expr) -> Result<Expr, FrontendError> {
             // the ctx-aware arm). Context-free, only float *literals* are
             // known floats; other operands are cast to f64.
             if matches!(b.op, ast::Operator::Div) {
+                let ints = |t| matches!(t, Type::I64 | Type::Bool);
+                let both = ints(infer_type(&lhs)) && ints(infer_type(&rhs));
                 return Ok(Expr::FloatBinOp {
-                    op: FloatOp::Div,
+                    op: if both { FloatOp::TrueDiv } else { FloatOp::Div },
                     lhs: Box::new(to_f64_operand_cf(lhs)),
                     rhs: Box::new(to_f64_operand_cf(rhs)),
                 });
