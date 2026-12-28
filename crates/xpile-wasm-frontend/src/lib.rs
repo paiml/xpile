@@ -75,9 +75,20 @@
 //! ## What the lift loses / refuses (the honest lossy posture)
 //!
 //! - **Type identity collapses to the canonical scalar:** `i64`→`I64`
-//!   (a `CLong` is indistinguishable), `i32`→`Bool` (a `CUInt` / a raw
-//!   bool flag are indistinguishable), `f64`→`F64`, `f32`→`F32`. The
+//!   (a `CLong` is indistinguishable), `f64`→`F64`, `f32`→`F32`. The
 //!   high-level Python/Rust type is irreversibly gone.
+//! - **An `i32` has the type that its use shows** (PMAT-952): a bool, or the
+//!   address of a list, a string or a dict. One that nothing shows — a C
+//!   `unsigned int` is an `i32` too — is REFUSED. See `types`.
+//! - **Linear memory** (PMAT-952): lists of `int`, `float` and `bool`, strings,
+//!   and dicts from `int` or `str` to `int`, in the exact runs of instructions
+//!   that the emit writes; see `memory`. The emit stops when an `append` finds
+//!   the list full (16 places after its first length), and the lifted program
+//!   goes on: it is defined where the source is. A set is written as a dict and
+//!   is lifted as one.
+//! - **A `$__wasm_*` function and `$__alloc` are known by name.** Their bodies
+//!   are not read, so a module that gives such a name another body is lifted
+//!   with the meaning of the backend.
 //! - **`i32.const` outside `{0, 1}` is REFUSED** (PMAT-1392). In the emit
 //!   image an `i32` IS the 0/1 bool encoding and an integer literal is an
 //!   `i64`, so there is no meta-HIR representative for `i32.const 2`. Until
@@ -86,11 +97,8 @@
 //!   accepts and `wasm-interp` runs to a DIFFERENT value (2 → 1; `-5` → 1
 //!   against a reference of 4294967291), at exit 0 on every leg. Refusing is
 //!   the honest boundary; `.wat` is an advertised frontend, so hand-written
-//!   and third-party WAT reach this path. RESIDUAL, deliberately NOT fixed
-//!   here: the `i32` → [`Type::Bool`] *type* mapping below still renders a
-//!   hand-written `(param $a i32)` as `bool` on `--target rust`. That one is
-//!   a genuine emit-image ambiguity (`Bool` and `CUInt` both lower to `i32`),
-//!   not a value corruption — the WAT round trip stays value-preserving.
+//!   and third-party WAT reach this path. The type of an
+//!   `i32` that is not a literal is the business of `types` (PMAT-952).
 //! - **Bare `i64.{add,sub,mul,shl,shr_s}` are REFUSED** (PMAT-1421). These
 //!   five had inverse arms written when the emit produced the bare opcode;
 //!   PMAT-1379 re-routed `<<`/`>>` and PMAT-1402 re-routed `+`/`-`/`*`
@@ -143,16 +151,14 @@
 //!
 //! **That qualifier is load-bearing and was missing until PMAT-1422.** It
 //! measured the gap at two constructs; PMAT-1423 re-measured over a corpus
-//! reaching every scalar construct the emit accepts and found **twelve**.
+//! reaching every scalar construct the emit accepts and found **twelve**; the
+//! guarded float `/` and `not` have an inverse since PMAT-952, which leaves ten.
 //! `emit → lift` succeeds for `+ - *`, `// %`, `<< >>`, `& | ^`, `~`, unary
 //! `-` on an int, the int and float comparisons, `bool ==`, float `+`, an
-//! `f64` literal, an `f32` passthrough, `while`, `if/else` and short-circuit
+//! `f64` literal, a guarded float `/`, `not`, an `f32` passthrough, `while`, `if/else` and short-circuit
 //! `and`. It **refuses** these, each an emitted construct with no meta-HIR
 //! representative to lift back to:
 //!
-//!   * `not` — lowered to `i32.eqz`, which the lift handles ONLY inside a
-//!     loop condition (where it is the negation guard).
-//!   * float `/` — the zero-divisor guard ends in `unreachable`.
 //!   * unary `-` on a float (`f64.neg`) and on an `f32` (`f32.neg`). An
 //!     integer `-x` routes through `call $__wasm_mul_i64` and DOES lift.
 //!   * `abs()` on a float (`f64.abs`), `math.floor` (`f64.floor`),
@@ -171,10 +177,8 @@
 //! 0 under a contract citation. That asymmetry is why the frontend, not a
 //! backend, has to be the one to refuse.
 //!
-//! Closing the hole needs meta-HIR representatives the language does not
-//! have: a unary `not`, a trap statement, a unary float negation, `f32`
-//! literals, and float builtins carrying the emit's Python semantics
-//! (0.1.619). See `IN_IMAGE_UNINVERTED`, whose entries are checked both
+//! Closing the hole needs an inverse for a unary float negation, `f32`
+//! literals, and the float builtins carrying the emit's Python semantics. See `IN_IMAGE_UNINVERTED`, whose entries are checked both
 //! ways — every one reachable from an emitted construct, and every refusal
 //! the corpus produces named by one.
 //!
@@ -218,9 +222,16 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use xpile_frontend::{Frontend, FrontendError};
+mod memory;
+mod scope;
+mod types;
+
+use memory::Memory;
+use xpile_frontend::{moves, shared_object, Frontend, FrontendError, LoweringProfile};
+use xpile_meta_hir::effects::{changers, changes, mark_changed_names};
 use xpile_meta_hir::{
-    BinOp, Block, Expr, FloatOp, Function, Item, Module, Param, SourceLang, Stmt, Type,
+    stmt_children_mut, BinOp, Block, ChildMut, Expr, FloatOp, Function, Item, Module, Param,
+    SourceLang, Stmt, Type, UnOp,
 };
 
 /// WAT frontend. Lifts the WAT scalar/control subset (the
@@ -255,8 +266,41 @@ impl Frontend for WasmFrontend {
             .and_then(|s| s.to_str())
             .unwrap_or("wasm_module");
         let name = recover_module_name(source, fallback);
-        lift_wat(&name, source)
+        let mut module = lift_wat(&name, source)?;
+        by_value(&mut module)?;
+        Ok(module)
     }
+
+    fn parse_and_lower_profiled(
+        &self,
+        path: &Path,
+        source: &str,
+        profile: LoweringProfile,
+    ) -> Result<Module, FrontendError> {
+        if !profile.alias_semantics.is_reference() {
+            return self.parse_and_lower(path, source);
+        }
+        let fallback = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("wasm_module");
+        lift_wat(&recover_module_name(source, fallback), source)
+    }
+}
+
+/// For a target where a name holds its own value. A list in linear memory is one
+/// object under every name that has its address: a change that another name would
+/// see is refused, and a value that is used again is copied.
+fn by_value(module: &mut Module) -> Result<(), FrontendError> {
+    for item in &mut module.items {
+        if let Item::Function(f) = item {
+            scope::declare_first(f)?;
+        }
+    }
+    mark_changed_names(module);
+    shared_object::check(module, true)?;
+    moves::copy_used_again(module);
+    Ok(())
 }
 
 /// Lift a WAT source string to a meta-HIR [`Module`] tagged
@@ -275,6 +319,7 @@ pub fn lift_wat(module_name: &str, source: &str) -> Result<Module, FrontendError
     // EXTERNAL name) and refusing anything else.
     let mut func_spans: Vec<(usize, usize)> = Vec::new(); // inclusive [open, close]
     let mut exports: Vec<(String, String)> = Vec::new(); // (external name, target symbol)
+    let mut data: Vec<&[String]> = Vec::new();
     loop {
         let t = peek(&toks, i)?;
         if t == ")" {
@@ -290,11 +335,13 @@ pub fn lift_wat(module_name: &str, source: &str) -> Result<Module, FrontendError
         match kw.as_str() {
             "func" => func_spans.push((i, close)),
             "export" => exports.push(parse_export_form(&toks, i, close)?),
+            "memory" | "global" if is_heap_header(&toks[i..=close]) => {}
+            "data" => data.push(&toks[i..=close]),
             other => {
                 return Err(FrontendError::Lower(format!(
                     "WAT top-level `({other} …)` is outside the lift subset \
-                     (only `(func …)` / `(export …)`; memory/import/table/global \
-                     decompilation is deferred to PMAT-952)"
+                     (only `(func …)`, `(export …)`, and the memory, the heap pointer and the \
+                     strings that the backend writes)"
                 )));
             }
         }
@@ -320,7 +367,9 @@ pub fn lift_wat(module_name: &str, source: &str) -> Result<Module, FrontendError
 
     // Pass 2: lift each USER func (skip the synthetic `$__wasm_*` helpers,
     // whose bodies carry control flow we intentionally do not parse).
-    let mut items = Vec::new();
+    let mut funcs = Vec::new();
+    let mut memories = Vec::new();
+    let strings = memory::strings(&data)?;
     for &(open, close) in &func_spans {
         let slice = &toks[open..=close];
         let raw_name = func_name(slice)?;
@@ -328,11 +377,18 @@ pub fn lift_wat(module_name: &str, source: &str) -> Result<Module, FrontendError
         // dangles, so it reads the same constant [`lift_call`]'s guard does
         // — the two cannot drift apart into a namespace the lift drops but
         // does not refuse calls into.
-        if raw_name.starts_with(HELPER_PREFIX) {
+        if raw_name.starts_with(HELPER_PREFIX) || raw_name == ALLOC {
             continue;
         }
-        items.push(Item::Function(lift_function(slice, &arity)?));
+        let (func, memory) = lift_function(slice, &arity, &strings)?;
+        funcs.push(func);
+        memories.push(memory);
     }
+    types::resolve(&mut funcs, &memories)?;
+    if let Some(mark) = funcs.iter().find_map(types::mark_left) {
+        return Err(refuse_memory(&mark));
+    }
+    let items = funcs.into_iter().map(Item::Function).collect();
 
     // PMAT-1424: the lift is a right-inverse of the emit ON ITS IMAGE, and the
     // emit's export image is exactly "one flat `(export "n" (func $n))` per
@@ -351,12 +407,20 @@ pub fn lift_wat(module_name: &str, source: &str) -> Result<Module, FrontendError
         .collect::<Result<_, _>>()?;
     check_export_image(&func_names, &exports)?;
 
-    Ok(Module {
+    let module = Module {
         name: module_name.to_string(),
         source_lang: SourceLang::Wasm,
         items,
         ffi_boundaries: Vec::new(),
-    })
+    };
+    let changers = changers(&module);
+    let mut thrice = memories.iter().flat_map(|m| &m.run_thrice);
+    if thrice.any(|e| changes(e, &changers)) {
+        return Err(refuse_memory(
+            "a concatenation that changes a value three times",
+        ));
+    }
+    Ok(module)
 }
 
 // ─── Module-name recovery ───────────────────────────────────────────
@@ -687,7 +751,8 @@ fn map_wat_type(kw: &str) -> Result<Type, FrontendError> {
 fn lift_function(
     slice: &[String],
     arity: &HashMap<String, usize>,
-) -> Result<Function, FrontendError> {
+    strings: &memory::Strings,
+) -> Result<(Function, Memory), FrontendError> {
     let name = func_name(slice)?;
     let end = slice.len() - 1; // final ")"
     let mut k = 3; // after "(", "func", "$name"
@@ -754,12 +819,20 @@ fn lift_function(
         local_ty: &local_ty,
         set_counts: &set_counts,
         assigned: std::collections::HashSet::new(),
+        memory: Memory::new(strings),
     };
 
     // Lift the whole function body as a top-level block (terminated by the
     // end of the slice). Any residual operand-stack values are the trailing
     // return; any structural mismatch is a hard refusal (never a wrong lift).
-    let (stmts, mut stack) = lift_block(body_toks, &mut ctx, BlockEnd::Eof)?;
+    let (mut stmts, mut stack) = lift_block(body_toks, &mut ctx, BlockEnd::Eof)?;
+    let memory = ctx.memory;
+    for p in &mut params {
+        p.mutable = set_counts.contains_key(&p.name) || memory.changed.contains(&p.name);
+    }
+    stmts
+        .iter_mut()
+        .for_each(|s| mark_changed(s, &memory.changed));
 
     // The single residual value is the trailing return (or unit/void).
     let trailing_return = if matches!(return_type, Type::Unit) {
@@ -781,7 +854,7 @@ fn lift_function(
         stack.pop().unwrap()
     };
 
-    Ok(Function {
+    let func = Function {
         name,
         params,
         return_type,
@@ -789,7 +862,39 @@ fn lift_function(
             stmts,
             trailing_return,
         },
-    })
+    };
+    Ok((func, memory))
+}
+
+/// A list that the function changes in place needs a `let` that can change.
+fn mark_changed(s: &mut Stmt, changed: &[String]) {
+    if let Stmt::Let { name, mutable, .. } = s {
+        *mutable |= changed.contains(name);
+    }
+    for c in stmt_children_mut(s) {
+        if let ChildMut::Stmt(s) = c {
+            mark_changed(s, changed);
+        }
+    }
+}
+
+/// The allocator of the backend. As the `$__wasm_*` helpers, it is not lifted.
+const ALLOC: &str = "__alloc";
+
+/// The one memory and the one heap pointer that the backend writes.
+fn is_heap_header(form: &[String]) -> bool {
+    let text = form.join(" ");
+    text == r#"( memory ( export "mem" ) 1 )"#
+        || text == "( global $__heap_ptr ( mut i32 ) ( i32.const 1024 ) )"
+}
+
+/// A refusal of an operation on linear memory outside the lift subset.
+fn refuse_memory(what: &str) -> FrontendError {
+    FrontendError::Lower(format!(
+        "{what} is outside the lift subset — the lift reads the list operations that `xpile-wasm-codegen` writes \
+         (a literal, `len`, an index, a store, `append`, `in`), those on a string and \
+         those on a dict of ints, and this use of linear memory is none of them (PMAT-952)"
+    ))
 }
 
 // ─── Structured body lifter (PMAT-959) ──────────────────────────────
@@ -811,6 +916,8 @@ struct BodyCtx<'a> {
     set_counts: &'a HashMap<String, usize>,
     /// Names already bound by a `Let` (a later set is an `Assign`).
     assigned: std::collections::HashSet<String>,
+    /// The operations on linear memory.
+    memory: Memory,
 }
 
 /// What terminates the block currently being lifted.
@@ -875,102 +982,7 @@ fn lift_block_inner(
                     term: String::new(),
                 });
             }
-            // ── operand-producing leaves ──
-            "local.get" => {
-                let n = ident(peek_slice(toks, *pos + 1)?);
-                stack.push(Expr::Ident(n.to_string()));
-                *pos += 2;
-            }
-            "local.set" => {
-                let n = ident(peek_slice(toks, *pos + 1)?).to_string();
-                let value = pop(&mut stack, instr)?;
-                stmts.push(lift_local_set(n, value, ctx)?);
-                *pos += 2;
-            }
-            "i64.const" => {
-                let v: i64 = peek_slice(toks, *pos + 1)?
-                    .parse()
-                    .map_err(|_| FrontendError::Parse("bad i64.const literal".to_string()))?;
-                stack.push(Expr::LitInt(v));
-                *pos += 2;
-            }
-            "i32.const" => {
-                stack.push(lift_i32_const(peek_slice(toks, *pos + 1)?, "")?);
-                *pos += 2;
-            }
-            "f64.const" => {
-                let tok = peek_slice(toks, *pos + 1)?;
-                let v: f64 = tok
-                    .parse()
-                    .map_err(|_| FrontendError::Parse(format!("bad f64.const literal `{tok}`")))?;
-                stack.push(Expr::LitFloat(v));
-                *pos += 2;
-            }
-            "call" => {
-                let callee = ident(peek_slice(toks, *pos + 1)?).to_string();
-                lift_call(callee, &mut stack, ctx)?;
-                *pos += 2;
-            }
-            // ── structured control (the PMAT-959 recovery) ──
-            "return" => {
-                // The single residual value (if the fn is non-void) is the
-                // returned expression; a void return takes nothing.
-                let value = if stack.is_empty() {
-                    Expr::Unit
-                } else {
-                    pop(&mut stack, instr)?
-                };
-                stmts.push(Stmt::Return(value));
-                *pos += 1;
-            }
-            "br" => {
-                // `br $brk` → break; `br $cont` → continue (a while body's
-                // back-edge — the trailing `br $cont` is the loop's own and
-                // is consumed by `lift_while`, so any `br` reaching here is a
-                // user break/continue).
-                let label = ident(peek_slice(toks, *pos + 1)?);
-                match label {
-                    "brk" => stmts.push(Stmt::Break),
-                    "cont" => stmts.push(Stmt::Continue),
-                    other => return Err(refuse_noncanonical(&format!("br ${other}"))),
-                }
-                *pos += 2;
-            }
-            "if" => {
-                lift_if(toks, pos, ctx, &mut stack, &mut stmts)?;
-            }
-            // ── a nested `(…)` form: the `while` idiom, or refuse ──
-            "(" => {
-                let kw = peek_slice(toks, *pos + 1)?;
-                if kw == "block" {
-                    let while_stmt = lift_while(toks, pos, ctx)?;
-                    stmts.push(while_stmt);
-                } else {
-                    return Err(refuse_noncanonical(kw));
-                }
-            }
-            // ── arithmetic / comparison binary ops ──
-            other => {
-                if let Some(op) = int_binop(other)? {
-                    let (lhs, rhs) = pop2(&mut stack, instr)?;
-                    stack.push(Expr::BinOp {
-                        op,
-                        lhs: Box::new(lhs),
-                        rhs: Box::new(rhs),
-                    });
-                    *pos += 1;
-                } else if let Some(fop) = float_binop(other)? {
-                    let (lhs, rhs) = pop2(&mut stack, instr)?;
-                    stack.push(Expr::FloatBinOp {
-                        op: fop,
-                        lhs: Box::new(lhs),
-                        rhs: Box::new(rhs),
-                    });
-                    *pos += 1;
-                } else {
-                    return Err(refuse_control(other));
-                }
-            }
+            _ => lift_instr(toks, pos, ctx, &mut stack, &mut stmts, "")?,
         }
     }
 
@@ -985,6 +997,145 @@ fn lift_block_inner(
         stack,
         term: String::new(),
     })
+}
+
+/// Lift one instruction, or one control shape: its value goes to `stack`, its
+/// statement to `stmts`. `site` says in a refusal where the instruction is.
+fn lift_instr(
+    toks: &[String],
+    pos: &mut usize,
+    ctx: &mut BodyCtx<'_>,
+    stack: &mut Vec<Expr>,
+    stmts: &mut Vec<Stmt>,
+    site: &str,
+) -> Result<(), FrontendError> {
+    if ctx.memory.step(toks, pos, stack, stmts)? {
+        return Ok(());
+    }
+    let instr = peek_slice(toks, *pos)?;
+    match instr {
+        // ── operand-producing leaves ──
+        "local.get" => {
+            let n = ident(peek_slice(toks, *pos + 1)?);
+            stack.push(Expr::Ident(n.to_string()));
+            *pos += 2;
+        }
+        "local.set" => {
+            let n = ident(peek_slice(toks, *pos + 1)?).to_string();
+            let value = pop(stack, instr)?;
+            nothing_waits(stack, instr)?;
+            stmts.push(lift_local_set(n, value, ctx)?);
+            *pos += 2;
+        }
+        "i64.const" => {
+            let v: i64 = peek_slice(toks, *pos + 1)?
+                .parse()
+                .map_err(|_| FrontendError::Parse("bad i64.const literal".to_string()))?;
+            stack.push(Expr::LitInt(v));
+            *pos += 2;
+        }
+        "i32.const" => {
+            stack.push(lift_i32_const(peek_slice(toks, *pos + 1)?, site)?);
+            *pos += 2;
+        }
+        "f64.const" => {
+            let tok = peek_slice(toks, *pos + 1)?;
+            let v: f64 = tok
+                .parse()
+                .map_err(|_| FrontendError::Parse(format!("bad f64.const literal `{tok}`")))?;
+            stack.push(Expr::LitFloat(v));
+            *pos += 2;
+        }
+        "call" => {
+            let callee = ident(peek_slice(toks, *pos + 1)?).to_string();
+            lift_call(callee, stack, ctx)?;
+            *pos += 2;
+        }
+        // The guard of a loop is the last `i32.eqz` of its condition, and
+        // `lift_loop_cond` takes it. Any other is a `not`.
+        "i32.eqz" => {
+            let operand = pop(stack, instr)?;
+            stack.push(Expr::UnOp {
+                op: UnOp::Not,
+                operand: Box::new(operand),
+            });
+            *pos += 1;
+        }
+        // ── structured control (the PMAT-959 recovery) ──
+        "return" => {
+            // The single residual value (if the fn is non-void) is the
+            // returned expression; a void return takes nothing.
+            let value = if stack.is_empty() {
+                Expr::Unit
+            } else {
+                pop(stack, instr)?
+            };
+            stmts.push(Stmt::Return(value));
+            *pos += 1;
+        }
+        "br" => {
+            // `br $brk` → break; `br $cont` → continue (a while body's
+            // back-edge — the trailing `br $cont` is the loop's own and
+            // is consumed by `lift_while`, so any `br` reaching here is a
+            // user break/continue).
+            let label = ident(peek_slice(toks, *pos + 1)?);
+            match label {
+                "brk" => stmts.push(Stmt::Break),
+                "cont" => stmts.push(Stmt::Continue),
+                other => return Err(refuse_noncanonical(&format!("br ${other}"))),
+            }
+            *pos += 2;
+        }
+        "if" => {
+            lift_if(toks, pos, ctx, stack, stmts)?;
+        }
+        // ── a nested `(…)` form: the `while` idiom, or refuse ──
+        "(" => {
+            let kw = peek_slice(toks, *pos + 1)?;
+            if kw == "block" {
+                nothing_waits(stack, "block")?;
+                let while_stmt = lift_while(toks, pos, ctx)?;
+                stmts.push(while_stmt);
+            } else {
+                return Err(refuse_noncanonical(kw));
+            }
+        }
+        // ── arithmetic / comparison binary ops ──
+        other => {
+            if let Some(op) = int_binop(other)? {
+                let (lhs, rhs) = pop2(stack, instr)?;
+                stack.push(Expr::BinOp {
+                    op,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                });
+                *pos += 1;
+            } else if let Some(fop) = float_binop(other)? {
+                let (lhs, rhs) = pop2(stack, instr)?;
+                stack.push(Expr::FloatBinOp {
+                    op: fop,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                });
+                *pos += 1;
+            } else {
+                return Err(refuse_control(other));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A statement while a value waits on the stack: the value was read before the
+/// statement, and the lifted expression would read it after.
+fn nothing_waits(stack: &[Expr], instr: &str) -> Result<(), FrontendError> {
+    if stack.is_empty() {
+        return Ok(());
+    }
+    Err(refuse_noncanonical(&format!(
+        "`{instr}` while {} earlier value(s) wait on the stack",
+        stack.len()
+    )))
 }
 
 /// Lift a `local.set $n` into a `Let` (first write of a declared local) or
@@ -1186,6 +1337,7 @@ fn lift_if(
     }
 
     // A statement-`if`: arms are statement blocks (no residual value).
+    nothing_waits(stack, "if")?;
     let then_out = lift_block_inner(toks, pos, ctx, BlockEnd::ElseOrEnd)?;
     let then_body = stmts_only(then_out.stmts, then_out.stack, "if then-body")?;
 
@@ -1267,7 +1419,7 @@ fn lift_loop_cond(
     loop {
         let instr = peek_slice(toks, *pos)?;
         match instr {
-            "i32.eqz" => {
+            "i32.eqz" if peek_slice(toks, *pos + 1)? == "br_if" => {
                 // The negation guard. The next two tokens MUST be
                 // `br_if $brk`; the value on the stack is the un-negated
                 // condition.
@@ -1284,59 +1436,13 @@ fn lift_loop_cond(
                 }
                 return Ok(stack.pop().unwrap());
             }
-            "local.get" => {
-                let n = ident(peek_slice(toks, *pos + 1)?);
-                stack.push(Expr::Ident(n.to_string()));
-                *pos += 2;
-            }
-            "i64.const" => {
-                let v: i64 = peek_slice(toks, *pos + 1)?
-                    .parse()
-                    .map_err(|_| FrontendError::Parse("bad i64.const in loop cond".to_string()))?;
-                stack.push(Expr::LitInt(v));
-                *pos += 2;
-            }
-            "i32.const" => {
-                stack.push(lift_i32_const(
-                    peek_slice(toks, *pos + 1)?,
-                    " in loop condition",
-                )?);
-                *pos += 2;
-            }
-            "f64.const" => {
-                let tok = peek_slice(toks, *pos + 1)?;
-                let v: f64 = tok.parse().map_err(|_| {
-                    FrontendError::Parse(format!("bad f64.const `{tok}` in loop cond"))
-                })?;
-                stack.push(Expr::LitFloat(v));
-                *pos += 2;
-            }
-            "call" => {
-                let callee = ident(peek_slice(toks, *pos + 1)?).to_string();
-                lift_call(callee, &mut stack, ctx)?;
-                *pos += 2;
-            }
-            other => {
-                if let Some(op) = int_binop(other)? {
-                    let (lhs, rhs) = pop2(&mut stack, instr)?;
-                    stack.push(Expr::BinOp {
-                        op,
-                        lhs: Box::new(lhs),
-                        rhs: Box::new(rhs),
-                    });
-                    *pos += 1;
-                } else if let Some(fop) = float_binop(other)? {
-                    let (lhs, rhs) = pop2(&mut stack, instr)?;
-                    stack.push(Expr::FloatBinOp {
-                        op: fop,
-                        lhs: Box::new(lhs),
-                        rhs: Box::new(rhs),
-                    });
-                    *pos += 1;
-                } else {
-                    return Err(refuse_noncanonical(&format!(
-                        "loop condition contains `{other}` before the `i32.eqz` guard"
-                    )));
+            _ => {
+                let mut stmts = Vec::new();
+                lift_instr(toks, pos, ctx, &mut stack, &mut stmts, " in loop condition")?;
+                if !stmts.is_empty() {
+                    return Err(refuse_noncanonical(
+                        "loop condition contains a statement before the `i32.eqz` guard",
+                    ));
                 }
             }
         }
@@ -1377,97 +1483,7 @@ fn lift_loop_body(
         // inline by delegating to lift_block_inner with a sentinel is hard
         // (no keyword terminator), so we hand-walk here mirroring the leaf
         // cases, recursing for nested control.
-        match instr {
-            "local.get" => {
-                let n = ident(peek_slice(toks, *pos + 1)?);
-                stack.push(Expr::Ident(n.to_string()));
-                *pos += 2;
-            }
-            "local.set" => {
-                let n = ident(peek_slice(toks, *pos + 1)?).to_string();
-                let value = pop(&mut stack, instr)?;
-                stmts.push(lift_local_set(n, value, ctx)?);
-                *pos += 2;
-            }
-            "i64.const" => {
-                let v: i64 = peek_slice(toks, *pos + 1)?
-                    .parse()
-                    .map_err(|_| FrontendError::Parse("bad i64.const in loop body".to_string()))?;
-                stack.push(Expr::LitInt(v));
-                *pos += 2;
-            }
-            "i32.const" => {
-                stack.push(lift_i32_const(
-                    peek_slice(toks, *pos + 1)?,
-                    " in loop body",
-                )?);
-                *pos += 2;
-            }
-            "f64.const" => {
-                let tok = peek_slice(toks, *pos + 1)?;
-                let v: f64 = tok.parse().map_err(|_| {
-                    FrontendError::Parse(format!("bad f64.const `{tok}` in loop body"))
-                })?;
-                stack.push(Expr::LitFloat(v));
-                *pos += 2;
-            }
-            "call" => {
-                let callee = ident(peek_slice(toks, *pos + 1)?).to_string();
-                lift_call(callee, &mut stack, ctx)?;
-                *pos += 2;
-            }
-            "return" => {
-                let value = if stack.is_empty() {
-                    Expr::Unit
-                } else {
-                    pop(&mut stack, instr)?
-                };
-                stmts.push(Stmt::Return(value));
-                *pos += 1;
-            }
-            "br" => {
-                let label = ident(peek_slice(toks, *pos + 1)?);
-                match label {
-                    "brk" => stmts.push(Stmt::Break),
-                    "cont" => stmts.push(Stmt::Continue),
-                    other => return Err(refuse_noncanonical(&format!("br ${other}"))),
-                }
-                *pos += 2;
-            }
-            "if" => {
-                lift_if(toks, pos, ctx, &mut stack, &mut stmts)?;
-            }
-            "(" => {
-                let kw = peek_slice(toks, *pos + 1)?;
-                if kw == "block" {
-                    let while_stmt = lift_while(toks, pos, ctx)?;
-                    stmts.push(while_stmt);
-                } else {
-                    return Err(refuse_noncanonical(kw));
-                }
-            }
-            other => {
-                if let Some(op) = int_binop(other)? {
-                    let (lhs, rhs) = pop2(&mut stack, instr)?;
-                    stack.push(Expr::BinOp {
-                        op,
-                        lhs: Box::new(lhs),
-                        rhs: Box::new(rhs),
-                    });
-                    *pos += 1;
-                } else if let Some(fop) = float_binop(other)? {
-                    let (lhs, rhs) = pop2(&mut stack, instr)?;
-                    stack.push(Expr::FloatBinOp {
-                        op: fop,
-                        lhs: Box::new(lhs),
-                        rhs: Box::new(rhs),
-                    });
-                    *pos += 1;
-                } else {
-                    return Err(refuse_control(other));
-                }
-            }
-        }
+        lift_instr(toks, pos, ctx, &mut stack, &mut stmts, " in loop body")?;
     }
 }
 
@@ -1503,13 +1519,9 @@ fn stmts_only(stmts: Vec<Stmt>, stack: Vec<Expr>, what: &str) -> Result<Vec<Stmt
 /// not the canonical while idiom, or a raw stack-machine branch xpile's emit
 /// never produces — anything outside the `xpile-wasm-codegen` image).
 fn refuse_control(instr: &str) -> FrontendError {
-    // PMAT-1422: `i32.eqz` and `unreachable` are IN the emit image — they are
-    // the lowering of `not` and of the emit's own trap guards. Telling their
-    // author they wrote "an arbitrary stack-machine branch" is false, and it
-    // hid the fact that `emit(M)` for those two constructs cannot be lifted
-    // at all. Name the real reason instead. (Closing the hole needs meta-HIR
-    // representatives — a unary `not` and a trap statement — which do not
-    // exist yet; 0.1.619 capability work.)
+    // PMAT-1422: `unreachable` is IN the emit image — it is the lowering of the
+    // emit's own trap guards. Telling its author they wrote "an arbitrary
+    // stack-machine branch" is false. Name the real reason instead.
     if let Some(construct) = in_image_uninverted(instr) {
         return FrontendError::Lower(format!(
             "WAT instruction `{instr}` IS inside the `xpile-wasm-codegen` emit image \
@@ -1518,9 +1530,8 @@ fn refuse_control(instr: &str) -> FrontendError {
              is {} (PMAT-1423 re-measured PMAT-1422's two over a corpus reaching every \
              scalar construct the emit accepts), plus the un-armed `$__wasm_*` prelude \
              helpers. It is refused rather than silently dropped; closing it needs \
-             meta-HIR representatives the language does not have yet — a unary `not`, \
-             a trap statement, a unary float negation, `f32` literals, and float \
-             builtins carrying the emit's semantics (0.1.619)",
+             an inverse for a trap statement, a unary float negation, `f32` literals \
+             and the float builtins with the emit's semantics",
             IN_IMAGE_UNINVERTED
                 .iter()
                 .map(|(k, _)| format!("`{k}`"))
@@ -1560,11 +1571,10 @@ fn refuse_control(instr: &str) -> FrontendError {
 /// corrupting a hand-written bare `f64.div`. See [`refuse_ieee_div`].
 pub(crate) const IN_IMAGE_UNINVERTED: &[(&str, &str)] = &[
     // PMAT-1422
-    ("i32.eqz", "it is how the emit lowers a boolean `not`"),
     (
         "unreachable",
-        "it is how the emit traps — the `//`/`%` and float-`/` zero-divisor \
-         guards and the checked-arithmetic helpers all end in it",
+        "it is how the emit traps — each guard of a list, of a division and of the \
+         checked arithmetic ends in it, and the lift reads it only as part of one",
     ),
     // PMAT-1423 — all six reached by an emitted construct, none of which the
     // PMAT-1422 corpus exercised.

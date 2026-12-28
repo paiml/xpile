@@ -15,7 +15,11 @@
 //!    `python3` running the same source must print the same bytes.
 //!
 //! 4. each program in [`GONE`] gave a wrong answer in a release before 0.1.621:
-//!    the binary must refuse it, or its output must stop.
+//!    the binary must refuse it, or its output must stop;
+//! 5. [`ALIAS`], where one list has two names and changes, must be refused with
+//!    the names and the change in the message;
+//! 6. [`LIFT`] goes from Python to WAT, and that WAT to Rust. The Rust must run
+//!    to [`LIFTED`], as `python3` does.
 //!
 //! Three-way, because each pair alone can be satisfied wrongly: a pinned table
 //! alone could be wrong about Python, and a python3 comparison alone would pass
@@ -68,15 +72,18 @@ a0,a1,a2,
 3.0
 2 [1, 2] ([1, 2], 0)
 2
+2 3
+2.0
+[1, 2, 3]
 ";
 
 /// The `XPILE_CRUX_SELF_TEST=flip` control: replace this line of the pinned
 /// answer with a wrong one.
 const FLIP: (&str, &str) = ("2432902008176640000\n", "2432902008176640001\n");
 
-/// The `XPILE_CRUX_SELF_TEST=old` control: what 0.1.620 printed for
-/// `9007199254740993 / 3`, which it rounded more than once.
-const OLD: (&str, &str) = ("3002399751580331.0\n", "3002399751580330.5\n");
+/// The `XPILE_CRUX_SELF_TEST=old` control: what 0.1.621 printed for
+/// `xs.count(ys.pop())` and the length of `ys`, which it ran once for each element.
+const OLD: (&str, &str) = ("2 3\n", "1 1\n");
 
 /// Appended to the concatenated examples: a `main()` that calls into each
 /// example (`gcd` twice, the second call to pin floor-mod) and prints the
@@ -90,6 +97,7 @@ def main() -> None:
     for word, n in word_count("the cat and the hat and the bat").items():
         print(word, n)
     fixed_in_0_1_621()
+    fixed_in_0_1_622()
 "#;
 
 /// One line of output for each fault that 0.1.621 fixed: a division rounded once,
@@ -129,6 +137,51 @@ def fixed_in_0_1_621() -> None:
         pass
     print(last)
 "#;
+
+/// One line for each fault that 0.1.622 fixed: an operand that ran more than once,
+/// a division that ran its right side first, and an assignment that ran it last.
+const FIXED_622: &str = r#"
+
+def fixed_in_0_1_622() -> None:
+    xs = [2, 2, 3]
+    ys = [9, 8, 7, 2]
+    n = xs.count(ys.pop())
+    print(n, len(ys))
+    fs = [1.0, 2.0, 4.0]
+    q = fs.pop() / fs.pop()
+    print(q)
+    ws = [1, 2, 7, 3]
+    ws[len(ws) - 1] = ws.pop()
+    print(ws)
+"#;
+
+/// One list under two names, and a change.
+const ALIAS: &str = "def main() -> None:\n    a = [1]\n    b = a\n    b.append(2)\n    print(a)\n";
+
+/// A program that the WAT backend writes and the WAT frontend reads back.
+const LIFT: &str = r#"
+def backwards(s: str) -> str:
+    t: str = ""
+    i: int = 0
+    while i < len(s):
+        t = s[i] + t
+        i = i + 1
+    return t
+
+
+def answer() -> int:
+    xs: list[int] = [5, 3]
+    xs.append(8)
+    xs[0] = -7
+    r: int = 0
+    for x in xs:
+        r = r * 10 + x // 2
+    if backwards("héllo") == "olléh":
+        r = r + 1000
+    return r + len(backwards("héllo"))
+"#;
+
+const LIFTED: &str = "619\n";
 
 /// What must become of a program that once ran to a wrong answer.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -272,6 +325,49 @@ fn gone(bin: &str, scratch: &Path, now: Now, source: &str) -> Result<(), String>
     Ok(())
 }
 
+/// `Ok` when [`ALIAS`] is refused, with both names and the change.
+fn alias(bin: &str, scratch: &Path) -> Result<(), String> {
+    let py = scratch.join("alias.py");
+    fs::write(&py, ALIAS).expect("write alias.py");
+    let out = Command::new(bin).arg("transpile").arg(&py).output();
+    let out = out.expect("start xpile");
+    let why = String::from_utf8_lossy(&out.stderr);
+    refused(out.status.code(), &why)?;
+    match ["`a`", "`b`", "`b.append(...)`"]
+        .iter()
+        .find(|w| !why.contains(**w))
+    {
+        Some(missing) => Err(format!("the refusal of an alias lacks {missing}: {why}")),
+        None => Ok(()),
+    }
+}
+
+/// `Ok` when the lifted program and CPython both give [`LIFTED`].
+fn lifted(bin: &str, scratch: &Path) -> Result<(), String> {
+    let transpile = |file: &Path, target: &str| {
+        let mut c = Command::new(bin);
+        c.arg("transpile").arg(file).args(["--target", target]);
+        run(&mut c, &format!("xpile transpile --target {target}"))
+    };
+    let (py, wat) = (scratch.join("lift.py"), scratch.join("lift.wat"));
+    let (rs, exe) = (scratch.join("lift.rs"), scratch.join("lift"));
+    fs::write(&py, LIFT).expect("write lift.py");
+    fs::write(&wat, transpile(&py, "wasm")).expect("write lift.wat");
+    let mut rust = transpile(&wat, "rust");
+    rust.push_str("\nfn main() { println!(\"{}\", answer()); }\n");
+    fs::write(&rs, rust).expect("write lift.rs");
+    let mut rustc = Command::new("rustc");
+    rustc.args(["--edition", "2021", "-o"]).arg(&exe).arg(&rs);
+    run(&mut rustc, "rustc (lifted program)");
+    let source = format!("{LIFT}\nprint(answer())\n");
+    let python = run(Command::new("python3").arg("-c").arg(source), "python3");
+    check_answers(
+        LIFTED,
+        &python,
+        &run(&mut Command::new(&exe), "the lifted program"),
+    )
+}
+
 /// Exit 1 with a reason is a refusal. A crash is not.
 fn refused(code: Option<i32>, stderr: &str) -> Result<(), String> {
     match code {
@@ -308,6 +404,7 @@ fn released_binary_matches_the_known_answer() {
         source.push('\n');
     }
     source.push_str(FIXED);
+    source.push_str(FIXED_622);
     source.push_str(DRIVER);
     let py = scratch.join("crux.py");
     fs::write(&py, &source).expect("write crux.py");
@@ -347,6 +444,9 @@ fn released_binary_matches_the_known_answer() {
         }
         result = gone(&bin, &scratch, now, source).map_err(|e| format!("{name}: {e}"));
     }
+    let result = result
+        .and_then(|()| alias(&bin, &scratch))
+        .and_then(|()| lifted(&bin, &scratch));
     let _ = fs::remove_dir_all(&scratch);
     if let Err(e) = result {
         panic!("XPILE-CRUX-001 ({bin}, {expected}): {e}");

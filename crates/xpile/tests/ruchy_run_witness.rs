@@ -84,6 +84,12 @@ const KNOWN_INTERPRETER_DIVERGENCES: &[(&str, &str)] = &[(
      → `rustc` (see ruchy_exec_witness.rs).",
 )];
 
+/// The fixtures that `ruchy run` runs to the output of CPython. The interpreter
+/// of 4.2.1 has no `checked_add`, and xpile does not give up the overflow check
+/// for it. One more or one less turns the witness red. The Ruchy 5 text of
+/// `--target ruchy5` runs in CI, in `ruchy5_parity`.
+const CLEAN: &[&str] = &["if_branch_rebound"];
+
 fn tool_present(tool: &str, flag: &str) -> bool {
     Command::new(tool)
         .arg(flag)
@@ -244,9 +250,9 @@ fn ruchy_run_exit_zero_implies_cpython_stdout() {
     // Both halves must be non-empty, or the property is vacuous: with zero
     // clean runs it asserts nothing, and with zero failures the corpus has
     // stopped exercising the honest-refusal side.
-    assert!(
-        !clean_and_correct.is_empty(),
-        "no fixture executes cleanly under `ruchy run` — the property is vacuous"
+    assert_eq!(
+        clean_and_correct, CLEAN,
+        "the fixtures that `ruchy run` runs as CPython are not the recorded ones"
     );
     assert!(
         honest_failures > 0,

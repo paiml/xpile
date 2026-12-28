@@ -765,23 +765,43 @@ fn let_mut_ty(name: &str, ty: Type, value: Expr) -> Stmt {
 ///
 /// Mutating occurrence *k* therefore targets site *k* precisely.
 fn three_site_module() -> Module {
+    // `g` shows that the `i32` of `f` is a bool.
+    let g = func(
+        "g",
+        vec![],
+        Type::I64,
+        Block {
+            stmts: vec![Stmt::If {
+                cond: Expr::Call {
+                    callee: "f".into(),
+                    args: vec![],
+                },
+                then_body: vec![Stmt::Return(Expr::LitInt(1))],
+                else_body: vec![],
+            }],
+            trailing_return: Expr::LitInt(0),
+        },
+    );
     module(
         "i32const_mod",
-        vec![func(
-            "f",
-            vec![],
-            Type::Bool,
-            Block {
-                stmts: vec![
-                    let_mut_ty("flag", Type::Bool, Expr::LitBool(false)),
-                    whileloop(
-                        Expr::LitBool(true),
-                        vec![assign("flag", Expr::LitBool(true)), Stmt::Break],
-                    ),
-                ],
-                trailing_return: ident("flag"),
-            },
-        )],
+        vec![
+            func(
+                "f",
+                vec![],
+                Type::Bool,
+                Block {
+                    stmts: vec![
+                        let_mut_ty("flag", Type::Bool, Expr::LitBool(false)),
+                        whileloop(
+                            Expr::LitBool(true),
+                            vec![assign("flag", Expr::LitBool(true)), Stmt::Break],
+                        ),
+                    ],
+                    trailing_return: ident("flag"),
+                },
+            ),
+            g,
+        ],
     )
 }
 
@@ -946,8 +966,8 @@ fn i32_const_lift_is_value_preserving_or_refuses_execution_differential() {
     let mut refused = 0usize;
     for (i, n) in [0i64, 1, 2, -5, 7, 255].into_iter().enumerate() {
         let src = format!(
-            "(module\n  ;; source module: c{i}\n  (func $f (result i32)\n    \
-             i32.const {n}\n  )\n  (export \"f\" (func $f))\n)\n"
+            "(module\n  ;; source module: c{i}\n  (func $f (result i32) (local $b i32)\n    \
+             i32.const {n}\n local.set $b\n local.get $b\n if\n end\n local.get $b\n  )\n  (export \"f\" (func $f))\n)\n"
         );
         // Every source here is well-formed WAT — asserted inside the helper,
         // so a refusal below is xpile's SUBSET decision, never bad input.
@@ -1921,8 +1941,6 @@ fn the_emit_image_round_trip_hole_is_measured_not_asserted() {
         vec![
             "unary - (float)",
             "unary - (f32)",
-            "not",
-            "float /",
             "abs (int)",
             "abs (float)",
             "min (int)",
@@ -1944,7 +1962,9 @@ fn the_emit_image_round_trip_hole_is_measured_not_asserted() {
             "int <<",
             "comparison",
             "unary ~ (int)",
+            "not",
             "float +",
+            "float /",
             "f64 literal",
             "f32 passthrough",
         ],
@@ -2115,6 +2135,7 @@ fn the_invertible_helper_list_matches_the_lift_call_arms() {
         local_ty: &local_ty,
         set_counts: &set_counts,
         assigned: std::collections::HashSet::new(),
+        memory: Memory::default(),
     };
 
     // Each listed helper must be INVERTED (produce a BinOp), not refused.

@@ -33,16 +33,16 @@ mod dropped;
 mod files;
 mod int_in_float;
 mod loop_else;
-mod moves;
 mod reserved_names;
 mod scope_check;
-mod shared_object;
 pub use dropped::not_carried;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
-use xpile_frontend::{AliasSemantics, Frontend, FrontendError, LoweringProfile};
+use xpile_frontend::{
+    moves, shared_object, AliasSemantics, Frontend, FrontendError, LoweringProfile,
+};
 use xpile_meta_hir::effects::{is_plain, mark_changed_names};
 use xpile_meta_hir::{
     collect_block_idents, BinOp, Block, DictViewKind, Expr, FfiBoundary, FloatOp, Function, Item,

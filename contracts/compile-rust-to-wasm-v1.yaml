@@ -15,8 +15,9 @@ metadata:
     sibling of `C-COMPILE-RUST-TO-WGSL` and `C-COMPILE-RUST-TO-PTX-MMA`.
     This is the EMIT half of first-class bidirectional native WASM
     (PMAT-951): the tractable high→low direction (funcs / locals / if /
-    loops / i64 / f64 / calls → WASM). The lossy WASM→meta-HIR lift
-    (`SourceLang::Wasm`) is deferred to v0.2.0+ (PMAT-952+).
+    loops / i64 / f64 / calls → WASM). The WASM→meta-HIR lift
+    (`SourceLang::Wasm`) is the crate `xpile-wasm-frontend`; this contract
+    does not cover it.
 
     Asserts properties of the *emitted WAT text* and (for the executed
     witness) of its *executed numeric output* when assembled and run in a
@@ -101,7 +102,7 @@ compile_targets:
     # (graceful-skip on free CI, which lacks WABT). RUNTIME CHOICE: WABT
     # subprocess — NO new Cargo dependency, so `cargo deny check advisories`
     # is unaffected (no wasmi/wasmtime). The lossy WASM→meta-HIR LIFT half
-    # of PMAT-952 (SourceLang::Wasm + xpile-wasm-frontend) remains deferred.
+    # of PMAT-952 has its own executed witness, `crates/xpile/tests/wasm_lift`.
     quorum_policy:
       kind: DiffExec
       tolerance: 1.0e-9
