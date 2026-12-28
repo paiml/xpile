@@ -951,3 +951,85 @@ def go() -> int:
     return y * 100 + len(t)
 def main() -> None:
     print(go())
+### int_total_plus_float
+def main() -> None:
+    x = 1
+    x += 0.5
+    print(x)
+### int_best_float
+def main() -> None:
+    best = 0
+    for v in [1.5, 2.5]:
+        if v > best:
+            best = v
+    print(best)
+### int_sum_of_floats
+def main() -> None:
+    t = 0
+    for v in [1.5, 2.5]:
+        t = t + v
+    print(t)
+### dict_float_int_value
+def main() -> None:
+    d: dict[str, float] = {"a": 1}
+    print(d["a"])
+### dict_arg_int_value
+def s(d: dict[str, float]) -> float:
+    return d["a"]
+def main() -> None:
+    print(s({"a": 1}))
+### extend_ints
+def main() -> None:
+    xs = [1.5]
+    xs.extend([2, 3])
+    print(xs)
+### field_default_int
+from dataclasses import dataclass
+@dataclass
+class P:
+    x: float = 0
+def main() -> None:
+    print(P().x)
+### insert_int
+def main() -> None:
+    xs = [1.5]
+    xs.insert(0, 2)
+    print(xs)
+### list_arg_ints
+def s(xs: list[float]) -> float:
+    return xs[0]
+def main() -> None:
+    print(s([1, 2]))
+### list_int_variable
+def main() -> None:
+    n = 2
+    xs: list[float] = [n, 1.5]
+    print(xs[1])
+### float_then_int
+def main() -> None:
+    x = 1.5
+    x = 2
+    print(x)
+### setdefault_int
+def main() -> None:
+    d = {"a": 1.5}
+    print(d.setdefault("b", 2))
+### tuple_int_float
+def main() -> None:
+    t: tuple[float, float] = (1, 2.5)
+    print(t[0])
+### float_plus_int
+def main() -> None:
+    x = 1.5
+    x += 1
+    print(x)
+### float_item_plus_int
+def main() -> None:
+    xs = [1.5]
+    xs[0] += 1
+    print(xs[0])
+### int_arg_float_result
+def f(x: float) -> float:
+    return x * 0.5
+def main() -> None:
+    print(f(3))

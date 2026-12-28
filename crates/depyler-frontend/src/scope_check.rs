@@ -25,7 +25,11 @@ pub(crate) fn check(module: &Module) -> Result<(), FrontendError> {
             Item::Const { name, ty, .. } => {
                 globals.consts.insert(name, ty);
             }
-            Item::Struct { name, .. } | Item::Enum { name, .. } => {
+            Item::Struct { name, fields, .. } => {
+                globals.types.insert(name);
+                globals.fields.insert(name, fields);
+            }
+            Item::Enum { name, .. } => {
                 globals.types.insert(name);
             }
         }
@@ -61,6 +65,7 @@ struct Globals<'m> {
     functions: HashMap<&'m str, &'m Function>,
     consts: HashMap<&'m str, &'m Type>,
     types: HashSet<&'m str>,
+    fields: HashMap<&'m str, &'m [(String, Type)]>,
     /// Names from `from .sibling import f`: a foreign function of unknown shape.
     foreign: HashSet<&'m str>,
 }
@@ -144,6 +149,12 @@ impl<'m> Scope<'m> {
             | Expr::ReprStr { .. }
             | Expr::Concat { .. } => Some(Type::Str),
             Expr::BinOp { op, .. } if is_comparison(*op) => Some(Type::Bool),
+            Expr::BinOp { lhs, rhs, .. } => {
+                let ints = [lhs, rhs].map(|e| self.type_of(e) == Some(Type::I64));
+                (ints == [true, true]).then_some(Type::I64)
+            }
+            Expr::NumCast { to_float, .. } if *to_float => Some(Type::F64),
+            Expr::NumCast { .. } => Some(Type::I64),
             Expr::Clone(inner) => self.type_of(inner),
             Expr::Ident(n) => match self.lookup(n) {
                 Some(t) => t.cloned(),
@@ -161,6 +172,80 @@ impl<'m> Scope<'m> {
     fn clash(&self, want: &Type, e: &Expr) -> Option<&'static str> {
         let got = self.type_of(e)?;
         clashes(want, &got).then(|| python_name(&got))
+    }
+
+    /// `value` goes to a place of type `want`. Python keeps an int an int there;
+    /// Rust has one number type for one place, and the lowering did not convert.
+    fn number(&self, place: &str, want: &Type, value: &Expr) -> Checked {
+        // The result type of a foreign function is known only later.
+        if !self.globals.foreign.is_empty() {
+            return Ok(());
+        }
+        match (want, value) {
+            (Type::List(t) | Type::Set(t), Expr::ListLit(es) | Expr::SetLit(es)) => {
+                return es.iter().try_for_each(|e| self.number(place, t, e));
+            }
+            (Type::Tuple(ts), Expr::TupleLit(es)) => {
+                let mut pairs = ts.iter().zip(es);
+                return pairs.try_for_each(|(t, e)| self.number(place, t, e));
+            }
+            (Type::Dict(_, t), Expr::DictLit(es)) => {
+                return es.iter().try_for_each(|(_, e)| self.number(place, t, e));
+            }
+            _ => {}
+        }
+        let number = |t: &Type| matches!(t, Type::I64 | Type::F64 | Type::Bool);
+        let leaf = |t: Type| match t {
+            Type::List(t) => *t,
+            t => t,
+        };
+        let Some(got) = self.type_of(value) else {
+            return Ok(());
+        };
+        if matches!(want, Type::List(_)) != matches!(got, Type::List(_)) {
+            return Ok(());
+        }
+        let (want, got) = (leaf(want.clone()), leaf(got));
+        if want == got || !number(&want) || !number(&got) {
+            return Ok(());
+        }
+        let hint = match (&want, value) {
+            (Type::F64, Expr::LitInt(n)) => format!("write `{n}.0`"),
+            (Type::I64, _) if got == Type::F64 => "start it with a float, such as `0.0`".into(),
+            _ => format!("convert it with `{}(...)`", python_name(&want)),
+        };
+        self.refuse(format!(
+            "{place} holds `{}` and is given a value of type `{}` — Python keeps both types there, but one place has one number type here; {hint}",
+            python_name(&want),
+            python_name(&got)
+        ))
+    }
+
+    /// The declared type of what `name`, or the place `name.field`, holds.
+    fn declared(&self, name: &str) -> Option<Type> {
+        self.lookup(name).flatten().cloned()
+    }
+
+    fn element(&self, name: &str) -> Option<Type> {
+        match self.declared(name)? {
+            Type::List(t) | Type::Set(t) | Type::Dict(_, t) => Some(*t),
+            _ => None,
+        }
+    }
+
+    fn put(&self, name: &str, value: &Expr) -> Checked {
+        match self.element(name) {
+            Some(t) => self.number(&format!("`{name}`"), &t, value),
+            None => Ok(()),
+        }
+    }
+
+    fn field(&self, class: &str, field: &str, value: &Expr) -> Checked {
+        let fields = self.globals.fields.get(class).copied().unwrap_or(&[]);
+        match fields.iter().find(|(n, _)| n == field) {
+            Some((_, t)) => self.number(&format!("the field `{class}.{field}`"), t, value),
+            None => Ok(()),
+        }
     }
 
     /// A key looked up in `dict`. Python's answer to a key of another type is
@@ -373,28 +458,42 @@ impl<'m> Scope<'m> {
             | Stmt::SetAdd {
                 set_name: name,
                 elem: e,
+            } => {
+                self.variable(name)?;
+                self.expr(e)?;
+                self.put(name, e)
             }
-            | Stmt::SetRemove {
-                set_name: name,
-                elem: e,
-                ..
-            }
-            | Stmt::ListExtend {
+            Stmt::ListExtend {
                 list_name: name,
                 other: e,
             }
             | Stmt::DictUpdate {
                 dict_name: name,
                 other: e,
+            } => {
+                self.variable(name)?;
+                self.expr(e)?;
+                match self.declared(name) {
+                    Some(t) => self.number(&format!("`{name}`"), &t, e),
+                    None => Ok(()),
+                }
+            }
+            Stmt::FieldAssign { obj, field, value } => {
+                self.variable(obj)?;
+                self.expr(value)?;
+                match self.declared(obj) {
+                    Some(Type::Struct(class)) => self.field(&class, field, value),
+                    _ => Ok(()),
+                }
+            }
+            Stmt::SetRemove {
+                set_name: name,
+                elem: e,
+                ..
             }
             | Stmt::ListRemoveValue {
                 list_name: name,
                 value: e,
-            }
-            | Stmt::FieldAssign {
-                obj: name,
-                value: e,
-                ..
             } => {
                 self.variable(name)?;
                 self.expr(e)
@@ -406,7 +505,8 @@ impl<'m> Scope<'m> {
                 elem,
             } => {
                 self.variable(list_name)?;
-                self.exprs([index, elem])
+                self.exprs([index, elem])?;
+                self.put(list_name, elem)
             }
             Stmt::IndexAssign {
                 list_name,
@@ -415,7 +515,11 @@ impl<'m> Scope<'m> {
             } => {
                 self.variable(list_name)?;
                 self.exprs(indices)?;
-                self.expr(value)
+                self.expr(value)?;
+                match indices.len() {
+                    1 => self.put(list_name, value),
+                    _ => Ok(()),
+                }
             }
             Stmt::DictSet {
                 dict_name,
@@ -423,7 +527,8 @@ impl<'m> Scope<'m> {
                 value,
             } => {
                 self.variable(dict_name)?;
-                self.exprs([key, value])
+                self.exprs([key, value])?;
+                self.put(dict_name, value)
             }
             Stmt::IndexAppend {
                 base, index, elem, ..
@@ -490,7 +595,7 @@ impl<'m> Scope<'m> {
                 "`{name}` has type `{}` and is then given a value of type `{got}` — a variable keeps one type here; use a second name",
                 python_name(ty)
             )),
-            None => Ok(()),
+            None => self.number(&format!("`{name}`"), ty, value),
         }
     }
 
@@ -535,6 +640,11 @@ impl<'m> Scope<'m> {
                     python_name(&p.ty)
                 ));
             }
+            self.number(
+                &format!("the parameter `{}` of `{callee}`", p.name),
+                &p.ty,
+                a,
+            )?;
         }
         Ok(())
     }
@@ -687,7 +797,11 @@ impl<'m> Scope<'m> {
             Expr::DictSetDefault { dict, key, default }
             | Expr::DictGetOr { dict, key, default } => {
                 self.exprs([&**dict, &**key, &**default])?;
-                self.key(dict, key)
+                self.key(dict, key)?;
+                match self.type_of(dict) {
+                    Some(Type::Dict(_, t)) => self.number("the dict", &t, default),
+                    _ => Ok(()),
+                }
             }
             Expr::SetContains { set, elem } => self.exprs([&**set, &**elem]),
             Expr::ListContains { list, elem } => self.exprs([&**list, &**elem]),
@@ -721,7 +835,11 @@ impl<'m> Scope<'m> {
                 self.names.truncate(mark);
                 Ok(())
             }
-            Expr::StructLit { fields, .. } => self.exprs(fields.iter().map(|(_, v)| v)),
+            Expr::StructLit { name, fields } => {
+                self.exprs(fields.iter().map(|(_, v)| v))?;
+                let mut fields = fields.iter();
+                fields.try_for_each(|(f, v)| self.field(name, f, v))
+            }
             Expr::DictLit(pairs) => self.exprs(pairs.iter().flat_map(|(k, v)| [k, v])),
             Expr::Index { collection, index } => self.exprs([&**collection, &**index]),
             Expr::DictGet { dict, key }

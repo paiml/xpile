@@ -44,13 +44,16 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
 
-- `exit0_compiles` runs 185 small programs. Each is refused, or compiles and does
+- `exit0_compiles` runs 201 small programs. Each is refused, or compiles and does
   what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
   rejects; now none does.
 - Fixed: a name bound in a loop, its `else` or a dict-valued local is there after
   the loop, and an int literal is found among floats.
 - Refused by name: an undefined name, call or class, a wrong number or type of
   arguments, a dict key of the wrong type, and a second type for one variable.
+- An int in a place that holds floats, or a float in one that holds ints, is refused
+  by name where the output did not compile: `t = 0` and then `t = t + 0.5`,
+  `{"a": 1}` as `dict[str, float]`, `xs.insert(0, 2)` on a list of floats.
 - A comprehension's variable no longer meets the function's own variable of that
   name. In WASM, `y = 5; t = {x + y for x in a for y in b}` changed `y`.
 - Two more silent wrong answers are gone. After a loop that never ran, its names hold no
