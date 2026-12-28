@@ -93,7 +93,7 @@ pub fn emit_module(module: &Module) -> Result<String, RuchyCodegenError> {
     // PMAT-573: escape Rust-keyword identifiers on a cloned IR before
     // emission (Ruchy shares Rust's keyword set + raw-identifier `r#`
     // syntax). See the Rust backend's twin and `escape_rust_reserved_idents`.
-    let mut module = module.clone();
+    let mut module = xpile_meta_hir::expand_for_ranges(module).into_owned();
     xpile_meta_hir::escape_rust_reserved_idents(&mut module);
     let module = &module;
     let mut out = String::new();
@@ -408,6 +408,7 @@ fn function_bigint_mode(f: &Function) -> bool {
             | Stmt::Print { .. }
             | Stmt::Raise { .. } => false,
             Stmt::While { body, .. }
+            | Stmt::ForRange { body, .. }
             | Stmt::ForEach { body, .. }
             | Stmt::ForEachPair { body, .. }
             | Stmt::ForEachZip3 { body, .. } => body.iter().any(stmt_has_bigint),
@@ -803,6 +804,9 @@ fn emit_stmt_indented(
             writeln!(out, "{indent}}}")?;
             Ok(())
         }
+        Stmt::ForRange { .. } => Err(RuchyCodegenError::Unsupported(
+            "a `for … in range(…)` loop that `expand_for_ranges` did not write out".into(),
+        )),
         Stmt::While { cond, body } => {
             write!(out, "{indent}while ")?;
             emit_expr(out, cond, mode)?;

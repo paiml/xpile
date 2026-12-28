@@ -42,6 +42,16 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - `float(a) / float(b)` still rounds each operand first, as CPython does. For a
   zero divisor it now says "float division by zero", also as CPython does.
 
+### A counted loop is a statement of its own in the meta-HIR
+
+- `for i in range(...)` was turned into a `while` with a hidden counter by the
+  Python frontend, so no target could see a counted loop. It is now
+  `Stmt::ForRange`. A target without such a loop calls `expand_for_ranges` and
+  gets the same `while` as before.
+- No output changes: the 1,034 Python samples give the same text and exit code
+  on all eight targets. Eight refusals of `--target shell` now name the `for`
+  loop instead of a `while` loop.
+
 ## [0.1.620] - 2026-12-28
 
 This release publishes 32 crates. `xpile-ruchy5-codegen` is new on crates.io.
