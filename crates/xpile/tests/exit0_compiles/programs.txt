@@ -5086,3 +5086,2380 @@ def main() -> None:
     w = f()
     w.append(3)
     print(a, b)
+### nested_alias_in
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v = [1]
+    def f(n: int) -> int:
+        w = v
+        w.append(n)
+        return len(w)
+    print(f(1), f(2), v)
+### nested_copy_in
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v = [1]
+    def f(n: int) -> int:
+        w = v[:]
+        w.append(n)
+        return len(w)
+    print(f(1), f(2), v)
+### nested_dict0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        v["b"] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        if n > 0:
+            v["b"] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        v.pop("a")
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        if n > 0:
+            v.pop("a")
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict1x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    n = 2
+    g = lambda q: v.pop("a")
+    g(1)
+    print(len(v))
+### nested_dict2d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        v.setdefault("q", n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict2l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    def f(n: int) -> int:
+        if n > 0:
+            v.setdefault("q", n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_dict2x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: dict[str, int] = {"a": 1}
+    n = 2
+    g = lambda q: v.setdefault("q", n)
+    g(1)
+    print(len(v))
+### nested_list0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        v.append(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            v.append(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list0x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    n = 2
+    g = lambda q: v.append(n)
+    g(1)
+    print(len(v))
+### nested_list1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        v[0] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            v[0] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list2d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        v.pop()
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list2l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            v.pop()
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list2x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    n = 2
+    g = lambda q: v.pop()
+    g(1)
+    print(len(v))
+### nested_list3d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        v.sort()
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list3l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            v.sort()
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list3x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    n = 2
+    g = lambda q: v.sort()
+    g(1)
+    print(len(v))
+### nested_list4d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        push(v)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list4l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    def f(n: int) -> int:
+        if n > 0:
+            push(v)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_list4x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[int] = [1]
+    n = 2
+    g = lambda q: push(v)
+    g(1)
+    print(len(v))
+### nested_loop_dict
+def main() -> None:
+    w = "a b a"
+    def f(t: str) -> int:
+        d: dict[str, int] = {}
+        for x in t.split():
+            d[x] = d.get(x, 0) + 1
+        return d["a"]
+    print(f(w), f(w), w)
+### nested_loop_in
+def main() -> None:
+    def f(n: int) -> int:
+        s = 0
+        for i in range(n):
+            s += i
+        return s
+    print(f(4))
+### nested_loop_list
+def main() -> None:
+    def f(xs: list[int]) -> int:
+        s = 0
+        for x in xs:
+            s += x
+        while s > 5:
+            s -= 1
+        return s
+    print(f([1, 2, 9]))
+### nested_loop_ret
+def main() -> None:
+    def f(n: int) -> int:
+        for i in range(n):
+            if i == 2:
+                return i
+        return -1
+    print(f(5), f(1))
+### nested_loop_str
+def main() -> None:
+    pre = "<"
+    def f(xs: list[str]) -> str:
+        out = pre
+        for x in xs:
+            out += x
+        return out
+    print(f(["a", "b"]), f([]), pre)
+### nested_loop_try
+def main() -> None:
+    def f(s: str) -> int:
+        try:
+            n = int(s)
+        except ValueError:
+            n = -1
+        return n
+    print(f("3"), f("x"))
+### nested_loop_two
+def main() -> None:
+    def f(n: int) -> int:
+        s = 0
+        for i in range(n):
+            for j in range(i, 0, -1):
+                if j == 2:
+                    continue
+                s += j
+        return s
+    for k in range(3):
+        print(f(k + 2))
+### nested_nest0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    def f(n: int) -> int:
+        v[0].append(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_nest0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    def f(n: int) -> int:
+        if n > 0:
+            v[0].append(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_nest0x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    n = 2
+    g = lambda q: v[0].append(n)
+    g(1)
+    print(len(v))
+### nested_nest1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    def f(n: int) -> int:
+        v[0][0] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_nest1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: list[list[int]] = [[1]]
+    def f(n: int) -> int:
+        if n > 0:
+            v[0][0] = n
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_obj0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    def f(n: int) -> int:
+        v.n = n
+        return n
+    print(f(2) + f(3))
+    print(v.n)
+### nested_obj0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    def f(n: int) -> int:
+        if n > 0:
+            v.n = n
+        return n
+    print(f(2) + f(3))
+    print(v.n)
+### nested_obj1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    def f(n: int) -> int:
+        v.up()
+        return n
+    print(f(2) + f(3))
+    print(v.n)
+### nested_obj1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    def f(n: int) -> int:
+        if n > 0:
+            v.up()
+        return n
+    print(f(2) + f(3))
+    print(v.n)
+### nested_obj1x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: B = B(1)
+    n = 2
+    g = lambda q: v.up()
+    g(1)
+    print(v.n)
+### nested_own_ok
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    def f(n: int) -> int:
+        xs = [n]
+        xs.append(2)
+        return len(xs)
+    print(f(1), f(2))
+### nested_param_ok
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    def f(x: list[int], n: int) -> int:
+        x.append(n)
+        return len(x)
+    print(f([1], 2))
+### nested_param_seen
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v = [1]
+    def f(x: list[int], n: int) -> int:
+        x.append(n)
+        return len(x)
+    print(f(v, 2))
+    print(v)
+### nested_set0d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f(n: int) -> int:
+        v.add(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_set0l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f(n: int) -> int:
+        if n > 0:
+            v.add(n)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_set0x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    n = 2
+    g = lambda q: v.add(n)
+    g(1)
+    print(len(v))
+### nested_set1d
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f(n: int) -> int:
+        v.discard(1)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_set1l
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    def f(n: int) -> int:
+        if n > 0:
+            v.discard(1)
+        return n
+    print(f(2) + f(3))
+    print(len(v))
+### nested_set1x
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    v: set[int] = {1}
+    n = 2
+    g = lambda q: v.discard(1)
+    g(1)
+    print(len(v))
+### nested_shadow
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> int:
+        self.n += 1
+        return self.n
+def push(x: list[int]) -> int:
+    x.append(1)
+    return len(x)
+def main() -> None:
+    xs = [1]
+    def f(n: int) -> int:
+        xs = [n]
+        xs.append(3)
+        return len(xs)
+    print(f(1), xs)
+### nested_shadow2
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        t = n
+        t += 3
+        return t
+    print(f(1), t)
+### nested_shadow_after
+def main() -> None:
+    def f(n: int) -> int:
+        t = n
+        return t
+    t = "z"
+    print(f(5), t)
+### nested_shadow_if
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        if n > 0:
+            t = 5
+        else:
+            t = 6
+        return t
+    print(f(5), f(-1), t)
+### nested_shadow_int
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        t = n
+        t += 3
+        return t
+    print(f(1), t)
+### nested_shadow_loop
+def main() -> None:
+    i = 7
+    def f(n: int) -> int:
+        s = 0
+        for i in range(n):
+            s += i
+        return s
+    print(f(4), i)
+### nested_shadow_mut
+def main() -> None:
+    t = 1
+    t = 2
+    def f(n: int) -> int:
+        t = n
+        return t
+    print(f(5), f(6), t)
+### nested_shadow_rec
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        t = n - 1
+        return 0 if t < 1 else f(t) + 1
+    print(f(5), t)
+### nested_shadow_type
+def main() -> None:
+    t = "a"
+    def f(n: int) -> int:
+        t = n + 1
+        return t
+    print(f(1), t)
+### nested_shadow_unbound
+def main() -> None:
+    t = 1
+    def f(n: int) -> int:
+        t += n
+        return t
+    print(f(1), t)
+### given_m_alias
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    p = n
+    print(n.both(p))
+### given_m_bump
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    print(n.bump(n))
+### given_m_copy
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    print(n.take(n.xs[:]), n.xs)
+### given_m_field
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    print(n.take(n.xs))
+### given_m_field_ok
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    p = N([4, 5], 1)
+    print(n.take(p.xs), p.xs, n.xs)
+### given_m_int
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    print(n.take([n.k]), n.k)
+### given_m_list
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    ns = [n]
+    print(n.both(ns[0]))
+### given_m_look
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    print(n.look(n), n.xs)
+### given_m_other
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    p = N([4, 5], 1)
+    print(n.both(p), n.xs, p.xs)
+### given_m_same
+class N:
+    def __init__(self, xs: list[int], k: int) -> None:
+        self.xs = xs
+        self.k = k
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+    def look(self, o: "N") -> int:
+        return len(o.xs) + len(self.xs)
+    def take(self, ys: list[int]) -> int:
+        self.xs.append(1)
+        return len(ys)
+    def bump(self, o: "N") -> int:
+        self.k += 1
+        return o.k
+def main() -> None:
+    n = N([1], 2)
+    print(n.both(n))
+### given_d6
+def f(a: list[int], b: list[int]) -> int:
+    a.append(1)
+    return len(b)
+def main() -> None:
+    v = [1]
+    print(f(v, v))
+### given_d7
+def f(a: list[int], b: list[int]) -> int:
+    a.append(1)
+    return len(b)
+def g(v: list[list[int]]) -> int:
+    return f(v[0], v[0])
+def main() -> None:
+    print(g([[1]]))
+### given_d8
+def main() -> None:
+    a = [1]
+    rows = [[0], [0]]
+    rows[0] = a
+    rows[1] = a
+    rows[0].append(5)
+    print(rows)
+### given_d10
+class N:
+    def __init__(self, xs: list[int]) -> None:
+        self.xs = xs
+    def both(self, o: "N") -> int:
+        self.xs.append(1)
+        return len(o.xs)
+def main() -> None:
+    n = N([1])
+    print(n.both(n))
+### given_app_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    w: list[dict[str, int]] = []
+    w.append(c[0].x)
+    print(len(w))
+    print(len(c[0].x))
+### given_app_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    w: list[list[int]] = []
+    w.append(c[0].x)
+    print(len(w))
+    print(c[0].x)
+### given_app_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    w: list[B] = []
+    w.append(c[0].x)
+    print(len(w))
+    print(c[0].x.n)
+### given_app_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    w: list[str] = []
+    w.append(c[0].x)
+    print(len(w))
+    print(c[0].x)
+### given_app_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    w: list[tuple[int, str]] = []
+    w.append(c[0].x)
+    print(len(w))
+    print(c[0].x)
+### given_arg_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    print(take(c[0].x))
+    print(take(c[0].x))
+    print(len(c[0].x))
+### given_arg_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    print(take(c[0].x))
+    print(take(c[0].x))
+    print(c[0].x)
+### given_arg_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    print(take(c[0].x))
+    print(take(c[0].x))
+    print(c[0].x.n)
+### given_arg_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    print(take(c[0].x))
+    print(take(c[0].x))
+    print(c[0].x)
+### given_arg_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    print(take(c[0].x))
+    print(take(c[0].x))
+    print(c[0].x)
+### given_back_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    c[0].x = z
+    print(len(c[0].x))
+    print(len(c[0].x))
+### given_back_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    c[0].x = z
+    print(c[0].x)
+    print(c[0].x)
+### given_back_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    c[0].x = z
+    print(c[0].x.n)
+    print(c[0].x.n)
+### given_back_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    c[0].x = z
+    print(c[0].x)
+    print(c[0].x)
+### given_back_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    c[0].x = z
+    print(c[0].x)
+    print(c[0].x)
+### given_bind_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    w = c[0].x
+    print(len(w))
+    print(len(c[0].x))
+### given_bind_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    w = c[0].x
+    print(w)
+    print(c[0].x)
+### given_bind_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    w = c[0].x
+    print(w.n)
+    print(c[0].x.n)
+### given_bind_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    w = c[0].x
+    print(w)
+    print(c[0].x)
+### given_bind_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    w = c[0].x
+    print(w)
+    print(c[0].x)
+### given_clos_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    def f() -> int:
+        return take(c[0].x)
+    print(f() + f())
+    print(len(c[0].x))
+### given_clos_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    def f() -> int:
+        return take(c[0].x)
+    print(f() + f())
+    print(c[0].x)
+### given_clos_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    def f() -> int:
+        return take(c[0].x)
+    print(f() + f())
+    print(c[0].x.n)
+### given_clos_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    def f() -> int:
+        return take(c[0].x)
+    print(f() + f())
+    print(c[0].x)
+### given_clos_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    def f() -> int:
+        return take(c[0].x)
+    print(f() + f())
+    print(c[0].x)
+### given_comp_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    print([take(c[0].x) for i in range(2)])
+    print(len(c[0].x))
+### given_comp_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    print([take(c[0].x) for i in range(2)])
+    print(c[0].x)
+### given_comp_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    print([take(c[0].x) for i in range(2)])
+    print(c[0].x.n)
+### given_comp_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    print([take(c[0].x) for i in range(2)])
+    print(c[0].x)
+### given_comp_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    print([take(c[0].x) for i in range(2)])
+    print(c[0].x)
+### given_cond_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    w = c[0].x if k > 0 else c[0].x
+    print(len(w))
+    print(len(c[0].x))
+### given_cond_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    w = c[0].x if k > 0 else c[0].x
+    print(w)
+    print(c[0].x)
+### given_cond_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    w = c[0].x if k > 0 else c[0].x
+    print(w.n)
+    print(c[0].x.n)
+### given_cond_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    w = c[0].x if k > 0 else c[0].x
+    print(w)
+    print(c[0].x)
+### given_cond_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    w = c[0].x if k > 0 else c[0].x
+    print(w)
+    print(c[0].x)
+### given_ctor_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    w = C(c[0].x)
+    print(take(w.x))
+    print(len(c[0].x))
+### given_ctor_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    w = C(c[0].x)
+    print(take(w.x))
+    print(c[0].x)
+### given_ctor_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    w = C(c[0].x)
+    print(take(w.x))
+    print(c[0].x.n)
+### given_ctor_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    w = C(c[0].x)
+    print(take(w.x))
+    print(c[0].x)
+### given_ctor_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    w = C(c[0].x)
+    print(take(w.x))
+    print(c[0].x)
+### given_dset_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    w: dict[int, dict[str, int]] = {}
+    w[1] = c[0].x
+    print(len(w))
+    print(len(c[0].x))
+### given_dset_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    w: dict[int, list[int]] = {}
+    w[1] = c[0].x
+    print(len(w))
+    print(c[0].x)
+### given_dset_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    w: dict[int, B] = {}
+    w[1] = c[0].x
+    print(len(w))
+    print(c[0].x.n)
+### given_dset_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    w: dict[int, str] = {}
+    w[1] = c[0].x
+    print(len(w))
+    print(c[0].x)
+### given_dset_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    w: dict[int, tuple[int, str]] = {}
+    w[1] = c[0].x
+    print(len(w))
+    print(c[0].x)
+### given_loop_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    for i in range(2):
+        print(take(c[0].x))
+    print(len(c[0].x))
+### given_loop_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    for i in range(2):
+        print(take(c[0].x))
+    print(c[0].x)
+### given_loop_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    for i in range(2):
+        print(take(c[0].x))
+    print(c[0].x.n)
+### given_loop_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    for i in range(2):
+        print(take(c[0].x))
+    print(c[0].x)
+### given_loop_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    for i in range(2):
+        print(take(c[0].x))
+    print(c[0].x)
+### given_lst_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    w = [c[0].x, c[0].x]
+    print(len(w))
+    print(len(c[0].x))
+### given_lst_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    w = [c[0].x, c[0].x]
+    print(len(w))
+    print(c[0].x)
+### given_lst_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    w = [c[0].x, c[0].x]
+    print(len(w))
+    print(c[0].x.n)
+### given_lst_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    w = [c[0].x, c[0].x]
+    print(len(w))
+    print(c[0].x)
+### given_lst_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    w = [c[0].x, c[0].x]
+    print(len(w))
+    print(c[0].x)
+### given_ret_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    print(take(give(c)))
+    print(len(c[0].x))
+### given_ret_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    print(take(give(c)))
+    print(c[0].x)
+### given_ret_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    print(take(give(c)))
+    print(c[0].x.n)
+### given_ret_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    print(take(give(c)))
+    print(c[0].x)
+### given_ret_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    print(take(give(c)))
+    print(c[0].x)
+### given_tup_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    w = (c[0].x, 5)
+    print(w[1])
+    print(len(c[0].x))
+### given_tup_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    w = (c[0].x, 5)
+    print(w[1])
+    print(c[0].x)
+### given_tup_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    w = (c[0].x, 5)
+    print(w[1])
+    print(c[0].x.n)
+### given_tup_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    w = (c[0].x, 5)
+    print(w[1])
+    print(c[0].x)
+### given_tup_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    w = (c[0].x, 5)
+    print(w[1])
+    print(c[0].x)
+### given_unp_nestf_dict
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: dict[str, int]) -> None:
+        self.x = x
+def take(x: dict[str, int]) -> int:
+    return len(x)
+def give(c: list[C]) -> dict[str, int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: dict[str, int] = {"a": 1}
+    c = [C(z)]
+    w, q = c[0].x, 3
+    print(len(w))
+    print(len(c[0].x))
+### given_unp_nestf_list
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: list[int]) -> None:
+        self.x = x
+def take(x: list[int]) -> int:
+    return len(x)
+def give(c: list[C]) -> list[int]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: list[int] = [2, 1]
+    c = [C(z)]
+    w, q = c[0].x, 3
+    print(w)
+    print(c[0].x)
+### given_unp_nestf_obj
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: B) -> None:
+        self.x = x
+def take(x: B) -> int:
+    return x.n
+def give(c: list[C]) -> B:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: B = B(3)
+    c = [C(z)]
+    w, q = c[0].x, 3
+    print(w.n)
+    print(c[0].x.n)
+### given_unp_nestf_str
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: str) -> None:
+        self.x = x
+def take(x: str) -> int:
+    return len(x)
+def give(c: list[C]) -> str:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: str = "ab"
+    c = [C(z)]
+    w, q = c[0].x, 3
+    print(w)
+    print(c[0].x)
+### given_unp_nestf_tup
+class B:
+    def __init__(self, n: int) -> None:
+        self.n = n
+class C:
+    def __init__(self, x: tuple[int, str]) -> None:
+        self.x = x
+def take(x: tuple[int, str]) -> int:
+    return len(x)
+def give(c: list[C]) -> tuple[int, str]:
+    return c[0].x
+def main() -> None:
+    k = 1
+    z: tuple[int, str] = (1, "a")
+    c = [C(z)]
+    w, q = c[0].x, 3
+    print(w)
+    print(c[0].x)

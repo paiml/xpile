@@ -11,7 +11,7 @@
 //! An object is given by a name and a depth: `rows` is depth 0, `rows[0]` is
 //! depth 1. A field of a variable has its own name, `self.rows`.
 
-use crate::moves::{names_in, names_in_expr};
+use crate::moves::outside;
 use crate::FrontendError;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use xpile_meta_hir::{
@@ -416,10 +416,7 @@ fn inner_in(body: &[Stmt], found: &mut Vec<Found>, types: &mut HashMap<String, T
                 ty: ty.clone(),
                 mutable: *mutable,
             });
-            let mut outside = std::collections::HashSet::new();
-            names_in(&b.stmts, &mut outside);
-            names_in_expr(&b.trailing_return, &mut outside);
-            let outside = outside.into_iter().collect();
+            let outside = outside(s).into_iter().collect();
             found.push(((name.clone(), params.collect()), b, outside));
             continue;
         }
@@ -491,10 +488,23 @@ impl<'m> Program<'m> {
                 refused = refused.or(walk.refused);
             }
             if next == self.summaries {
-                return refused;
+                return refused.or_else(|| self.changes_outside());
             }
             self.summaries = next;
         }
+    }
+
+    /// The output of an inner function is a closure that cannot change what is
+    /// outside of it.
+    fn changes_outside(&self) -> Option<String> {
+        self.inner.iter().find_map(|inner| {
+            let changes = &self.summaries.get(&inner.key)?.changes;
+            let (i, path, _) = changes.iter().find(|(i, ..)| *i >= inner.own)?;
+            let (f, p) = (&inner.function.name, &inner.function.params[*i].name);
+            Some(format!(
+                "nested function `{f}` changes `{p}{path}` of the function around it, which is not supported — give it to `{f}` and return the new value, or make `{f}` a method of a class that holds it"
+            ))
+        })
     }
 
     /// The function that `callee` names in the function `key`, if it is an inner
@@ -926,6 +936,9 @@ impl<'p, 'm> Walk<'p, 'm> {
             let how = format!("`{name}` changed what {} holds", shown(arg));
             let fields = path.matches('.').count() as i32;
             let real = *i == 0 && method || *i >= own;
+            if let (true, Some((n, 0))) = (real, Self::place(arg)) {
+                self.given_twice(&format!("{n}{path}"), *i, args, &how);
+            }
             match Self::place(arg) {
                 Some((n, 0)) => self.change(&format!("{n}{path}"), *depth, !real, &how),
                 _ => self.change_value(strip(arg), depth + fields, !real, &how),
@@ -948,6 +961,25 @@ impl<'p, 'm> Walk<'p, 'm> {
                     let why = self.message(&l.name, how);
                     self.refuse(why);
                 }
+            }
+        }
+    }
+
+    /// `n.both(n)`: the method changes `n`, and has a copy of it too.
+    fn given_twice(&mut self, changed: &str, i: usize, args: &[&'m Expr], how: &str) {
+        for (j, arg) in args.iter().enumerate() {
+            let links = if j == i {
+                Vec::new()
+            } else {
+                self.value(arg).links
+            };
+            let same = self.now.reach(&links).into_iter().find(|l| {
+                l.min + l.off <= self.deepest(&l.name)
+                    && (below(&l.name, changed).is_some() || below(changed, &l.name).is_some())
+            });
+            if let Some(l) = same {
+                let why = self.message(&l.name, how);
+                self.refuse(why);
             }
         }
     }
