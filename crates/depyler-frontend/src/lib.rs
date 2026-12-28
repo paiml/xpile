@@ -87,7 +87,19 @@ struct FnSig {
     /// invisible through the other (a SILENT diverge, sweep #8). Call sites
     /// binding a struct result of such a fn apply the PMAT-1016C
     /// three-way disposition to (arg, binding).
-    returns_param: bool,
+    ///
+    /// These are the names of the parameters that can be returned.
+    returned: Vec<String>,
+}
+
+impl FnSig {
+    /// Can the result be the argument at `i`, or a part of it?
+    fn returns_arg(&self, i: usize) -> bool {
+        match self.params.get(i) {
+            Some(p) => self.returned.contains(p),
+            None => !self.returned.is_empty(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -1613,15 +1625,19 @@ fn alias_class_analysis(
             }
             ast::Expr::Call(c) => {
                 if let ast::Expr::Name(f) = c.func.as_ref() {
-                    let launders = signatures
-                        .get(f.id.as_str())
-                        .is_some_and(|s| s.returns_param);
+                    let sig = signatures.get(f.id.as_str());
                     let is_ctor = structs.contains_key(f.id.as_str());
-                    if launders || is_ctor {
-                        for a in &c.args {
+                    for (i, a) in c.args.iter().enumerate() {
+                        if is_ctor || sig.is_some_and(|s| s.returns_arg(i)) {
                             rhs_sources(a, signatures, structs, out);
                         }
-                        for kw in &c.keywords {
+                    }
+                    for kw in &c.keywords {
+                        let returned = |s: &FnSig| match &kw.arg {
+                            Some(name) => s.returned.iter().any(|p| p == name.as_str()),
+                            None => !s.returned.is_empty(),
+                        };
+                        if is_ctor || sig.is_some_and(returned) {
                             rhs_sources(&kw.value, signatures, structs, out);
                         }
                     }
@@ -1632,7 +1648,7 @@ fn alias_class_analysis(
                     // benign unless the class is object-mutated).
                     let m = attr.attr.as_str();
                     let method_launders = signatures.iter().any(|(k, s)| {
-                        s.returns_param && k.rsplit_once('#').is_some_and(|(_, mm)| mm == m)
+                        !s.returned.is_empty() && k.rsplit_once('#').is_some_and(|(_, mm)| mm == m)
                     });
                     if method_launders {
                         rhs_sources(attr.value.as_ref(), signatures, structs, out);
@@ -3454,10 +3470,15 @@ impl PythonFrontend {
                 // container/struct — `def head(xs) -> int: return xs[0]`
                 // returns a COPIED scalar (no aliasing); the type-blind flag
                 // falsely refused the common scalar-interior-read idiom.
-                let returns_param = matches!(
+                let shares = matches!(
                     ret,
                     Type::Struct(_) | Type::List(_) | Type::Dict(_, _) | Type::Set(_)
-                ) && may_return_param(&f.body, &params);
+                );
+                let returned: Vec<String> = params
+                    .iter()
+                    .filter(|p| shares && may_return_param(&f.body, std::slice::from_ref(*p)))
+                    .cloned()
+                    .collect();
                 sig_map.insert(
                     f.name.to_string(),
                     FnSig {
@@ -3466,7 +3487,7 @@ impl PythonFrontend {
                         param_types,
                         defaults,
                         variadic,
-                        returns_param,
+                        returned,
                     },
                 );
             }
@@ -3541,7 +3562,7 @@ impl PythonFrontend {
                                 defaults: defaults.clone(),
                                 variadic: None,
                                 // A synthesized ctor returns a FRESH struct.
-                                returns_param: false,
+                                returned: Vec::new(),
                             },
                         );
                     }
@@ -3556,10 +3577,15 @@ impl PythonFrontend {
                     // PMAT-1022 refinement: scalar-returning methods
                     // (`take(self) -> int: return self.count`) never alias —
                     // gate on a container/struct return type.
-                    let returns_param = matches!(
+                    let shares = matches!(
                         ret,
                         Type::Struct(_) | Type::List(_) | Type::Dict(_, _) | Type::Set(_)
-                    ) && may_return_param(&m.body, &check_params);
+                    );
+                    let returned: Vec<String> = check_params
+                        .iter()
+                        .filter(|p| shares && may_return_param(&m.body, std::slice::from_ref(*p)))
+                        .cloned()
+                        .collect();
                     sig_map.insert(
                         key,
                         FnSig {
@@ -3568,7 +3594,7 @@ impl PythonFrontend {
                             param_types,
                             defaults,
                             variadic: None,
-                            returns_param,
+                            returned,
                         },
                     );
                 }
@@ -13312,17 +13338,23 @@ fn apply_alias_dispositions(
         Type::Struct(_) | Type::List(_) | Type::Dict(_, _) | Type::Set(_),
     ) = (&value, &ty)
     {
-        if ctx.signatures.get(callee).is_some_and(|s| s.returns_param) {
+        if let Some(sig) = ctx
+            .signatures
+            .get(callee)
+            .filter(|s| !s.returned.is_empty())
+        {
             // PMAT-1019 (sweep #9): nested launder chains —
             // `ident(ident(c))` hides `c` behind a call expression, so
             // recurse through args that are themselves calls to
             // param-returning fns and collect every reachable ident.
             fn collect_launder_srcs<'a>(
                 ctx: &LoweringCtx,
+                sig: &FnSig,
                 args: &'a [Expr],
                 out: &mut Vec<&'a String>,
             ) {
-                for arg in args {
+                let returned = args.iter().enumerate().filter(|(i, _)| sig.returns_arg(*i));
+                for (_, arg) in returned {
                     match arg {
                         Expr::Ident(n) => out.push(n),
                         Expr::Clone(inner) => {
@@ -13334,12 +13366,8 @@ fn apply_alias_dispositions(
                             callee: inner_callee,
                             args: inner_args,
                         } => {
-                            if ctx
-                                .signatures
-                                .get(inner_callee)
-                                .is_some_and(|s| s.returns_param)
-                            {
-                                collect_launder_srcs(ctx, inner_args, out);
+                            if let Some(inner) = ctx.signatures.get(inner_callee) {
+                                collect_launder_srcs(ctx, inner, inner_args, out);
                             }
                         }
                         _ => {}
@@ -13347,7 +13375,7 @@ fn apply_alias_dispositions(
                 }
             }
             let mut srcs: Vec<&String> = Vec::new();
-            collect_launder_srcs(ctx, args, &mut srcs);
+            collect_launder_srcs(ctx, sig, args, &mut srcs);
             for src in srcs {
                 if !matches!(
                     ctx.name_types.get(src),
