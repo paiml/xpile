@@ -67,8 +67,7 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - The pass follows the order of the statements, so programs that were refused run:
   `rows.append([3])` or `rows[0] = [5]` while `h = rows[0]` is in use, and Pascal's
   triangle from `prev = rows[-1]`.
-- Not followed: two parameters that are one object, and one element put twice into a
-  list by its index.
+- `n.both(n)` is refused where `both` changes `n`: the method had a copy as its argument.
 
 ### What to do when crates.io answers 429 (Refs #2126)
 
@@ -108,7 +107,7 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
 
-- `exit0_compiles` runs 786 small programs. Each is refused, or compiles and does
+- `exit0_compiles` runs 870 small programs. Each is refused, or compiles and does
   what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
   rejects; now none does.
 - Fixed: a name bound in a loop, its `else` or a dict-valued local is there after

@@ -936,6 +936,9 @@ impl<'p, 'm> Walk<'p, 'm> {
             let how = format!("`{name}` changed what {} holds", shown(arg));
             let fields = path.matches('.').count() as i32;
             let real = *i == 0 && method || *i >= own;
+            if let (true, Some((n, 0))) = (real, Self::place(arg)) {
+                self.given_twice(&format!("{n}{path}"), *i, args, &how);
+            }
             match Self::place(arg) {
                 Some((n, 0)) => self.change(&format!("{n}{path}"), *depth, !real, &how),
                 _ => self.change_value(strip(arg), depth + fields, !real, &how),
@@ -958,6 +961,25 @@ impl<'p, 'm> Walk<'p, 'm> {
                     let why = self.message(&l.name, how);
                     self.refuse(why);
                 }
+            }
+        }
+    }
+
+    /// `n.both(n)`: the method changes `n`, and has a copy of it too.
+    fn given_twice(&mut self, changed: &str, i: usize, args: &[&'m Expr], how: &str) {
+        for (j, arg) in args.iter().enumerate() {
+            let links = if j == i {
+                Vec::new()
+            } else {
+                self.value(arg).links
+            };
+            let same = self.now.reach(&links).into_iter().find(|l| {
+                l.min + l.off <= self.deepest(&l.name)
+                    && (below(&l.name, changed).is_some() || below(changed, &l.name).is_some())
+            });
+            if let Some(l) = same {
+                let why = self.message(&l.name, how);
+                self.refuse(why);
             }
         }
     }
