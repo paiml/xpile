@@ -34,6 +34,10 @@ Work merged after the `v0.1.620` tag is cut lands here.
   the parameter. `math.fabs` is there, and `math.fabs(-3)` prints `3.0`.
 - After `r = pick(p, q)`, only a parameter that `pick` can return shares its list with
   `r`. If `pick` returns `q`, a change of `p` is no longer refused.
+- `print(sum(xs))` of an empty `list[float]` printed `0.0`; Python prints the int `0`.
+  The output now stops there and names the fix, `sum(xs, 0.0)`. A sum that no text shows
+  is unchanged.
+- `print(t, t[1])` of a tuple with a string gave Rust that does not compile.
 
 ### A change that does not reach the other name of an object is refused (Refs #2126)
 
@@ -86,7 +90,7 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
 
-- `exit0_compiles` runs 331 small programs. Each is refused, or compiles and does
+- `exit0_compiles` runs 500 small programs. Each is refused, or compiles and does
   what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
   rejects; now none does.
 - Fixed: a name bound in a loop, its `else` or a dict-valued local is there after
