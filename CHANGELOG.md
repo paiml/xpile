@@ -58,6 +58,12 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - Three programs still print `1.0` where CPython prints `1`: Python keeps an int in
   a place typed `float`. The test lists them.
 
+### WASM: `1 << 63` and `abs` of the smallest int trap (Refs #2126)
+
+- Both gave `-9223372036854775808` and said nothing. CPython gives `2**63`, which
+  no i64 holds, so the module now stops, as `+`, `-` and `*` do.
+- A left shift is checked by shifting back. `-1 << 63` fits and is still exact.
+
 ### `--target ruchy5` writes calls, and changes names it cannot take (Refs #2494)
 
 - A call of another function of the file is written. Recursion is refused by

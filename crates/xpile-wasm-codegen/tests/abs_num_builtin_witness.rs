@@ -44,13 +44,10 @@
 //!   * a value flowing across a FUNCTION param and `abs`-ed in the callee;
 //!   * `str(abs(n))` in a `+`-concatenation — the int-abs feeds `str(int)`.
 //!
-//! ## The i64::MIN boundary (documented, NOT tested as CPython-equal)
+//! ## The i64::MIN boundary
 //!
-//! Python `abs(-2**63)` is the bignum `2**63`, which is OUTSIDE the modeled i64
-//! range (max `2**63 - 1`), so `$__wasm_abs_i64` wraps it back to `i64::MIN` —
-//! the SAME i64-domain limitation the lane already has for `-x` and every other
-//! int op. The corpus deliberately stays within range; the boundary is not a
-//! CPython-equality claim (CPython's answer is unrepresentable here).
+//! Python's `abs(-2**63)` is `2**63`, which does not fit an i64, so
+//! `$__wasm_abs_i64` traps there. `known_divergences_measured_witness.rs` runs it.
 //!
 //! Every probe is FULL-pipeline (REAL Python → `PythonFrontend` → `emit_module`
 //! → `wat2wasm` → `wasm-interp`), value-matched against LIVE python3 executing

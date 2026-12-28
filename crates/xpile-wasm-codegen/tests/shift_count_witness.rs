@@ -28,16 +28,8 @@
 //! * `<<` with `n >= 64` → `0` when `x == 0` (the one representable case),
 //!   `unreachable` otherwise, since every non-zero `x` overflows i64.
 //!
-//! SCOPE — asserted, not hidden. This slice fixes the shift COUNT only. A
-//! count in `0..=63` still uses the raw instruction, so `1 << 63` still
-//! WRAPS to `i64::MIN`. `shl_in_range_overflow_is_a_known_residual` PINS
-//! that residual so it is machine-recorded rather than quietly implied.
-//!
-//! ⚠️ PMAT-1402 UPDATE: this header used to hand the residual to "the general
-//! i64-overflow work (checked add/sub/mul/neg)". That work shipped as
-//! PMAT-1402 and did NOT close it — it fixed `emit_binop`'s arithmetic arms
-//! and left the shift helpers alone. The residual is open and now has no
-//! assigned owner; see the corrected note on that test.
+//! A count in `0..=63` is checked too: `1 << 63` does not fit an i64, so it
+//! traps. Through v0.1.620 it gave `i64::MIN`.
 //!
 //! Gated on `wasm_runtime_available()` like every other execution witness.
 
@@ -138,8 +130,9 @@ fn shifts_route_through_the_count_honest_helpers() {
         "`>>` must call the count-honest helper, not emit a bare i64.shr_s:\n{wat}"
     );
     // The helper bodies are the ONLY place a raw masking instruction may
-    // appear: exactly one `i64.shl` (in `$__wasm_shl_i64`) and one
-    // `i64.shr_s` (in `$__wasm_shr_i64`). A future emission site that
+    // appear: exactly one `i64.shl` (in `$__wasm_shl_i64`) and two
+    // `i64.shr_s` (in `$__wasm_shr_i64`, and where `$__wasm_shl_i64` shifts
+    // back to see that no bit was lost). A future emission site that
     // reintroduces a bare shift reds this. Counted over INSTRUCTION lines —
     // the helpers' own `;;` comments name both mnemonics, so a substring
     // count over the whole module would score them twice.
@@ -157,8 +150,8 @@ fn shifts_route_through_the_count_honest_helpers() {
     );
     assert_eq!(
         instr("i64.shr_s"),
-        1,
-        "exactly one raw i64.shr_s (inside $__wasm_shr_i64) may exist:\n{wat}"
+        2,
+        "exactly two raw i64.shr_s (inside the shift helpers) may exist:\n{wat}"
     );
 }
 
@@ -382,37 +375,28 @@ fn in_range_shift_counts_are_unregressed() {
 
 /// PINNED RESIDUAL — this slice fixed the shift COUNT, not i64 overflow.
 ///
-/// `1 << 63` is in range for the count, so it takes the raw `i64.shl` and
-/// WRAPS to `i64::MIN`, while CPython answers `9223372036854775808`. That is
-/// still a silent wrong answer and this test says so out loud rather than
-/// letting the lane read as fully honest about shifts.
-///
-/// ⚠️ PMAT-1402 CORRECTED THIS NOTE. It used to say the residual "flips to a
-/// trap when the general overflow-checked arithmetic lands" — and that work
-/// HAS landed (checked `+`/`-`/`*`/unary-`-`, see `i64_overflow_witness.rs`)
-/// without flipping it, because that slice touched `emit_binop`'s arithmetic
-/// arms and deliberately did not reopen the shift helpers. Leaving the
-/// original wording would have left a promise pointing at a shipped slice,
-/// which reads as "already handled". The residual is REAL and OPEN: the shift
-/// VALUE is unchecked, and `shl_residual_and_mul_disagree_on_the_same_value`
-/// (in `i64_overflow_witness.rs`) executes `2 * (1 << 62)` against `1 << 63` —
-/// the same mathematical value — to record that the multiply now traps on it
-/// and the shift still wraps. Closing it means editing both tests together.
+/// `1 << 63` is in range for the count and out of range for the value. CPython
+/// gives `9223372036854775808`; an i64 cannot, so the module traps. The values
+/// beside the limit are exact.
 #[test]
-fn shl_in_range_overflow_is_a_known_residual() {
+fn a_shift_out_of_the_i64_range_traps() {
     if !wasm_runtime_available() {
-        eprintln!("PMAT-1379: skipping shift residual pin — WABT absent");
+        eprintln!("skipping the shift limit: WABT is not on PATH");
         return;
     }
-    assert_eq!(
-        run(
-            "j",
-            &emit_module(&int_fn("j", shift(BinOp::Shl, 1, 63))).unwrap()
-        ),
-        Ok(i64::MIN),
-        "KNOWN RESIDUAL: 1 << 63 wraps to i64::MIN; CPython says 9223372036854775808. \
-         The shift-COUNT fix (PMAT-1379) does not cover in-range overflow — that is the \
-         checked add/sub/mul/neg work. If this now TRAPS, the residual was fixed: update \
-         this pin and the SHIFT_HELPERS scope note."
-    );
+    for (x, n, want) in [
+        (1, 63, Err(())),
+        (3, 62, Err(())),
+        (-3, 62, Err(())),
+        (i64::MAX, 1, Err(())),
+        (i64::MIN, 1, Err(())),
+        (1, 62, Ok(1 << 62)),
+        (-1, 63, Ok(i64::MIN)),
+        (-2, 62, Ok(i64::MIN)),
+        (0, 63, Ok(0)),
+        (i64::MAX, 0, Ok(i64::MAX)),
+    ] {
+        let module = emit_module(&int_fn("j", shift(BinOp::Shl, x, n))).unwrap();
+        assert_eq!(run("j", &module), want, "{x} << {n}");
+    }
 }
