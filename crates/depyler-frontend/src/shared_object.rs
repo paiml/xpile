@@ -16,7 +16,8 @@ use crate::FrontendError;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use xpile_meta_hir::{
     expr_children, expr_children_mut, stmt_children, stmt_children_mut, Block, Child, ChildMut,
-    DictViewKind, Expr, Function, Item, Module, PairIterKind, Param, SortKey, Stmt, Type,
+    DictViewKind, Expr, Function, Item, ListMutateOp, Module, PairIterKind, Param, SortKey, Stmt,
+    Type,
 };
 
 /// `x.copy()`: a new outer object that the program asked for. Only this pass sees
@@ -565,6 +566,8 @@ struct Walk<'p, 'm> {
     now: State,
     /// A loop variable that is the element itself, not a copy of it.
     same: HashMap<String, Link>,
+    /// The text of the statement that runs, if it changes an object.
+    by: Option<String>,
     breaks: Vec<State>,
     continues: Vec<State>,
     /// All states inside the open `try` bodies.
@@ -588,6 +591,7 @@ impl<'p, 'm> Walk<'p, 'm> {
                 .collect(),
             now: State::default(),
             same: HashMap::new(),
+            by: None,
             breaks: Vec::new(),
             continues: Vec::new(),
             tries: Vec::new(),
@@ -846,7 +850,11 @@ impl<'p, 'm> Walk<'p, 'm> {
             | Expr::DictPop { dict: c, .. }
             | Expr::DictSetDefault { dict: c, .. } => {
                 self.exprs(expr_children(e));
-                self.change_value(c, 0, false, &changed(c));
+                let method = match e {
+                    Expr::DictSetDefault { .. } => "setdefault",
+                    _ => "pop",
+                };
+                self.change_value(c, 0, false, &changed(c, method));
             }
             Expr::Call { callee, args } => {
                 self.exprs(expr_children(e));
@@ -860,7 +868,7 @@ impl<'p, 'm> Walk<'p, 'm> {
             Expr::MethodCall { obj, method, args } => {
                 self.exprs(expr_children(e));
                 if method == "push" {
-                    self.change_value(obj, 0, false, &changed(obj));
+                    self.change_value(obj, 0, false, &changed(obj, "append"));
                     if let (Some((n, d)), [x]) = (Self::place(obj), args.as_slice()) {
                         let v = self.value(x);
                         self.put(&n, d + 1, v, false);
@@ -1166,21 +1174,29 @@ impl<'p, 'm> Walk<'p, 'm> {
         if let Expr::ListConcat { lhs, .. } | Expr::SetOp { lhs, .. } = value {
             let (n, d) = Self::written(target);
             if Self::place(lhs) == Some((n.clone(), d + depth)) {
-                self.change(&n, d + depth, false, &format!("`{target}` was changed"));
+                self.change(&n, d + depth, false, &self.was_changed(target));
             }
+        }
+    }
+
+    fn was_changed(&self, target: &str) -> String {
+        match &self.by {
+            Some(by) => format!("`{target}` was changed by {by}"),
+            None => format!("`{target}` was changed"),
         }
     }
 
     /// `target` gets the values `depth` levels down.
     fn store(&mut self, target: &str, depth: i32, values: &[(Value, bool)]) {
         let (n, d) = Self::written(target);
-        self.change(&n, d + depth - 1, false, &format!("`{target}` was changed"));
+        self.change(&n, d + depth - 1, false, &self.was_changed(target));
         for (v, swapped) in values {
             self.put(&n, d + depth, v.clone(), *swapped);
         }
     }
 
     fn stmt(&mut self, s: &'m Stmt) {
+        self.by = by(s);
         match s {
             Stmt::Return(e) => {
                 self.give_back(e);
@@ -1497,9 +1513,47 @@ impl<'p, 'm> Walk<'p, 'm> {
     }
 }
 
-/// The name of the thing that a statement or method changes.
-fn changed(e: &Expr) -> String {
-    format!("{} was changed", shown(e))
+/// The thing that a method in an expression changes, and the method.
+fn changed(e: &Expr, method: &str) -> String {
+    format!("{} was changed by `.{method}(...)`", shown(e))
+}
+
+/// The text of a statement that changes an object. `None` where the source can
+/// have more than one form of it, or where the target says it all.
+fn by(s: &Stmt) -> Option<String> {
+    Some(match s {
+        Stmt::ListAppend { list_name: n, .. } => format!("`{n}.append(...)`"),
+        Stmt::SetAdd { set_name: n, .. } => format!("`{n}.add(...)`"),
+        Stmt::ListInsert { list_name: n, .. } => format!("`{n}.insert(...)`"),
+        Stmt::IndexAppend { base, .. } => format!("`{base}[...].append(...)`"),
+        Stmt::DictSetdefaultAppend { dict, .. } => {
+            format!("`{dict}.setdefault(...).append(...)`")
+        }
+        Stmt::ListExtend { list_name: n, .. } => format!("`{n}.extend(...)` or `{n} += ...`"),
+        Stmt::DictUpdate { dict_name: n, .. } => format!("`{n}.update(...)` or `{n} |= ...`"),
+        Stmt::DelItem { name: n, .. } => format!("`del {n}[...]`"),
+        Stmt::SetRemove {
+            set_name: n,
+            error_if_absent,
+            ..
+        } => format!(
+            "`{n}.{}(...)`",
+            if *error_if_absent {
+                "remove"
+            } else {
+                "discard"
+            }
+        ),
+        Stmt::ListMutate {
+            list_name: n, op, ..
+        } => match op {
+            ListMutateOp::Sort | ListMutateOp::SortDesc => format!("`{n}.sort(...)`"),
+            ListMutateOp::Reverse => format!("`{n}.reverse()`"),
+            ListMutateOp::Clear => format!("`{n}.clear()`"),
+        },
+        Stmt::ListRemoveValue { list_name: n, .. } => format!("`{n}.remove(...)`"),
+        _ => return None,
+    })
 }
 
 fn strip(e: &Expr) -> &Expr {

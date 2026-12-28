@@ -16,6 +16,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[derive(Debug, PartialEq)]
 enum Verdict {
     Refused,
+    /// Two names of one object that the program changes (PMAT-1008).
+    RefusedAlias,
     Same,
     BothStop,
     PastSixtyFourBits,
@@ -142,6 +144,8 @@ fn check(name: &str, python: &str, dir: &Path, indexmaps: &[Vec<OsString>]) -> V
         let why = String::from_utf8_lossy(&out.stderr);
         return if why.contains("panicked") {
             Verdict::Fault(format!("xpile panics: {why}"))
+        } else if why.contains("mutates the shared object") {
+            Verdict::RefusedAlias
         } else {
             Verdict::Refused
         };
@@ -205,14 +209,15 @@ fn exit_zero_means_it_compiles_and_agrees_with_cpython() {
         }
     }
     let count = |v: Verdict| verdicts.iter().filter(|(_, got)| *got == v).count();
-    let (same, stop, refused, past, no_floats) = (
+    let (same, stop, refused, alias, past, no_floats) = (
         count(Verdict::Same),
         count(Verdict::BothStop),
         count(Verdict::Refused),
+        count(Verdict::RefusedAlias),
         count(Verdict::PastSixtyFourBits),
         count(Verdict::SumOfNoFloats),
     );
-    println!("{same} print the same, {stop} stop with CPython, {past} pass 64 bits, {no_floats} sum no floats, {refused} refused");
+    println!("{same} print the same, {stop} stop with CPython, {past} pass 64 bits, {no_floats} sum no floats, {alias} refused for a changed alias, {refused} refused");
     assert!(
         faults.is_empty(),
         "{} faults:\n{}",
