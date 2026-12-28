@@ -28,26 +28,28 @@ pub(crate) fn after_closer<'a>(line: &'a str, s: &str) -> Result<&'a str, Fronte
 }
 
 /// The segments of one line: split on `;`, with a leading `do`/`then`/`else`
-/// that carries an inline first command split from it.
-fn line_segments(line: &str) -> Result<Vec<&str>, FrontendError> {
+/// that carries an inline first command split from it. They end at a `;` that
+/// ends no command, which is an error unless the block is closed before it.
+fn line_segments(line: &str) -> (Vec<&str>, Result<(), FrontendError>) {
     let mut segs: Vec<&str> = Vec::new();
     let mut pieces = split_code(line, &[';']);
     let last = trim_blanks(pieces.pop().unwrap_or(""));
     for raw in pieces {
         let s = trim_blanks(raw);
         if s.is_empty() || matches!(s, "do" | "then" | "else") {
-            return Err(FrontendError::Parse(format!(
+            let stray = FrontendError::Parse(format!(
                 "bashrs-frontend: a `;` that ends no command in `{line}` — a stray `;` or \
                  `;;`, or the arm of a `case` nested in a loop/if body (`case` is top-level \
                  only); refusing"
-            )));
+            ));
+            return (segs, Err(stray));
         }
         push_segment(&mut segs, s);
     }
     if !last.is_empty() {
         push_segment(&mut segs, last);
     }
-    Ok(segs)
+    (segs, Ok(()))
 }
 
 /// Normalise a leading block-body keyword (`do`/`then`/`else`) carrying an
@@ -123,12 +125,14 @@ pub(crate) fn collect_block_region<'a>(
     let mut segs: Vec<String> = Vec::new();
     let mut depth: i32 = 0;
     for (li, &line) in lines.iter().enumerate().skip(start) {
-        for s in line_segments(line)? {
+        let (of_line, rest) = line_segments(line);
+        for s in of_line {
             refuse_trailing_content(s)?;
             if account(&mut segs, &mut depth, s) {
                 return Ok((segs, li, after_closer(line, s)?));
             }
         }
+        rest?;
     }
     let (kind, term) = if first_word(lines[start]) == "if" {
         ("if", "fi")
@@ -149,6 +153,10 @@ pub(crate) fn collect_block_region<'a>(
 /// feeds the same recursive `parse_segment_seq` and can therefore carry
 /// a nested loop / conditional.
 pub(crate) fn segments_of(text: &str) -> Result<Vec<String>, FrontendError> {
-    let lines: Result<Vec<_>, _> = text.lines().map(line_segments).collect();
-    Ok(lines?.concat().into_iter().map(str::to_string).collect())
+    let mut segs = Vec::new();
+    for (of_line, rest) in text.lines().map(line_segments) {
+        rest?;
+        segs.extend(of_line.into_iter().map(str::to_string));
+    }
+    Ok(segs)
 }
