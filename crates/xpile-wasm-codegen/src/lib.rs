@@ -10604,6 +10604,7 @@ impl Backend for WasmBackend {
         if config.target != Target::Wasm {
             return Err(BackendError::UnsupportedTarget(config.target));
         }
+        let module = &*xpile_meta_hir::expand_for_ranges(module);
         match &self.inner {
             WasmBackendInner::Single => {
                 let wat = emit_module(module)?;
@@ -12593,6 +12594,7 @@ pub fn emit_module(module: &Module) -> Result<String, BackendError> {
     // — a C module used to reach the Python lowering and exit 0 with a
     // different number.
     reject_unsupported_source_lang(module)?;
+    let module = &*xpile_meta_hir::expand_for_ranges(module);
     // PMAT-1378: refuse a module whose TOP-LEVEL binding names cannot survive
     // the trip into a WAT index space — a duplicate `def`/const, or a name
     // reserved by the emitted runtime. Both shapes used to exit 0 with a WAT

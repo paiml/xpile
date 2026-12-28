@@ -7,6 +7,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod for_range;
+pub use for_range::expand_for_ranges;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Module {
     pub name: String,
@@ -463,6 +466,13 @@ fn stmt_has_file_io(s: &Stmt) -> bool {
             ..
         } => then_body.iter().any(stmt_has_file_io) || else_body.iter().any(stmt_has_file_io),
         Stmt::While { cond, body } => expr_has_file_read(cond) || body.iter().any(stmt_has_file_io),
+        Stmt::ForRange {
+            start, stop, body, ..
+        } => {
+            expr_has_file_read(start)
+                || expr_has_file_read(stop)
+                || body.iter().any(stmt_has_file_io)
+        }
         Stmt::ForEach { iter, body, .. } => {
             expr_has_file_read(iter) || body.iter().any(stmt_has_file_io)
         }
@@ -515,7 +525,9 @@ fn stmt_has_ctx_call(s: &Stmt) -> bool {
             else_body,
             ..
         } => then_body.iter().any(stmt_has_ctx_call) || else_body.iter().any(stmt_has_ctx_call),
-        Stmt::While { body, .. } => body.iter().any(stmt_has_ctx_call),
+        Stmt::While { body, .. } | Stmt::ForRange { body, .. } => {
+            body.iter().any(stmt_has_ctx_call)
+        }
         Stmt::ForEach { body, .. } => body.iter().any(stmt_has_ctx_call),
         Stmt::ForEachPair { body, .. } => body.iter().any(stmt_has_ctx_call),
         Stmt::ForEachZip3 { body, .. } => body.iter().any(stmt_has_ctx_call),
@@ -574,7 +586,9 @@ fn stmt_has_trycatch(s: &Stmt) -> bool {
             else_body,
             ..
         } => then_body.iter().any(stmt_has_trycatch) || else_body.iter().any(stmt_has_trycatch),
-        Stmt::While { body, .. } => body.iter().any(stmt_has_trycatch),
+        Stmt::While { body, .. } | Stmt::ForRange { body, .. } => {
+            body.iter().any(stmt_has_trycatch)
+        }
         Stmt::ForEach { body, .. } => body.iter().any(stmt_has_trycatch),
         Stmt::ForEachPair { body, .. } => body.iter().any(stmt_has_trycatch),
         Stmt::ForEachZip3 { body, .. } => body.iter().any(stmt_has_trycatch),
@@ -696,7 +710,9 @@ fn collect_block_let_types<'a>(stmts: &'a [Stmt], out: &mut Vec<&'a Type>) {
                 collect_block_let_types(body, out);
             }
             Stmt::ForEachPair { body, .. } => collect_block_let_types(body, out),
-            Stmt::While { body, .. } => collect_block_let_types(body, out),
+            Stmt::While { body, .. } | Stmt::ForRange { body, .. } => {
+                collect_block_let_types(body, out)
+            }
             Stmt::If {
                 then_body,
                 else_body,
@@ -731,6 +747,8 @@ fn stmt_has_int_arith(s: &Stmt) -> bool {
             }
             body.iter().any(stmt_has_int_arith)
         }
+        // The loop itself adds the step.
+        Stmt::ForRange { .. } => true,
         // PMAT-478 (R9): if/else statement — recurse cond + both bodies.
         Stmt::If {
             cond,
@@ -1334,6 +1352,28 @@ pub enum Stmt {
     /// a list of statements (no trailing return; the loop body is not
     /// an expression). PMAT-006.
     While { cond: Expr, body: Vec<Stmt> },
+    /// Python `for var in range(start, stop, step): body`. The step is a
+    /// literal and never zero. Python takes both bounds once, before the first
+    /// pass, and keeps its own count: a body that assigns `var` does not change
+    /// how often the loop runs, and an empty range does not touch `var`.
+    ///
+    /// A target with a counted loop reads this node; every other target calls
+    /// [`expand_for_ranges`] first and sees a [`Stmt::While`].
+    ForRange {
+        var: String,
+        /// `int`, or `BigInt` in a function that returns `BigInt`.
+        ty: Type,
+        start: Expr,
+        stop: Expr,
+        step: i64,
+        /// `var` has no binding yet, so the loop makes one. As in Python it is
+        /// still there after the loop.
+        declares: bool,
+        /// Unique in its function; so is `label + 1`. The expansion makes its
+        /// names from them.
+        label: usize,
+        body: Vec<Stmt>,
+    },
     /// `list[index] = value` — Python `xs[i] = v` indexed assignment.
     /// PMAT-461, v0.2.0 Track 1.B. Companion of [`Stmt::ListAppend`]
     /// on the indexed-mutation side.
@@ -4178,6 +4218,20 @@ fn escape_stmt(s: &mut Stmt) {
             }
             escape_expr(value);
         }
+        Stmt::ForRange {
+            var,
+            start,
+            stop,
+            body,
+            ..
+        } => {
+            escape_name(var);
+            escape_expr(start);
+            escape_expr(stop);
+            for st in body {
+                escape_stmt(st);
+            }
+        }
         Stmt::While { cond, body } => {
             escape_expr(cond);
             for st in body {
@@ -4755,6 +4809,20 @@ fn collect_idents_stmt(s: &Stmt, acc: &mut std::collections::HashSet<String>) {
             }
             collect_idents_expr(value, acc);
         }
+        Stmt::ForRange {
+            var,
+            start,
+            stop,
+            body,
+            ..
+        } => {
+            acc.insert(var.clone());
+            collect_idents_expr(start, acc);
+            collect_idents_expr(stop, acc);
+            for st in body {
+                collect_idents_stmt(st, acc);
+            }
+        }
         Stmt::While { cond, body } => {
             collect_idents_expr(cond, acc);
             for st in body {
@@ -5214,6 +5282,7 @@ fn retype_stmt(
             }
         }
         Stmt::While { body, .. }
+        | Stmt::ForRange { body, .. }
         | Stmt::ForEach { body, .. }
         | Stmt::ForEachPair { body, .. }
         | Stmt::ForEachZip3 { body, .. } => {

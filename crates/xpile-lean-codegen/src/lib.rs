@@ -122,6 +122,7 @@ fn reject_non_python_source(module: &Module) -> Result<(), LeanCodegenError> {
 
 pub fn emit_module(module: &Module) -> Result<String, LeanCodegenError> {
     reject_non_python_source(module)?;
+    let module = &*xpile_meta_hir::expand_for_ranges(module);
     let mut out = String::new();
     writeln!(
         out,
@@ -353,7 +354,7 @@ fn emit_function_with_while_helpers(
                     f.name
                 )));
             }
-            Stmt::While { .. } => {
+            Stmt::While { .. } | Stmt::ForRange { .. } => {
                 return Err(LeanCodegenError::Unsupported(format!(
                     "function `{}` has a nested while; Lean codegen at v0.1.0 doesn't translate nested loops",
                     f.name
@@ -1276,7 +1277,7 @@ fn emit_stmt(out: &mut String, stmt: &Stmt) -> Result<(), LeanCodegenError> {
         // `partial def` with tail recursion; not implemented at v0.1.0.
         // Layer-2 equivalence with the Rust/Ruchy emission would
         // ultimately come from contracts/xlate-lean-to-rust-v1.yaml.
-        Stmt::While { .. } => Err(LeanCodegenError::Unsupported(
+        Stmt::While { .. } | Stmt::ForRange { .. } => Err(LeanCodegenError::Unsupported(
             "`while` loops require partial def / tail-recursion in Lean — not yet implemented (PMAT-006 follow-up)"
                 .into(),
         )),

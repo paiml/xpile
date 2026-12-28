@@ -85,7 +85,7 @@ pub fn emit_module(module: &Module) -> Result<String, CodegenError> {
     // a cloned IR before emission, so a Python local/param/function named
     // after a Rust keyword produces valid Rust. Rewriting the data once (at
     // every binding AND reference together) keeps the two from drifting.
-    let mut module = module.clone();
+    let mut module = xpile_meta_hir::expand_for_ranges(module).into_owned();
     xpile_meta_hir::escape_rust_reserved_idents(&mut module);
     let module = &module;
     let mut out = String::new();
@@ -479,6 +479,7 @@ fn function_bigint_mode(f: &Function) -> bool {
             // PMAT-502bw: print() introduces no binding.
             Stmt::Print { .. } => false,
             Stmt::While { body, .. }
+            | Stmt::ForRange { body, .. }
             | Stmt::ForEach { body, .. }
             | Stmt::ForEachPair { body, .. }
             | Stmt::ForEachZip3 { body, .. } => body.iter().any(stmt_has_bigint),
@@ -981,6 +982,9 @@ fn emit_stmt_indented(
             }
             Ok(())
         }
+        Stmt::ForRange { .. } => Err(CodegenError::Unsupported(
+            "a `for … in range(…)` loop that `expand_for_ranges` did not write out".into(),
+        )),
         Stmt::While { cond, body } => {
             write!(out, "{indent}while ")?;
             emit_expr(out, cond, mode)?;

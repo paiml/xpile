@@ -397,13 +397,19 @@ impl LoweringCtx {
         self.active_rename = saved;
     }
 
+    /// The next number of the counter that every made-up loop name shares, so
+    /// no two of them meet.
+    fn loop_counter_id(&mut self) -> usize {
+        let n = self.loop_counter;
+        self.loop_counter += 1;
+        n
+    }
+
     /// PMAT-634: mint a fresh, unique synthetic counter name (`__forc{N}`) for a
     /// `range(...)` for-loop desugar. Nested loops claim distinct names so an
     /// inner loop never clobbers an outer loop's counter.
     fn fresh_loop_counter(&mut self) -> String {
-        let n = self.loop_counter;
-        self.loop_counter += 1;
-        format!("__forc{n}")
+        format!("__forc{}", self.loop_counter_id())
     }
 
     /// PMAT-784: a fresh `__fe{N}` name for the leak-preserving rename of a
@@ -433,15 +439,6 @@ impl LoweringCtx {
         let n = self.loop_counter;
         self.loop_counter += 1;
         format!("__unpack{n}")
-    }
-
-    /// PMAT-765: a fresh `__forstop{N}` name for snapshotting a `range(...)` stop
-    /// bound ONCE before the while (Python evaluates range args at loop entry).
-    /// Shares the loop counter so it never collides with `__forc{N}`/`__broke{N}`.
-    fn fresh_range_stop(&mut self) -> String {
-        let n = self.loop_counter;
-        self.loop_counter += 1;
-        format!("__forstop{n}")
     }
 
     /// PMAT-687: a fresh `__brokeN` flag name for a loop-`else` desugar (the loop
@@ -4076,7 +4073,7 @@ fn reject_same_name_nested_loops(items: &[Item]) -> Result<(), FrontendError> {
                     walk(then_body, active)?;
                     walk(else_body, active)?;
                 }
-                Stmt::While { body, .. } => walk(body, active)?,
+                Stmt::While { body, .. } | Stmt::ForRange { body, .. } => walk(body, active)?,
                 Stmt::TryCatch {
                     body,
                     handler,
@@ -4426,6 +4423,16 @@ fn walk_stmt_exprs(
         } => {
             f(cond)?;
             for s in then_body.iter().chain(else_body) {
+                walk_stmt_exprs(s, f)?;
+            }
+            Ok(())
+        }
+        Stmt::ForRange {
+            start, stop, body, ..
+        } => {
+            f(start)?;
+            f(stop)?;
+            for s in body {
                 walk_stmt_exprs(s, f)?;
             }
             Ok(())
@@ -5907,6 +5914,7 @@ fn lower_class_def(
                                 wrap_self_returns(else_body);
                             }
                             Stmt::While { body, .. }
+                            | Stmt::ForRange { body, .. }
                             | Stmt::ForEach { body, .. }
                             | Stmt::ForEachPair { body, .. }
                             | Stmt::ForEachZip3 { body, .. } => wrap_self_returns(body),
@@ -5992,6 +6000,7 @@ fn foreach_elem_mutated(stmts: &[Stmt], var: &str) -> bool {
             ..
         } => foreach_elem_mutated(then_body, var) || foreach_elem_mutated(else_body, var),
         Stmt::While { body, .. }
+        | Stmt::ForRange { body, .. }
         | Stmt::ForEach { body, .. }
         | Stmt::ForEachPair { body, .. }
         | Stmt::ForEachZip3 { body, .. } => foreach_elem_mutated(body, var),
@@ -6035,6 +6044,7 @@ fn body_mutates_iterated_list(stmts: &[Stmt], var: &str) -> bool {
             body_mutates_iterated_list(then_body, var) || body_mutates_iterated_list(else_body, var)
         }
         Stmt::While { body, .. }
+        | Stmt::ForRange { body, .. }
         | Stmt::ForEach { body, .. }
         | Stmt::ForEachPair { body, .. }
         | Stmt::ForEachZip3 { body, .. } => body_mutates_iterated_list(body, var),
@@ -6051,6 +6061,7 @@ fn body_assigns_self(stmts: &[Stmt]) -> bool {
             ..
         } => body_assigns_self(then_body) || body_assigns_self(else_body),
         Stmt::While { body, .. }
+        | Stmt::ForRange { body, .. }
         | Stmt::ForEach { body, .. }
         | Stmt::ForEachPair { body, .. }
         | Stmt::ForEachZip3 { body, .. } => body_assigns_self(body),
@@ -8815,16 +8826,6 @@ fn lower_expr_stmt_as_cmd(ctx: &LoweringCtx, e: ast::StmtExpr) -> Result<Stmt, F
     Ok(Stmt::Cmd { program, args })
 }
 
-/// Lower `for target in range(...)` by desugaring to a `Stmt::Let`
-/// (the init binding for `target`) followed by a `Stmt::While` whose
-/// body is the for-body plus a `target = target + step;` tail.
-/// PMAT-007.
-///
-/// Supports `range(stop)`, `range(start, stop)`, and `range(start, stop, step)`.
-/// The step must be a positive integer literal at v0.1.0 — negative or
-/// zero steps would need `target > stop` and a different cond, which
-/// is deferred. Other iterables (lists, generators, dict.items, etc.)
-/// also error: v0.1.0 has no collection types yet.
 /// PMAT-502ck: is this for-loop iterable a `range(...)` or
 /// `reversed(range(...))` call? Such calls drive the counter-`while` desugar;
 /// any *other* call (e.g. `reversed(xs)`, `sorted(xs)`, `list(range(n))`)
@@ -9168,6 +9169,7 @@ fn wrap_loop_else(flag: &str, loop_stmts: Vec<Stmt>, else_body: Vec<Stmt>) -> Ve
 fn inject_break_flag_into_loop(stmt: &mut Stmt, flag: &str) {
     let body = match stmt {
         Stmt::While { body, .. }
+        | Stmt::ForRange { body, .. }
         | Stmt::ForEach { body, .. }
         | Stmt::ForEachPair { body, .. }
         | Stmt::ForEachZip3 { body, .. } => body,
@@ -10043,27 +10045,9 @@ fn lower_for_stmt(ctx: &mut LoweringCtx, mut f: ast::StmtFor) -> Result<Vec<Stmt
         (start_expr, stop_expr, step_int)
     };
 
-    let step_expr = Expr::LitInt(step_int);
-
-    // PMAT-634: emit, using a SEPARATE synthetic counter `__forc{N}` (NOT the
-    // user variable) to drive the loop:
-    //   let mut __forc: i64 = <start>;
-    //   [let mut target: i64 = __forc;]      // only when `target` is fresh
-    //   while (__forc <cmp> <stop>) {         // cmp = `<` (pos step) / `>` (neg step)
-    //       target = __forc;                   // user var takes a value only when the body runs
-    //       <body...>
-    //       __forc = (__forc).checked_add(<step>);
-    //   }
-    // The old desugar used `target` itself as the counter, which (1) clobbered
-    // an outer same-named loop in `for i: for i:` (inner reset the shared
-    // counter → outer ran once), (2) left the post-loop value at `stop` rather
-    // than the last value Python leaks, and (3) overwrote a pre-existing
-    // variable on an empty range (the unconditional `target = start`). Driving a
-    // fresh counter and assigning `target` only inside the body fixes all three.
-    //
-    // PMAT-036: when the enclosing function is BigInt-mode the counter (and the
-    // fresh-target binding) must also be BigInt — determined purely by the
-    // function's return type.
+    // The loop keeps Python's own count, apart from the user's variable, so
+    // `for i: for i:` runs the outer loop in full (PMAT-634). In a BigInt-mode
+    // function the count is a BigInt too (PMAT-036).
     //
     // PMAT-502dz: `for _ in range(n)` mints a fresh `__xpile_idx{N}` for the `_`
     // target so a body read of `_` resolves; `saved_rename` is restored once the
@@ -10075,17 +10059,12 @@ fn lower_for_stmt(ctx: &mut LoweringCtx, mut f: ast::StmtFor) -> Result<Vec<Stmt
     }
     .clone();
 
-    // The fresh counter — always a new `let mut`, distinct per (possibly nested)
-    // loop.
-    let counter = ctx.fresh_loop_counter();
-    ctx.name_types.insert(counter.clone(), target_ty.clone());
-    let mut stmts = Vec::with_capacity(3);
-    stmts.push(Stmt::Let {
-        name: counter.clone(),
-        ty: target_ty.clone(),
-        value: start_expr,
-        mutable: true,
-    });
+    // The expansion names its counter and its bound from this number and the
+    // next, so take both before the body lowers.
+    let label = ctx.loop_counter_id();
+    if !matches!(stop_expr, Expr::LitInt(_)) {
+        ctx.loop_counter_id();
+    }
 
     // A fresh user variable is declared in the enclosing scope (initialized from
     // the counter, so `start` is evaluated exactly once) so it survives the loop
@@ -10099,55 +10078,15 @@ fn lower_for_stmt(ctx: &mut LoweringCtx, mut f: ast::StmtFor) -> Result<Vec<Stmt
     // shadows into THIS loop's scope. A DURABLE outer binding (a param / a
     // non-loop `let`, i.e. `bound && !loop_scoped`) still gets no declaration, so
     // an empty range leaves its prior value untouched (Python semantics).
-    if !ctx.bound.contains(&target_name) || ctx.loop_scoped.contains(&target_name) {
+    let declares = !ctx.bound.contains(&target_name) || ctx.loop_scoped.contains(&target_name);
+    if declares {
         ctx.bound.insert(target_name.clone());
         ctx.loop_scoped.insert(target_name.clone());
         ctx.name_types
             .insert(target_name.clone(), target_ty.clone());
-        stmts.push(Stmt::Let {
-            name: target_name.clone(),
-            ty: target_ty.clone(),
-            value: Expr::Ident(counter.clone()),
-            mutable: true,
-        });
     }
 
-    // PMAT-765 (HUNT-V16 #5 CFD-1/CFD-2): Python evaluates `range(...)` arguments
-    // ONCE at loop entry (the range object is frozen). The desugar used
-    // `stop_expr` directly in the `while` condition, so it was RE-EVALUATED every
-    // iteration — `for i in range(len(xs)): xs.append(..)` re-read `xs.len()` as
-    // the body grew `xs`, outpacing the counter → infinite loop; likewise a
-    // body-mutated int bound (`for i in range(n): n += 10`). Snapshot a
-    // non-constant stop into a `__forstop{N}` temp before the loop and compare
-    // against that. A literal stop (`range(5)`) can't change → left inline (no
-    // churn). `start` is already evaluated once (into the counter `let`); `step`
-    // is a parsed literal.
-    let mut stop_operand = stop_expr;
-    if !matches!(stop_operand, Expr::LitInt(_)) {
-        let stop_name = ctx.fresh_range_stop();
-        ctx.name_types.insert(stop_name.clone(), target_ty.clone());
-        stmts.push(Stmt::Let {
-            name: stop_name.clone(),
-            ty: target_ty.clone(),
-            value: stop_operand,
-            mutable: false,
-        });
-        stop_operand = Expr::Ident(stop_name);
-    }
-    let cond_op = if step_int > 0 { BinOp::Lt } else { BinOp::Gt };
-    let cond = Expr::BinOp {
-        op: cond_op,
-        lhs: Box::new(Expr::Ident(counter.clone())),
-        rhs: Box::new(stop_operand),
-    };
-
-    // Body: assign the user variable from the counter FIRST (so it only takes a
-    // value when the body actually runs), then the lowered body.
-    let mut body = Vec::with_capacity(f.body.len() + 2);
-    body.push(Stmt::Assign {
-        name: target_name.clone(),
-        value: Expr::Ident(counter.clone()),
-    });
+    let mut body = Vec::with_capacity(f.body.len() + 1);
     // PMAT-1034: take the pending leak flag BEFORE the body lowers (a nested
     // loop must never mis-consume it). A registered fresh target took the
     // re-declare arm above, so its post-loop read sees the default when the
@@ -10169,130 +10108,16 @@ fn lower_for_stmt(ctx: &mut LoweringCtx, mut f: ast::StmtFor) -> Result<Vec<Stmt
     // PMAT-502dz: body lowered — pop this loop's `_`-rename (restoring any
     // outer one). Nothing below lowers Python expressions, so it is safe here.
     ctx.exit_loop_var(saved_rename);
-    // PMAT-799 (HUNT-V19 CF-1): a `continue` belonging to this `range(...)` loop
-    // would skip the tail counter-increment below (an infinite loop), so it used
-    // to be rejected. Instead, rewrite each such `continue` to `{ __forc = __forc
-    // + step; continue }` so the increment still runs before re-entering the
-    // loop — making the ubiquitous `for i in range(n): if …: continue` idiom
-    // compile and match Python. `break` is unaffected (it exits before the
-    // increment). Nested loops keep their own `continue` (not descended into).
-    if body_has_top_level_continue(&body) {
-        body = inject_continue_increment(body, &counter, &step_expr);
-    }
-    // Tail: __forc = __forc + step (the fall-through path)
-    body.push(Stmt::Assign {
-        name: counter.clone(),
-        value: Expr::BinOp {
-            op: BinOp::Add,
-            lhs: Box::new(Expr::Ident(counter)),
-            rhs: Box::new(step_expr),
-        },
-    });
-
-    stmts.push(Stmt::While { cond, body });
-    Ok(stmts)
-}
-
-/// PMAT-502bk: does `stmts` contain a `continue` that belongs to *this*
-/// loop — i.e. directly or inside an `if`, but NOT inside a nested loop
-/// (where the `continue` belongs to that inner loop instead)? Used to
-/// reject `continue` in a `range(...)` for-loop, whose desugaring appends
-/// a tail counter-increment that a `continue` would skip.
-fn body_has_top_level_continue(stmts: &[Stmt]) -> bool {
-    stmts.iter().any(|s| match s {
-        Stmt::Continue => true,
-        Stmt::If {
-            then_body,
-            else_body,
-            ..
-        } => body_has_top_level_continue(then_body) || body_has_top_level_continue(else_body),
-        // PMAT-1082 (skeptic-pass find): a `continue` in an `except` HANDLER
-        // (or a `finally`) belongs to this loop — both blocks are emitted at
-        // loop scope, so skipping them left the tail increment unrun (an
-        // INFINITE `for i in range(n): try: … except: continue`). Descend
-        // them. The try BODY is a catch_unwind closure and can't contain a
-        // top-level `continue` at all (refused in `lower_statement_try`).
-        Stmt::TryCatch {
-            handler,
-            extra_handlers,
-            finally,
-            ..
-        } => {
-            body_has_top_level_continue(handler)
-                || extra_handlers
-                    .iter()
-                    .any(|h| body_has_top_level_continue(&h.body))
-                || body_has_top_level_continue(finally)
-        }
-        // Nested loops own their own `continue`/`break`; don't descend.
-        _ => false,
-    })
-}
-
-/// PMAT-799 (HUNT-V19 CF-1): rewrite each `continue` that belongs to *this*
-/// `range(...)` loop into `{ <counter> = <counter> + <step>; continue }`, so the
-/// tail counter-increment (which a bare `continue` would skip → infinite loop)
-/// still runs before re-entering the loop. Mirrors `body_has_top_level_continue`
-/// traversal: descends `if` arms and `try` handler/finally blocks (PMAT-1082)
-/// but NOT nested loops (a `continue` there belongs to that inner loop, whose
-/// own increment it must not perturb).
-fn inject_continue_increment(stmts: Vec<Stmt>, counter: &str, step: &Expr) -> Vec<Stmt> {
-    let mut out = Vec::with_capacity(stmts.len());
-    for s in stmts {
-        match s {
-            Stmt::Continue => {
-                out.push(Stmt::Assign {
-                    name: counter.to_string(),
-                    value: Expr::BinOp {
-                        op: BinOp::Add,
-                        lhs: Box::new(Expr::Ident(counter.to_string())),
-                        rhs: Box::new(step.clone()),
-                    },
-                });
-                out.push(Stmt::Continue);
-            }
-            Stmt::If {
-                cond,
-                then_body,
-                else_body,
-            } => out.push(Stmt::If {
-                cond,
-                then_body: inject_continue_increment(then_body, counter, step),
-                else_body: inject_continue_increment(else_body, counter, step),
-            }),
-            // PMAT-1082: `except` handlers and `finally` blocks are emitted at
-            // loop scope — a `continue` there belongs to this loop and must
-            // carry the increment (it hung forever before). The try BODY is a
-            // catch_unwind closure; a top-level `continue` there is refused at
-            // lowering, and one inside a nested loop belongs to that loop —
-            // either way, don't rewrite it.
-            Stmt::TryCatch {
-                body,
-                handler,
-                except_types,
-                bound_name,
-                extra_handlers,
-                finally,
-                finally_only,
-            } => out.push(Stmt::TryCatch {
-                body,
-                handler: inject_continue_increment(handler, counter, step),
-                except_types,
-                bound_name,
-                extra_handlers: extra_handlers
-                    .into_iter()
-                    .map(|h| TryHandler {
-                        body: inject_continue_increment(h.body, counter, step),
-                        ..h
-                    })
-                    .collect(),
-                finally: inject_continue_increment(finally, counter, step),
-                finally_only,
-            }),
-            other => out.push(other),
-        }
-    }
-    out
+    Ok(vec![Stmt::ForRange {
+        var: target_name,
+        ty: target_ty,
+        start: start_expr,
+        stop: stop_expr,
+        step: step_int,
+        declares,
+        label,
+        body,
+    }])
 }
 
 /// Lower a Python `while cond: body` into [`Stmt::While`]. Body
@@ -14322,6 +14147,7 @@ fn try_block_closure_escape(stmts: &[Stmt], in_loop: bool) -> Option<&'static st
         // Loops inside the block own their break/continue; only `return`
         // still escapes (scan their bodies with in_loop = true).
         Stmt::While { body, .. }
+        | Stmt::ForRange { body, .. }
         | Stmt::ForEach { body, .. }
         | Stmt::ForEachPair { body, .. }
         | Stmt::ForEachZip3 { body, .. } => try_block_closure_escape(body, true),
@@ -17686,6 +17512,9 @@ fn stmt_uses_dict(s: &Stmt) -> bool {
         Stmt::DictSet { .. } => true,
         Stmt::Let { value, .. } | Stmt::Assign { value, .. } => expr_uses_dict(value),
         Stmt::While { cond, body } => expr_uses_dict(cond) || body.iter().any(stmt_uses_dict),
+        Stmt::ForRange {
+            start, stop, body, ..
+        } => expr_uses_dict(start) || expr_uses_dict(stop) || body.iter().any(stmt_uses_dict),
         Stmt::ForEach { iter, body, .. } => expr_uses_dict(iter) || body.iter().any(stmt_uses_dict),
         Stmt::ListAppend { elem, .. } => expr_uses_dict(elem),
         Stmt::IndexAssign { indices, value, .. } => {
