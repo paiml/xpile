@@ -16,9 +16,9 @@ use xpile_meta_hir::{
     Expr, Function, Item, Module, PairIterKind, SortKey, Stmt, Type,
 };
 
-pub(crate) type Names = HashSet<String>;
+pub type Names = HashSet<String>;
 
-pub(crate) fn copy_used_again(module: &mut Module) {
+pub fn copy_used_again(module: &mut Module) {
     let mut returns = HashMap::new();
     let mut enums = Names::new();
     for item in &module.items {
@@ -543,7 +543,7 @@ fn changed(s: &Stmt) -> Option<&str> {
 }
 
 /// The names that a nested function reads from outside.
-pub(crate) fn outside(f: &Stmt) -> Names {
+pub fn outside(f: &Stmt) -> Names {
     let (mut names, mut own) = (Names::new(), Names::new());
     for c in stmt_children(f) {
         made_in(&c, &mut own);

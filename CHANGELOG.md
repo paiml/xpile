@@ -24,6 +24,21 @@ Work merged after the `v0.1.621` tag is cut lands here.
   `casefold`, `encode`, `format`, `format_map`, `isdecimal`, `isidentifier`,
   `isprintable`, `istitle`, `maketrans`, `rsplit` without a separator, and `translate`.
 
+### The lift of WASM text reads linear memory (Refs #2127, PMAT-952)
+
+- `xpile transpile m.wat --target rust` accepts lists of `int`, `float` and `bool`,
+  strings, and dicts from `int` or `str` to `int`, in the WAT that xpile writes. Float
+  `/` and `not` are accepted too. The input is WAT text; a binary `.wasm` file is not
+  read.
+- 12 programs go from Python to WAT, and from there to WAT and to Rust. Each form runs
+  and gives the value of CPython. The second WAT is the first one, byte for byte.
+- Refused by name: a loop over a dict, a dict whose values are not ints, an `i32` that
+  nothing shows to be a bool or an address, a comparison of two addresses, and every
+  other use of memory. A set comes back as a dict.
+- A function named `$__wasm_*` or `$__alloc` is known by its name; its body is not read.
+- Wrong with no error in `0.1.621` and before: a value that was read, and used after its
+  name got a new value, came back as the new value. That WAT is now refused.
+
 ### Each operand runs once, in the order of Python (Refs #2127)
 
 - Wrong with no error in `0.1.621` and before, now right on Rust and Ruchy, when an

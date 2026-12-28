@@ -22,11 +22,11 @@ use xpile_meta_hir::{
 
 /// `x.copy()`: a new outer object that the program asked for. Only this pass sees
 /// the second mark.
-pub(crate) fn copy(value: Expr) -> Expr {
+pub fn copy(value: Expr) -> Expr {
     Expr::Clone(Box::new(Expr::Clone(Box::new(value))))
 }
 
-pub(crate) fn check(module: &mut Module, value_semantics: bool) -> Result<(), FrontendError> {
+pub fn check(module: &mut Module, value_semantics: bool) -> Result<(), FrontendError> {
     let refused = if value_semantics {
         let inner = inner_functions(module);
         Program::new(module, &inner).run()

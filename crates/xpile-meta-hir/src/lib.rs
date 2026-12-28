@@ -48,31 +48,13 @@ pub enum SourceLang {
     /// is structurally empty (no items / no boundaries), validating
     /// only that the dispatch and SourceLang lane are wired.
     Shell,
-    /// WebAssembly text (WAT) as a **source** language — the LIFT half
-    /// of first-class bidirectional native WASM (PMAT-954, the inverse
-    /// of the `Target::Wasm` emit half PMAT-951). `xpile-wasm-frontend`
-    /// produces it: a **lossy DECOMPILATION** of the WAT scalar/control
-    /// subset back to meta-HIR (stack→expression-tree reconstruction).
-    /// Honestly asymmetric — emit is clean, lift is lossy: high-level
-    /// types collapse to the canonical scalar (`i64`→`I64`, `f64`→`F64`,
-    /// `f32`→`F32`, `i32`→`Bool`), and structured control-flow recovery
-    /// (`if`/`block`/`loop`) is refused at this first cut (deferred to
-    /// PMAT-952). The lift's correctness is pinned by an executed
-    /// round-trip **fixed-point** witness: `emit(lift(emit(M))) ==
-    /// emit(M)` — the lift is a right-inverse of emit on the part of its
-    /// WAT image the lift accepts. PMAT-1422 measured that qualifier
-    /// rather than assuming it away, at two emitted constructs;
-    /// PMAT-1423 re-measured over a corpus reaching every scalar
-    /// construct the emit accepts and found **twelve**: `not`
-    /// (`i32.eqz`), float `/` (`unreachable`), unary `-` on a float and
-    /// on an `f32` (`f64.neg`/`f32.neg`), float `abs`/`math.floor`/
-    /// `math.ceil` (`f64.abs`/`f64.floor`/`f64.ceil`), an `f32` literal
-    /// (`f32.const`), and int `abs`/`min`/`max`/`math.sqrt` (routed
-    /// through `$__wasm_*` prelude helpers with no inverse arm). The last
-    /// four did not refuse at all before PMAT-1423 — they lifted to a
-    /// call to a dropped helper, which `--target rust` then emitted as
-    /// uncompilable Rust at exit 0.
-    /// See `project-bidirectional-wasm`.
+    /// WebAssembly text (WAT) as a **source** language: the inverse of
+    /// `Target::Wasm` (PMAT-954). `xpile-wasm-frontend` reads the text that the
+    /// backend writes: scalars, structured control flow, lists, strings and dicts
+    /// of ints (PMAT-952). The types of the source are gone, so `i64` is
+    /// [`Type::I64`], and an `i32` has the type that its use shows. The lift is a
+    /// right inverse of the emit, `emit(lift(emit(M))) == emit(M)`, on the part of
+    /// the image that it accepts; every other text is refused.
     Wasm,
 }
 

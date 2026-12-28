@@ -5,6 +5,9 @@
 //! narrow: parse a source file and lower it to canonical meta-HIR.
 //! Everything else — agent loop, oracle, codegen, MCP — is shared.
 
+pub mod moves;
+pub mod shared_object;
+
 use std::path::Path;
 use xpile_meta_hir::Module;
 
