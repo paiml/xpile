@@ -42,6 +42,14 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - `float(a) / float(b)` still rounds each operand first, as CPython does. For a
   zero divisor it now says "float division by zero", also as CPython does.
 
+### `--target ruchy5` writes `if` (Refs #2494)
+
+- `if`, `elif`, `else`, an early `return` and `x if p else y`. Ruchy 5 has no
+  `return`, so the code after an `if` that returns becomes its `else` block. When
+  that would write code twice, the function is refused by name.
+- A name that may have no value where it is read is refused by name.
+- Nine more samples are written, 18 in all.
+
 ### A counted loop is a statement of its own in the meta-HIR
 
 - `for i in range(...)` was turned into a `while` with a hidden counter by the

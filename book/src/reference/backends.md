@@ -216,9 +216,10 @@ rather than left to be discovered.
 
 `--target ruchy5` accepts a Python module of functions, after `from __future__` imports if any.
 Parameters and results have the type `int`, `float` or `bool`. The body assigns names (`=`, `+=`,
-`-=`, `*=`, `x: int = 1`, `x = y = 1`, `x, y = y, x`), may hold `pass`, and ends in one returned value.
+`-=`, `*=`, `x: int = 1`, `x = y = 1`, `x, y = y, x`), may hold `pass`, `if`, `elif`, `else` and an early
+`return`, and returns a value on every way through it.
 Expressions are names, numbers, `True`, `False`, `+ - *`, negation, a comparison of two values, `not`,
-`and` / `or` of `bool`, `bool(x)`, `round(n)` of an `int`; both sides of an operator have one type.
+`and` / `or` of `bool`, `x if p else y`, `bool(x)`, `round(n)` of an `int`; both sides of an operator have one type.
 
 [Python to Ruchy 5, form by form](ruchy5.md) shows each form with its text.
 

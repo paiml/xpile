@@ -3,6 +3,7 @@
 
 use rustpython_parser::ast::{self, CmpOp, Constant as C, Expr as E, Operator as O, Stmt as S};
 use rustpython_parser::Parse;
+use std::collections::HashSet;
 
 /// All names with a meaning for the reader in the code that is allowed here.
 const CALLS: [&str; 2] = ["bool", "round"];
@@ -26,55 +27,111 @@ fn untyped(annotation: Option<&E>, what: &str) -> Option<String> {
     (!typed).then(|| format!("{what}, which is not typed int, float or bool,"))
 }
 
-fn expr(e: &E) -> Option<String> {
-    use CmpOp::{Eq, Gt, GtE, Lt, LtE, NotEq};
-    match e {
-        E::Name(n) => name(&n.id),
-        E::Constant(c) if matches!(c.value, C::Int(_) | C::Float(_) | C::Bool(_)) => None,
-        E::Constant(c) => no(&c.value),
-        E::UnaryOp(u) if u.op.is_u_sub() || u.op.is_not() => expr(&u.operand),
-        E::BinOp(b) if !OPERATORS.contains(&b.op) => no(&b.op),
-        E::BinOp(b) => expr(&b.left).or_else(|| expr(&b.right)),
-        E::BoolOp(b) => b.values.iter().find_map(expr),
-        E::Compare(c) if matches!(c.ops[..], [Eq | NotEq | Lt | LtE | Gt | GtE]) => {
-            expr(&c.left).or_else(|| c.comparators.iter().find_map(expr))
-        }
-        E::Call(c) => match (&*c.func, &c.args[..], &c.keywords[..]) {
-            (E::Name(f), [x], []) if CALLS.contains(&f.id.as_str()) => expr(x),
-            (E::Name(f), ..) => Some(format!("this call of `{}`", f.id)),
+/// The names that have a value on every way to a line. Python stops at another
+/// one; the reader gives it a value of its own.
+#[derive(Clone)]
+struct Bound(HashSet<String>);
+
+impl Bound {
+    fn read(&self, n: &str) -> Option<String> {
+        name(n).or_else(|| {
+            let known = self.0.contains(n);
+            (!known).then(|| format!("the name `{n}`, which may have no value here,"))
+        })
+    }
+
+    fn expr(&self, e: &E) -> Option<String> {
+        use CmpOp::{Eq, Gt, GtE, Lt, LtE, NotEq};
+        let all = |x: &[E]| x.iter().find_map(|e| self.expr(e));
+        match e {
+            E::Name(n) => self.read(&n.id),
+            E::Constant(c) if matches!(c.value, C::Int(_) | C::Float(_) | C::Bool(_)) => None,
+            E::Constant(c) => no(&c.value),
+            E::UnaryOp(u) if u.op.is_u_sub() || u.op.is_not() => self.expr(&u.operand),
+            E::BinOp(b) if !OPERATORS.contains(&b.op) => no(&b.op),
+            E::BinOp(b) => self.expr(&b.left).or_else(|| self.expr(&b.right)),
+            E::BoolOp(b) => all(&b.values),
+            E::Compare(c) if matches!(c.ops[..], [Eq | NotEq | Lt | LtE | Gt | GtE]) => {
+                self.expr(&c.left).or_else(|| all(&c.comparators))
+            }
+            E::IfExp(i) => {
+                let parts = [&i.test, &i.body, &i.orelse];
+                parts.into_iter().find_map(|e| self.expr(e))
+            }
+            E::Call(c) => match (&*c.func, &c.args[..], &c.keywords[..]) {
+                (E::Name(f), [x], []) if CALLS.contains(&f.id.as_str()) => self.expr(x),
+                (E::Name(f), ..) => Some(format!("this call of `{}`", f.id)),
+                _ => no(e),
+            },
             _ => no(e),
-        },
-        _ => no(e),
-    }
-}
-
-/// A plain name, or a tuple of them; the reader refuses a tuple in a tuple.
-fn target(e: &E) -> Option<String> {
-    match e {
-        E::Name(n) => name(&n.id),
-        E::Tuple(t) => t.elts.iter().find_map(target),
-        _ => no(e),
-    }
-}
-
-fn stmt(s: &S) -> Option<String> {
-    match s {
-        S::Pass(_) => None,
-        S::Assign(a) => {
-            let wrong = a.targets.iter().find_map(target);
-            wrong.or_else(|| match &*a.value {
-                E::Tuple(t) => t.elts.iter().find_map(expr),
-                value => expr(value),
-            })
         }
-        S::AnnAssign(a) => untyped(Some(&a.annotation), "a variable")
-            .or_else(|| target(&a.target))
-            .or_else(|| a.value.as_deref().map_or_else(|| no(s), expr)),
-        S::AugAssign(a) if !OPERATORS.contains(&a.op) => no(&a.op),
-        S::AugAssign(a) => target(&a.target).or_else(|| expr(&a.value)),
-        S::Return(r) => r.value.as_deref().map_or_else(|| no(s), expr),
-        _ => no(s),
     }
+
+    /// A plain name, or a tuple of them; the reader refuses a tuple in a tuple.
+    fn target(&mut self, e: &E) -> Option<String> {
+        match e {
+            E::Name(n) => {
+                self.0.insert(n.id.to_string());
+                name(&n.id)
+            }
+            E::Tuple(t) => t.elts.iter().find_map(|x| self.target(x)),
+            _ => no(e),
+        }
+    }
+
+    /// Checks `body`, and returns the names with a value after it.
+    fn block(&self, body: &[S]) -> Result<Bound, String> {
+        let mut inner = self.clone();
+        let wrong = body.iter().find_map(|s| inner.stmt(s));
+        wrong.map_or(Ok(inner), Err)
+    }
+
+    fn stmt(&mut self, s: &S) -> Option<String> {
+        match s {
+            S::Pass(_) => None,
+            S::Assign(a) => {
+                let value = match &*a.value {
+                    E::Tuple(t) => t.elts.iter().find_map(|x| self.expr(x)),
+                    value => self.expr(value),
+                };
+                value.or_else(|| a.targets.iter().find_map(|t| self.target(t)))
+            }
+            S::AnnAssign(a) => untyped(Some(&a.annotation), "a variable")
+                .or_else(|| a.value.as_deref().map_or_else(|| no(s), |v| self.expr(v)))
+                .or_else(|| self.target(&a.target)),
+            S::AugAssign(a) if !OPERATORS.contains(&a.op) => no(&a.op),
+            S::AugAssign(a) => match &*a.target {
+                E::Name(n) => self.read(&n.id).or_else(|| self.expr(&a.value)),
+                target => no(target),
+            },
+            S::Return(r) => r.value.as_deref().map_or_else(|| no(s), |v| self.expr(v)),
+            S::If(i) => {
+                if let Some(why) = self.expr(&i.test) {
+                    return Some(why);
+                }
+                let (then, other) = match (self.block(&i.body), self.block(&i.orelse)) {
+                    (Ok(then), Ok(other)) => (then, other),
+                    (Err(why), _) | (_, Err(why)) => return Some(why),
+                };
+                *self = match (stops(&i.body), stops(&i.orelse)) {
+                    (true, _) => other,
+                    (_, true) => then,
+                    _ => Bound(then.0.intersection(&other.0).cloned().collect()),
+                };
+                None
+            }
+            _ => no(s),
+        }
+    }
+}
+
+/// Whether the code after `body` runs only when `body` does not.
+fn stops(body: &[S]) -> bool {
+    body.iter().any(|s| match s {
+        S::Return(_) => true,
+        S::If(i) => stops(&i.body) && stops(&i.orelse),
+        _ => false,
+    })
 }
 
 fn param(p: &ast::ArgWithDefault, f: &str) -> Option<String> {
@@ -88,13 +145,14 @@ fn param(p: &ast::ArgWithDefault, f: &str) -> Option<String> {
 
 fn function(f: &ast::StmtFunctionDef) -> Option<String> {
     let (n, a) = (&f.name, &f.args);
+    let mut bound = Bound(a.args.iter().map(|p| p.def.arg.to_string()).collect());
     let marks = a.posonlyargs.len() + a.kwonlyargs.len() + f.decorator_list.len();
     let more = marks + f.type_params.len() > 0 || a.vararg.is_some() || a.kwarg.is_some();
     more.then(|| format!("a decorator, type parameter, `*` or `/` of function `{n}`"))
         .or_else(|| name(n))
         .or_else(|| a.args.iter().find_map(|p| param(p, n)))
         .or_else(|| untyped(f.returns.as_deref(), &format!("the result of `{n}`")))
-        .or_else(|| f.body.iter().find_map(stmt))
+        .or_else(|| f.body.iter().find_map(|s| bound.stmt(s)))
 }
 
 fn import(i: &ast::StmtImportFrom) -> Option<String> {

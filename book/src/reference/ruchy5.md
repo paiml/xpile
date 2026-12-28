@@ -38,6 +38,9 @@ random ones, and any difference that is not on this list turns it red:
 | `(a: int) -> int` | `c = d = a`<br>`return c + d` | `let __chain : Int := a`<br>`let c : Int := __chain`<br>`let d : Int := __chain`<br>`c + d` | The value is computed once. |
 | `(a: int, b: int) -> int` | `a, b = b, a`<br>`return a - b` | `let mut a : Int := a`<br>`let mut b : Int := b`<br>`let __unpack0 : Int := b`<br>`let __unpack1 : Int := a`<br>`a := __unpack0`<br>`b := __unpack1`<br>`a - b` | All values first, then the names. |
 | `(a: int) -> int` | `pass`<br>`return a` | `a` | |
+| `(a: int, b: int) -> int` | `if a > b:`<br>`    a = b`<br>`return a` | `let mut a : Int := a`<br>`if a > b then`<br>`  a := b`<br>`a` | A test that is a number is compared with 0. |
+| `(a: int, b: int) -> int` | `if a > b:`<br>`    return 1`<br>`elif a == b:`<br>`    b += 1`<br>`return b` | `let mut b : Int := b`<br>`if a > b then`<br>`  1`<br>`else`<br>`  if a == b then`<br>`    b := b + 1`<br>`  b` | **Early `return`:** Ruchy has none. The rest of the function becomes the `else` block. |
+| `(a: int, b: int) -> int` | `return a if a < b else b` | `if a < b then a else b` | Both values have one type. Only one is computed. |
 
 ## Refused now, planned
 
@@ -46,9 +49,6 @@ change that writes the form.
 
 | Signature | Python | Ruchy 5 | Notes |
 |---|---|---|---|
-| `(a: int, b: int) -> int` | `if a > b:`<br>`    a = b`<br>`return a` | refused: `If` | `if a > b then` with a block. |
-| `(a: int, b: int) -> int` | `return a if a < b else b` | refused: `IfExp` | `if a < b then a else b`. |
-| `(a: int, b: int) -> int` | `if a > b:`<br>`    return 1`<br>`return 2` | refused: `If` | **Early `return`:** Ruchy has none. The rest of the function becomes the `else` block. A `return` inside a loop stays refused. |
 | `(a: int, b: int) -> int` | `while a < b:`<br>`    a += 1`<br>`return a` | refused: `While` | `while a < b do`. |
 | `(a: int, b: int) -> int` | `for i in range(b):`<br>`    a += i`<br>`return a` | refused: `For` | `for i in 0..b do`. A step other than 1 becomes a `while`. |
 | `(xs: list[int]) -> int` | `return xs[0]` | refused: `xs` in function `f`, which is not typed | A list that is only read is a `Vec Int ?`. Its length is `xs.len`. |
@@ -68,6 +68,8 @@ change that writes the form.
 
 | Signature | Python | Ruchy 5 | Notes |
 |---|---|---|---|
+| `(a: int, b: int) -> int` | `if a > 0:`<br>`    if b > 0:`<br>`        return 1`<br>`    a = 3`<br>`return a` | refused: code after an `if` with a `return` in an inner `if` | The rest of the function would be written twice. |
+| `(a: int, b: int) -> int` | `if a > 0:`<br>`    c = 1`<br>`return c` | refused: `c` is first bound inside an `if` | Python may stop here with no value for `c`. |
 | `(a: int) -> int` | `while a < 9:`<br>`    break`<br>`return a` | refused: `While` | **`break`:** Ruchy has none, and a flag in each test would hide the loop from its prover. |
 | `(xs: list[int], a: int) -> int` | `xs.append(a)`<br>`return a` | refused: `xs` in function `f`, which is not typed | **A growing list:** a Ruchy vector keeps its length, and Python shows the change to the caller. |
 | `(xs: list[int], a: int) -> int` | `return xs[a + 1]` | refused: `xs` in function `f`, which is not typed | **A calculated index:** Ruchy has no conversion from `Int` to `Nat`. |

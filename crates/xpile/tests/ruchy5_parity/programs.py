@@ -144,3 +144,57 @@ def swapped(x: float, y: float) -> float:
 # with FLOAT
 def whole(x: float) -> float:
     return 3
+---
+# with INT INT
+def lower_one(a: int, b: int) -> int:
+    if a > b:
+        a = b
+    return a
+---
+# with INT INT
+def sign_of_difference(a: int, b: int) -> int:
+    if a > b:
+        return 1
+    elif a == b:
+        return 0
+    return -1
+---
+# with FLOAT FLOAT
+def first_unless_less(x: float, y: float) -> float:
+    if y < x:
+        return y
+    else:
+        return x
+---
+# with INT INT BOOL
+def return_deep_inside(a: int, b: int, p: bool) -> int:
+    if a > 0:
+        if p:
+            return b
+        return a - 1
+    b = a + 1
+    if not b == 1:
+        return b
+    return 7
+---
+# with INT FLOAT
+def chain(a: int, x: float) -> float:
+    y = 0.5
+    if a > 2:
+        y = x
+    elif a < 0:
+        y = -x
+        a = 0
+    else:
+        pass
+    if a:
+        y += 1.0
+    return y
+---
+# with FLOAT FLOAT BOOL
+def one_of(x: float, y: float, p: bool) -> float:
+    return x if p else (y if x < y else x * y)
+---
+# with INT INT
+def only_the_branch_that_runs(a: int, b: int) -> int:
+    return a - b if a > 0 and b > 0 else (a + b if a < 0 and b > 0 else 3)
