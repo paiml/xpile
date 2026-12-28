@@ -14,6 +14,16 @@ Work merged after the `v0.1.621` tag is cut lands here.
 - The commit that bumps the workspace to `0.1.621` moves the entries below under
   a `## [0.1.621]` heading and opens this section above it.
 
+### Two refusals name their cause (Refs #2127, PMAT-1008)
+
+- When two names hold one object and the program changes it, the refusal shows the
+  change, such as `b.append(...)`. It gave only the two names.
+- A method that xpile does not have is named, such as `.istitle(...)`. The text said
+  "method calls (`obj.method(...)`) are not supported".
+- Of the 47 methods of `str` in Python 3.13, 36 run as in CPython and 11 are refused:
+  `casefold`, `encode`, `format`, `format_map`, `isdecimal`, `isidentifier`,
+  `isprintable`, `istitle`, `maketrans`, `rsplit` without a separator, and `translate`.
+
 ## [0.1.621] - 2026-12-28
 
 This release publishes 32 crates, the same as `0.1.620`.

@@ -7463,3 +7463,197 @@ def main() -> None:
     w, q = c[0].x, 3
     print(w)
     print(c[0].x)
+### two_names_append
+def main() -> None:
+    a = [1, 2]
+    b = a
+    b.append(3)
+    print(a)
+### str_method_capitalize
+def main() -> None:
+    s = "ab cA"
+    print(s.capitalize())
+### str_method_casefold
+def main() -> None:
+    s = "ab cA"
+    print(s.casefold())
+### str_method_center
+def main() -> None:
+    s = "ab cA"
+    print(s.center(9))
+### str_method_count
+def main() -> None:
+    s = "ab cA"
+    print(s.count("a"))
+### str_method_encode
+def main() -> None:
+    s = "ab cA"
+    print(s.encode())
+### str_method_endswith
+def main() -> None:
+    s = "ab cA"
+    print(s.endswith("a"))
+### str_method_expandtabs
+def main() -> None:
+    s = "ab cA"
+    print(s.expandtabs())
+### str_method_find
+def main() -> None:
+    s = "ab cA"
+    print(s.find("a"))
+### str_method_format
+def main() -> None:
+    s = "ab cA"
+    print(s.format())
+### str_method_format_map
+def main() -> None:
+    s = "ab cA"
+    print(s.format_map({}))
+### str_method_index
+def main() -> None:
+    s = "ab cA"
+    print(s.index("a"))
+### str_method_isalnum
+def main() -> None:
+    s = "ab cA"
+    print(s.isalnum())
+### str_method_isalpha
+def main() -> None:
+    s = "ab cA"
+    print(s.isalpha())
+### str_method_isascii
+def main() -> None:
+    s = "ab cA"
+    print(s.isascii())
+### str_method_isdecimal
+def main() -> None:
+    s = "ab cA"
+    print(s.isdecimal())
+### str_method_isdigit
+def main() -> None:
+    s = "ab cA"
+    print(s.isdigit())
+### str_method_isidentifier
+def main() -> None:
+    s = "ab cA"
+    print(s.isidentifier())
+### str_method_islower
+def main() -> None:
+    s = "ab cA"
+    print(s.islower())
+### str_method_isnumeric
+def main() -> None:
+    s = "ab cA"
+    print(s.isnumeric())
+### str_method_isprintable
+def main() -> None:
+    s = "ab cA"
+    print(s.isprintable())
+### str_method_isspace
+def main() -> None:
+    s = "ab cA"
+    print(s.isspace())
+### str_method_istitle
+def main() -> None:
+    s = "ab cA"
+    print(s.istitle())
+### str_method_isupper
+def main() -> None:
+    s = "ab cA"
+    print(s.isupper())
+### str_method_join
+def main() -> None:
+    s = "ab cA"
+    print(s.join(["x","y"]))
+### str_method_ljust
+def main() -> None:
+    s = "ab cA"
+    print(s.ljust(9))
+### str_method_lower
+def main() -> None:
+    s = "ab cA"
+    print(s.lower())
+### str_method_lstrip
+def main() -> None:
+    s = "ab cA"
+    print(s.lstrip())
+### str_method_maketrans
+def main() -> None:
+    s = "ab cA"
+    print(s.maketrans("a","b"))
+### str_method_partition
+def main() -> None:
+    s = "ab cA"
+    print(s.partition("b"))
+### str_method_removeprefix
+def main() -> None:
+    s = "ab cA"
+    print(s.removeprefix("a"))
+### str_method_removesuffix
+def main() -> None:
+    s = "ab cA"
+    print(s.removesuffix("a"))
+### str_method_replace
+def main() -> None:
+    s = "ab cA"
+    print(s.replace("a","b"))
+### str_method_rfind
+def main() -> None:
+    s = "ab cA"
+    print(s.rfind("a"))
+### str_method_rindex
+def main() -> None:
+    s = "ab cA"
+    print(s.rindex("a"))
+### str_method_rjust
+def main() -> None:
+    s = "ab cA"
+    print(s.rjust(9))
+### str_method_rpartition
+def main() -> None:
+    s = "ab cA"
+    print(s.rpartition("b"))
+### str_method_rsplit
+def main() -> None:
+    s = "ab cA"
+    print(s.rsplit())
+### str_method_rstrip
+def main() -> None:
+    s = "ab cA"
+    print(s.rstrip())
+### str_method_split
+def main() -> None:
+    s = "ab cA"
+    print(s.split())
+### str_method_splitlines
+def main() -> None:
+    s = "ab cA"
+    print(s.splitlines())
+### str_method_startswith
+def main() -> None:
+    s = "ab cA"
+    print(s.startswith("a"))
+### str_method_strip
+def main() -> None:
+    s = "ab cA"
+    print(s.strip())
+### str_method_swapcase
+def main() -> None:
+    s = "ab cA"
+    print(s.swapcase())
+### str_method_title
+def main() -> None:
+    s = "ab cA"
+    print(s.title())
+### str_method_translate
+def main() -> None:
+    s = "ab cA"
+    print(s.translate({97: "z"}))
+### str_method_upper
+def main() -> None:
+    s = "ab cA"
+    print(s.upper())
+### str_method_zfill
+def main() -> None:
+    s = "ab cA"
+    print(s.zfill(9))

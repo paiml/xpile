@@ -27,6 +27,7 @@
 //!     PMAT-010 via `partial def` threaded-state recursion.
 
 mod bound_names;
+mod change_text;
 mod comp_names;
 mod dropped;
 mod files;
@@ -1546,6 +1547,14 @@ fn collect_nested_mutated(stmts: &[ast::Stmt]) -> HashSet<String> {
     out
 }
 
+/// Two names of one object that the function changes.
+struct AliasedChange {
+    a: String,
+    b: String,
+    /// The statement that changes it, such as `b.append(...)`.
+    change: Option<String>,
+}
+
 /// PMAT-1020 (sweep #9's systemic fix): function-local TRANSITIVE alias-CLASS
 /// analysis. Sweep #9 proved the per-site pairwise dispositions cannot cover a
 /// dataflow property: transitive chains (`b = a; c = b; c.append(4)` — per-hop
@@ -1576,7 +1585,7 @@ fn alias_class_analysis(
     signatures: &HashMap<String, FnSig>,
     structs: &HashMap<String, Vec<(String, Type)>>,
     alias_semantics: AliasSemantics,
-) -> (Option<(String, String)>, HashSet<String>) {
+) -> (Option<AliasedChange>, HashSet<String>) {
     // --- tiny union-find over interned names ---
     fn find(parent: &mut [usize], mut i: usize) -> usize {
         while parent[i] != i {
@@ -1900,7 +1909,7 @@ fn alias_class_analysis(
         classes.entry(r).or_default().push(i);
     }
     let mut params_to_mark: HashSet<String> = HashSet::new();
-    let mut violation: Option<(String, String)> = None;
+    let mut violation: Option<AliasedChange> = None;
     for members in classes.values() {
         if members.len() < 2 {
             continue;
@@ -1930,36 +1939,40 @@ fn alias_class_analysis(
         }
         if observable_locals.len() >= 2 && violation.is_none() {
             observable_locals.sort_unstable();
-            violation = Some((
-                observable_locals[0].to_string(),
-                observable_locals[1].to_string(),
-            ));
+            let class: Vec<&str> = members.iter().map(|&i| names[i].as_str()).collect();
+            let changes = |m: &str| is_builtin_mutator(m) || mutating_methods.contains(m);
+            violation = Some(AliasedChange {
+                a: observable_locals[0].to_string(),
+                b: observable_locals[1].to_string(),
+                change: change_text::first(body, &class, &changes),
+            });
         }
     }
     (violation, params_to_mark)
 }
 
+/// PMAT-1008-interim: the builtin container mutators (mirrors
+/// `for_target_mutated_ast`'s set + `setdefault`), so the alias
+/// disposition covers list/dict/set objects too.
+fn is_builtin_mutator(m: &str) -> bool {
+    matches!(
+        m,
+        "append"
+            | "extend"
+            | "insert"
+            | "remove"
+            | "sort"
+            | "reverse"
+            | "clear"
+            | "pop"
+            | "add"
+            | "update"
+            | "discard"
+            | "setdefault"
+    )
+}
+
 fn collect_obj_mutated(stmts: &[ast::Stmt], mutating: &HashSet<String>) -> HashSet<String> {
-    // PMAT-1008-interim: the builtin container mutators (mirrors
-    // `for_target_mutated_ast`'s set + `setdefault`), so the alias
-    // disposition covers list/dict/set objects too.
-    fn is_builtin_mutator(m: &str) -> bool {
-        matches!(
-            m,
-            "append"
-                | "extend"
-                | "insert"
-                | "remove"
-                | "sort"
-                | "reverse"
-                | "clear"
-                | "pop"
-                | "add"
-                | "update"
-                | "discard"
-                | "setdefault"
-        )
-    }
     fn expr_mutator_receiver(e: &ast::Expr, out: &mut HashSet<String>) {
         if let ast::Expr::Call(c) = e {
             if let ast::Expr::Attribute(attr) = c.func.as_ref() {
@@ -6797,11 +6810,12 @@ fn lower_function_def(
         for p in params_to_mark {
             ctx.mutable.insert(p);
         }
-        if let Some((a, b)) = violation {
+        if let Some(AliasedChange { a, b, change }) = violation {
+            let change = change.map(|c| format!(" with `{c}`")).unwrap_or_default();
             return Err(FrontendError::Lower(format!(
                 "function `{}` aliases `{a}` and `{b}` (directly, through a chain, an element \
                  read, a constructor capture, or a param-returning call) and mutates the shared \
-                 object while both stay observable — Python shares the object (a mutation \
+                 object{change} while both stay observable — Python shares the object (a mutation \
                  through either name is seen by both), which xpile's value semantics cannot \
                  express. Keep a single name for the mutated object, or copy explicitly \
                  (`b = a[:]`) where independent values are intended",
@@ -25065,10 +25079,11 @@ fn lower_call(c: ast::ExprCall) -> Result<Expr, FrontendError> {
     }
     let callee = match *c.func {
         ast::Expr::Name(n) => n.id.to_string(),
-        ast::Expr::Attribute(_) => {
-            return Err(FrontendError::Lower(
-                "method calls (`obj.method(...)`) are not supported at v0.1.0".into(),
-            ));
+        ast::Expr::Attribute(a) => {
+            return Err(FrontendError::Lower(format!(
+                "the method call `.{}(...)` is not supported at v0.1.0",
+                a.attr
+            )));
         }
         _ => {
             return Err(FrontendError::Lower(
