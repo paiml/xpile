@@ -13,19 +13,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Programs that print something else than CPython, and why. An entry that
-/// stops being true turns the test red. The list must be empty before 0.1.621.
-///
-/// `sum([])` is the int 0 in Python, also for a list typed `list[float]`; the
-/// emitted Rust gives `0.0`. Only a run can tell that the list is empty.
-const DIFFERS: &[&str] = &["sum_of_no_floats"];
-
 #[derive(Debug, PartialEq)]
 enum Verdict {
     Refused,
     Same,
     BothStop,
     PastSixtyFourBits,
+    /// `sum` of no floats is the int 0 in Python. Only a run can tell that the
+    /// list is empty, so the output stops and says so.
+    SumOfNoFloats,
     Fault(String),
     /// Both finish and print different text.
     Prints(String),
@@ -113,7 +109,16 @@ fn judge(rust: &str, python: &str, dir: &Path, indexmaps: &[Vec<OsString>]) -> V
             text(&theirs.stdout)
         )),
         (false, false) if ours.stdout == theirs.stdout => Verdict::BothStop,
-        (false, true) if text(&ours.stderr).contains("overflow") => Verdict::PastSixtyFourBits,
+        (false, true)
+            if ["overflow", "out of i64 range"]
+                .iter()
+                .any(|why| text(&ours.stderr).contains(why)) =>
+        {
+            Verdict::PastSixtyFourBits
+        }
+        (false, true) if text(&ours.stderr).contains("the sum of no floats is the int 0") => {
+            Verdict::SumOfNoFloats
+        }
         _ => Verdict::Fault(format!(
             "ours: {:?} {:?}\nCPython: {:?} {:?}",
             text(&ours.stdout),
@@ -195,27 +200,19 @@ fn exit_zero_means_it_compiles_and_agrees_with_cpython() {
     let mut faults = Vec::new();
     for (name, verdict) in &verdicts {
         match verdict {
-            Verdict::Fault(why) => faults.push(format!("{name}: {why}")),
-            Verdict::Prints(why) if !DIFFERS.contains(name) => {
-                faults.push(format!("{name}: {why}"));
-            }
-            Verdict::Prints(_) => {}
-            _ if DIFFERS.contains(name) => {
-                faults.push(format!(
-                    "{name}: no longer differs ({verdict:?}); take it off the list"
-                ));
-            }
+            Verdict::Fault(why) | Verdict::Prints(why) => faults.push(format!("{name}: {why}")),
             _ => {}
         }
     }
     let count = |v: Verdict| verdicts.iter().filter(|(_, got)| *got == v).count();
-    let (same, stop, refused, past) = (
+    let (same, stop, refused, past, no_floats) = (
         count(Verdict::Same),
         count(Verdict::BothStop),
         count(Verdict::Refused),
         count(Verdict::PastSixtyFourBits),
+        count(Verdict::SumOfNoFloats),
     );
-    println!("{same} print the same, {stop} stop with CPython, {past} pass 64 bits, {refused} refused, {} differ as listed", DIFFERS.len());
+    println!("{same} print the same, {stop} stop with CPython, {past} pass 64 bits, {no_floats} sum no floats, {refused} refused");
     assert!(
         faults.is_empty(),
         "{} faults:\n{}",

@@ -32,6 +32,7 @@ mod dropped;
 mod files;
 mod int_in_float;
 mod loop_else;
+mod moves;
 mod reserved_names;
 mod scope_check;
 mod shared_object;
@@ -3760,6 +3761,9 @@ impl PythonFrontend {
         scope_check::check(&module)?;
         shared_object::check(&mut module, !semantics.is_reference())?;
         int_in_float::check(&mut module)?;
+        if !semantics.is_reference() {
+            moves::copy_used_again(&mut module);
+        }
         Ok(module)
     }
 }
@@ -22912,10 +22916,18 @@ fn build_tuple_repr(tuple_expr: Expr, elems: &[Type]) -> Result<Expr, FrontendEr
         rhs: Box::new(rhs),
     };
     let tmp = "__tp";
+    // The program can use the tuple again: `print(t, t[1])`.
+    let value = match tuple_expr {
+        Expr::Ident(_)
+        | Expr::FieldAccess { .. }
+        | Expr::Index { .. }
+        | Expr::TupleIndex { .. } => Expr::Clone(Box::new(tuple_expr)),
+        made => made,
+    };
     let let_stmt = Stmt::Let {
         name: tmp.to_string(),
         ty: Type::Tuple(elems.to_vec()),
-        value: tuple_expr,
+        value,
         mutable: false,
     };
     let mut acc = Expr::LitStr("(".to_string());

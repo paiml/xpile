@@ -12,8 +12,9 @@
 use crate::FrontendError;
 use std::collections::{HashMap, HashSet};
 use xpile_meta_hir::{
-    expr_children, expr_children_mut, stmt_children, stmt_children_mut, Block, Child, ChildMut,
-    Expr, FloatOp, Function, Item, Module, NumBuiltinOp, PairIterKind, SortKey, Stmt, Type, UnOp,
+    expr_children, expr_children_mut, stmt_children, stmt_children_mut, BinOp, Block, Child,
+    ChildMut, Expr, FloatOp, Function, Item, Module, NumBuiltinOp, PairIterKind, SortKey, Stmt,
+    Type, UnOp,
 };
 
 /// The int literal `n` in a place typed `float`. Only this pass sees the mark:
@@ -44,6 +45,9 @@ fn marked(e: &Expr) -> Option<i64> {
 
 pub(crate) fn check(module: &mut Module) -> Result<(), FrontendError> {
     let refused = Flow::of(module).refused();
+    if refused.is_none() {
+        guard_sums(module);
+    }
     for item in &mut module.items {
         match item {
             Item::Function(f) => unmark_block(&mut f.body),
@@ -55,6 +59,134 @@ pub(crate) fn check(module: &mut Module) -> Result<(), FrontendError> {
         }
     }
     refused.map_or(Ok(()), |why| Err(FrontendError::Lower(why)))
+}
+
+/// `sum(xs)` of no floats is the int `0`. Where that can reach a text, the output
+/// stops if `xs` is empty: it would show `0.0`.
+fn guard_sums(module: &mut Module) {
+    let mut sums = 0;
+    each_sum(module, &mut |_| sums += 1);
+    for i in 0..sums {
+        // Say that this one is an int, and look if a text shows it.
+        at_sum(module, i, |sum| Expr::NumCast {
+            value: Box::new(sum),
+            to_float: true,
+            from_str: false,
+            from_float: false,
+        });
+        let shown = Flow::of(module).refused().is_some();
+        each_expr(module, &mut |e| {
+            if let Expr::NumCast { value, .. } = e {
+                if is_float_sum(value) {
+                    let sum = std::mem::replace(&mut **value, Expr::Unit);
+                    *e = if shown { guarded(sum) } else { sum };
+                }
+            }
+        });
+    }
+}
+
+fn is_float_sum(e: &Expr) -> bool {
+    matches!(
+        e,
+        Expr::Sum {
+            of_float: true,
+            start: None,
+            ..
+        }
+    )
+}
+
+fn at_sum(module: &mut Module, wanted: usize, change: impl Fn(Expr) -> Expr) {
+    let mut i = 0;
+    each_sum(module, &mut |e| {
+        if i == wanted {
+            *e = change(std::mem::replace(e, Expr::Unit));
+        }
+        i += 1;
+    });
+}
+
+fn each_sum(module: &mut Module, f: &mut impl FnMut(&mut Expr)) {
+    each_expr(module, &mut |e| {
+        if is_float_sum(e) {
+            f(e);
+        }
+    });
+}
+
+/// Every expression, the parts before the whole.
+fn each_expr(module: &mut Module, f: &mut impl FnMut(&mut Expr)) {
+    fn child(c: ChildMut, f: &mut impl FnMut(&mut Expr)) {
+        match c {
+            ChildMut::Expr(e) => {
+                expr_children_mut(e).into_iter().for_each(|c| child(c, f));
+                f(e);
+            }
+            ChildMut::Stmt(s) => stmt_children_mut(s).into_iter().for_each(|c| child(c, f)),
+        }
+    }
+    let mut block = |b: &mut Block| {
+        let stmts = b.stmts.iter_mut().map(ChildMut::Stmt);
+        let parts = stmts.chain([ChildMut::Expr(&mut b.trailing_return)]);
+        parts.for_each(|c| child(c, f));
+    };
+    for item in &mut module.items {
+        match item {
+            Item::Function(f) => block(&mut f.body),
+            Item::Struct { methods, .. } => methods.iter_mut().for_each(|m| block(&mut m.body)),
+            Item::Const { .. } | Item::Enum { .. } => {}
+        }
+    }
+}
+
+fn guarded(sum: Expr) -> Expr {
+    fn is_place(e: &Expr) -> bool {
+        match e {
+            Expr::Ident(_) => true,
+            Expr::FieldAccess { obj, .. } => is_place(obj),
+            _ => false,
+        }
+    }
+    let Expr::Sum {
+        list,
+        of_float,
+        start,
+    } = sum
+    else {
+        return sum;
+    };
+    let mut stmts = Vec::new();
+    let list = if is_place(&list) {
+        list
+    } else {
+        let name = "__summed".to_string();
+        stmts.push(Stmt::Let {
+            name: name.clone(),
+            ty: Type::List(Box::new(Type::F64)),
+            value: *list,
+            mutable: false,
+        });
+        Box::new(Expr::Ident(name))
+    };
+    stmts.push(Stmt::Assert {
+        cond: Expr::BinOp {
+            op: BinOp::Gt,
+            lhs: Box::new(Expr::Len(list.clone())),
+            rhs: Box::new(Expr::LitInt(0)),
+        },
+        msg: Some(Expr::LitStr(
+            "the sum of no floats is the int 0 in Python, and this program shows it as a float; write `sum(xs, 0.0)`".into(),
+        )),
+    });
+    Expr::Block(Box::new(Block {
+        stmts,
+        trailing_return: Expr::Sum {
+            list,
+            of_float,
+            start,
+        },
+    }))
 }
 
 fn unmark_block(b: &mut Block) {

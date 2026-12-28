@@ -11,11 +11,12 @@
 //! An object is given by a name and a depth: `rows` is depth 0, `rows[0]` is
 //! depth 1. A field of a variable has its own name, `self.rows`.
 
+use crate::moves::{names_in, names_in_expr};
 use crate::FrontendError;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use xpile_meta_hir::{
     expr_children, expr_children_mut, stmt_children, stmt_children_mut, Block, Child, ChildMut,
-    DictViewKind, Expr, Function, Item, Module, PairIterKind, SortKey, Stmt, Type,
+    DictViewKind, Expr, Function, Item, Module, PairIterKind, Param, SortKey, Stmt, Type,
 };
 
 /// `x.copy()`: a new outer object that the program asked for. Only this pass sees
@@ -26,7 +27,8 @@ pub(crate) fn copy(value: Expr) -> Expr {
 
 pub(crate) fn check(module: &mut Module, value_semantics: bool) -> Result<(), FrontendError> {
     let refused = if value_semantics {
-        Program::new(module).run()
+        let inner = inner_functions(module);
+        Program::new(module, &inner).run()
     } else {
         None
     };
@@ -307,15 +309,152 @@ struct Summary {
     result: BTreeSet<(usize, String, i32, i32)>,
 }
 
+/// A function inside a function, as one that gets the names it reads from
+/// outside as more arguments.
+struct Inner {
+    /// `outer/name`.
+    key: String,
+    function: Function,
+    /// The parameters that it has in the program.
+    own: usize,
+    outside: Vec<Expr>,
+}
+
+fn inner_functions(module: &Module) -> Vec<Inner> {
+    let mut all = Vec::new();
+    for item in &module.items {
+        match item {
+            Item::Function(f) => add_inner(&f.name, f, &mut all),
+            Item::Struct { name, methods, .. } => {
+                for m in methods {
+                    add_inner(&format!("{name}::{}", m.name), m, &mut all);
+                }
+            }
+            Item::Const { .. } | Item::Enum { .. } => {}
+        }
+    }
+    all
+}
+
+fn add_inner(key: &str, f: &Function, all: &mut Vec<Inner>) {
+    let (mut found, mut types) = (Vec::new(), HashMap::new());
+    for p in &f.params {
+        types.insert(p.name.clone(), p.ty.clone());
+    }
+    inner_in(&f.body.stmts, &mut found, &mut types);
+    // One that calls another reads what the other reads.
+    let size = |all: &[Found]| all.iter().map(|(_, _, o)| o.len()).sum::<usize>();
+    loop {
+        let before = found.clone();
+        for (_, body, outside) in &mut found {
+            for ((name, _), _, more) in &before {
+                if calls_in(&body.stmts, &body.trailing_return, name) {
+                    outside.extend(more.iter().cloned());
+                }
+            }
+        }
+        if size(&found) == size(&before) {
+            break;
+        }
+    }
+    for ((name, mut params), body, outside) in found {
+        let own = params.len();
+        let outside: Vec<String> = outside
+            .into_iter()
+            .filter(|n| params.iter().all(|p| p.name != *n))
+            .collect();
+        params.extend(outside.iter().map(|n| Param {
+            name: n.clone(),
+            // `Unit`: not known.
+            ty: types.get(n).cloned().unwrap_or(Type::Unit),
+            mutable: false,
+        }));
+        let function = Function {
+            name: name.clone(),
+            params,
+            return_type: Type::Unit,
+            body,
+        };
+        let key = format!("{key}/{name}");
+        add_inner(&key, &function, all);
+        all.push(Inner {
+            key,
+            function,
+            own,
+            outside: outside.into_iter().map(Expr::Ident).collect(),
+        });
+    }
+}
+
+type Found = ((String, Vec<Param>), Block, BTreeSet<String>);
+
+fn inner_in(body: &[Stmt], found: &mut Vec<Found>, types: &mut HashMap<String, Type>) {
+    for s in body {
+        let block = match s {
+            Stmt::NestedFn { body, .. } => Some(body.clone()),
+            Stmt::ClosureLet { body, .. } => Some(Block {
+                stmts: Vec::new(),
+                trailing_return: body.clone(),
+            }),
+            Stmt::Let { name, ty, .. } => {
+                types.insert(name.clone(), ty.clone());
+                None
+            }
+            Stmt::ForEach { var, elem_ty, .. } => {
+                types.insert(var.clone(), elem_ty.clone());
+                None
+            }
+            _ => None,
+        };
+        if let (
+            Some(b),
+            Stmt::NestedFn { name, params, .. } | Stmt::ClosureLet { name, params, .. },
+        ) = (block, s)
+        {
+            let params = params.iter().map(|(name, ty, mutable)| Param {
+                name: name.clone(),
+                ty: ty.clone(),
+                mutable: *mutable,
+            });
+            let mut outside = std::collections::HashSet::new();
+            names_in(&b.stmts, &mut outside);
+            names_in_expr(&b.trailing_return, &mut outside);
+            let outside = outside.into_iter().collect();
+            found.push(((name.clone(), params.collect()), b, outside));
+            continue;
+        }
+        for c in stmt_children(s) {
+            if let Child::Stmt(s) = c {
+                inner_in(std::slice::from_ref(s), found, types);
+            }
+        }
+    }
+}
+
+fn calls_in(body: &[Stmt], result: &Expr, name: &str) -> bool {
+    fn child(c: Child, name: &str) -> bool {
+        match c {
+            Child::Expr(e) => calls(e, name),
+            Child::Stmt(s) => stmt_children(s).into_iter().any(|c| child(c, name)),
+        }
+    }
+    fn calls(e: &Expr, name: &str) -> bool {
+        matches!(e, Expr::Call { callee, .. } if callee == name)
+            || expr_children(e).into_iter().any(|c| child(c, name))
+    }
+    calls(result, name) || body.iter().any(|s| child(Child::Stmt(s), name))
+}
+
 struct Program<'m> {
+    inner: &'m [Inner],
     bodies: Vec<(String, &'m Function)>,
     fields: HashMap<&'m str, &'m [(String, Type)]>,
     summaries: HashMap<String, Summary>,
 }
 
 impl<'m> Program<'m> {
-    fn new(module: &'m Module) -> Self {
-        let mut bodies = Vec::new();
+    fn new(module: &'m Module, inner: &'m [Inner]) -> Self {
+        let mut bodies: Vec<_> = inner.iter().map(|i| (i.key.clone(), &i.function)).collect();
         let mut fields = HashMap::new();
         for item in &module.items {
             match item {
@@ -333,6 +472,7 @@ impl<'m> Program<'m> {
             }
         }
         Program {
+            inner,
             bodies,
             fields,
             summaries: HashMap::new(),
@@ -345,7 +485,7 @@ impl<'m> Program<'m> {
             let mut refused = None;
             let mut next = HashMap::new();
             for (name, f) in &self.bodies {
-                let mut walk = Walk::new(&self, f);
+                let mut walk = Walk::new(&self, name, f);
                 walk.function(f);
                 next.insert(name.clone(), walk.summary);
                 refused = refused.or(walk.refused);
@@ -355,6 +495,20 @@ impl<'m> Program<'m> {
             }
             self.summaries = next;
         }
+    }
+
+    /// The function that `callee` names in the function `key`, if it is an inner
+    /// one: the nearest outside.
+    fn inner(&self, key: &str, callee: &str) -> Option<&'m Inner> {
+        let mut scope = Some(key);
+        while let Some(at) = scope {
+            let wanted = format!("{at}/{callee}");
+            if let Some(i) = self.inner.iter().find(|i| i.key == wanted) {
+                return Some(i);
+            }
+            scope = at.rsplit_once('/').map(|(outer, _)| outer);
+        }
+        None
     }
 
     fn method(&self, name: &str) -> Summary {
@@ -394,6 +548,7 @@ impl<'m> Program<'m> {
 
 struct Walk<'p, 'm> {
     program: &'p Program<'m>,
+    key: String,
     name: &'m str,
     params: Vec<&'m str>,
     types: HashMap<String, Type>,
@@ -409,14 +564,16 @@ struct Walk<'p, 'm> {
 }
 
 impl<'p, 'm> Walk<'p, 'm> {
-    fn new(program: &'p Program<'m>, f: &'m Function) -> Self {
+    fn new(program: &'p Program<'m>, key: &str, f: &'m Function) -> Self {
         Walk {
             program,
+            key: key.to_string(),
             name: &f.name,
             params: f.params.iter().map(|p| p.name.as_str()).collect(),
             types: f
                 .params
                 .iter()
+                .filter(|p| !matches!(p.ty, Type::Unit))
                 .map(|p| (p.name.clone(), p.ty.clone()))
                 .collect(),
             now: State::default(),
@@ -683,9 +840,12 @@ impl<'p, 'm> Walk<'p, 'm> {
             }
             Expr::Call { callee, args } => {
                 self.exprs(expr_children(e));
-                let s = self.program.summaries.get(callee).cloned();
-                let args: Vec<&Expr> = args.iter().collect();
-                self.call(callee, &s.unwrap_or_default(), &args);
+                let (key, args, own) = self.callee(callee, args);
+                for outside in args.iter().skip(own) {
+                    self.expr(outside);
+                }
+                let s = self.program.summaries.get(&key).cloned();
+                self.call(&key, &s.unwrap_or_default(), &args, own);
             }
             Expr::MethodCall { obj, method, args } => {
                 self.exprs(expr_children(e));
@@ -698,7 +858,7 @@ impl<'p, 'm> Walk<'p, 'm> {
                     return;
                 }
                 let args: Vec<&Expr> = std::iter::once(&**obj).chain(args).collect();
-                self.call(method, &self.program.method(method), &args);
+                self.call(method, &self.program.method(method), &args, usize::MAX);
             }
             Expr::Map { list, lambda }
             | Expr::Filter { list, lambda }
@@ -744,15 +904,28 @@ impl<'p, 'm> Walk<'p, 'm> {
         }
     }
 
-    /// The callee gets a copy of each argument but `self`.
-    fn call(&mut self, callee: &str, s: &Summary, args: &[&'m Expr]) {
+    /// What a call runs, all that it gets, and how many of these are in the call.
+    fn callee(&self, callee: &str, args: &'m [Expr]) -> (String, Vec<&'m Expr>, usize) {
+        match self.program.inner(&self.key, callee) {
+            Some(i) => {
+                let all = args.iter().chain(&i.outside).collect();
+                (i.key.clone(), all, i.own)
+            }
+            None => (callee.to_string(), args.iter().collect(), usize::MAX),
+        }
+    }
+
+    /// The callee gets a copy of each argument but `self`, and of none that it
+    /// reads from outside: these start at `own`.
+    fn call(&mut self, callee: &str, s: &Summary, args: &[&'m Expr], own: usize) {
         let name = callee.trim_end_matches("::__init__");
+        let name = name.rsplit('/').next().unwrap_or(name);
         let method = !self.program.summaries.contains_key(callee);
         for (i, path, depth) in &s.changes {
             let Some(arg) = args.get(*i) else { continue };
             let how = format!("`{name}` changed what {} holds", shown(arg));
             let fields = path.matches('.').count() as i32;
-            let real = *i == 0 && method;
+            let real = *i == 0 && method || *i >= own;
             match Self::place(arg) {
                 Some((n, 0)) => self.change(&format!("{n}{path}"), *depth, !real, &how),
                 _ => self.change_value(strip(arg), depth + fields, !real, &how),
@@ -910,10 +1083,13 @@ impl<'p, 'm> Walk<'p, 'm> {
                 ..
             } => both(value, body).or(self.value(default)),
             Expr::Block(b) => self.value(&b.trailing_return),
-            Expr::Call { callee, args } => match self.program.summaries.get(callee) {
-                Some(s) => self.value_of_call(s, &args.iter().collect::<Vec<_>>()),
-                None => Value::default(),
-            },
+            Expr::Call { callee, args } => {
+                let (key, args, _) = self.callee(callee, args);
+                match self.program.summaries.get(&key) {
+                    Some(s) => self.value_of_call(s, &args),
+                    None => Value::default(),
+                }
+            }
             Expr::MethodCall { obj, method, args } => {
                 let args: Vec<&Expr> = std::iter::once(&**obj).chain(args).collect();
                 self.value_of_call(&self.program.method(method), &args)
@@ -1157,7 +1333,7 @@ impl<'p, 'm> Walk<'p, 'm> {
                     self.now = after;
                 }
             }
-            // A nested function is one more function, with its own names.
+            // A nested function is one more function: see `Inner`.
             Stmt::NestedFn { .. } | Stmt::ClosureLet { .. } => {}
             Stmt::IndexAssign {
                 list_name,
