@@ -1,6 +1,7 @@
 //! A small syntax tree for Ruchy 5, its printer, and the lowering of
 //! number functions to it. `--target ruchy5` uses it.
 
+mod helpers;
 mod loops;
 mod lower;
 mod print;

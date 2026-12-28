@@ -356,3 +356,66 @@ def last_or(xs: list[int]) -> int:
         y = y * 2
         x -= y
     return x
+---
+# with INT INT
+def floor_div(a: int, b: int) -> int:
+    return a // b
+---
+# with INT INT
+def remainder(a: int, b: int) -> int:
+    return a % b
+---
+# with FLOAT FLOAT
+def divided(x: float, y: float) -> float:
+    return x / y
+---
+# with FLOAT FLOAT
+def float_floor_div(x: float, y: float) -> float:
+    return x // y
+---
+# with FLOAT FLOAT
+def float_remainder(x: float, y: float) -> float:
+    return x % y
+---
+# with INT INT
+def smallest_int(a: int, b: int) -> int:
+    return min(a, b, 3) - max(-a, b)
+---
+# with FLOAT FLOAT
+def smallest(x: float, y: float) -> float:
+    return min(x, y, 7.0)
+---
+# with FLOAT FLOAT
+def greatest(x: float, y: float) -> float:
+    return max(x, y)
+---
+# with INT FLOAT
+def sizes(a: int, x: float) -> float:
+    if abs(a) > 3:
+        return abs(x)
+    return abs(-x - 1.0)
+---
+# with INT FLOAT
+def int_beside_float(a: int, x: float) -> float:
+    return a * x + (a - 1) / (x + 3) - x % 2
+---
+# with SMALL INT
+def digits(n: int, a: int) -> int:
+    s = 0
+    for i in range(n):
+        s += a % 10 * i
+        a //= 10
+        if s % 3 == 0:
+            s -= abs(a) % 7
+    return s
+---
+# with INTS
+def nearest_to_two(xs: list[int]) -> int:
+    d = 100
+    for x in xs:
+        d = min(d, abs(x - 2))
+    return d
+---
+# with INT INT INT
+def product_modulo(a: int, b: int, m: int) -> int:
+    return (a * b) % m

@@ -1,12 +1,14 @@
 //! Number functions of the typed form, as the Ruchy 5 tree.
 //! Anything else is refused by name, and then nothing is returned.
 
+use crate::helpers::is_helper;
 use crate::loops::only_in_loops;
 use crate::tree::{Expr as R, Function, Op, Stmt as S, Ty};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use xpile_meta_hir::{BinOp, Expr, FloatOp, Item, Module, SourceLang, Stmt, Type, UnOp};
+use xpile_meta_hir::{BinOp, Expr, FloatOp, Item, Module, NumBuiltinOp, SourceLang, Stmt};
+use xpile_meta_hir::{Type, UnOp};
 
 type Typed = Result<(R, Ty), String>;
 
@@ -20,8 +22,18 @@ fn no<T>(x: &impl Debug) -> Result<T, String> {
     ))
 }
 
+fn help(name: &str, args: Vec<R>, t: Ty) -> Typed {
+    Ok((R::Call(name.into(), args), t))
+}
+
 fn binary(op: BinOp, (left, t): (R, Ty), (right, u): (R, Ty)) -> Typed {
     use BinOp::*;
+    let ints = t == Ty::INT && u == Ty::INT;
+    match op {
+        FloorDiv if ints => return help("py_floor_div", vec![left, right], t),
+        Mod if ints => return help("py_mod", vec![left, right], t),
+        _ => {}
+    }
     let (to, fits, result) = match op {
         Add => (Op::ADD, t == Ty::INT, t),
         Sub => (Op::SUB, t == Ty::INT, t),
@@ -86,16 +98,62 @@ fn index(names: &Names, xs: &Expr, (at, t): (R, Ty)) -> Typed {
     Ok((R::Index(xs, at.into()), element))
 }
 
+/// An int literal that a float holds exactly.
+fn exact(e: &Expr) -> Option<i64> {
+    match e {
+        Expr::LitInt(v) if v.unsigned_abs() <= 1 << 53 => Some(*v),
+        Expr::UnOp {
+            op: UnOp::Neg,
+            operand,
+        } => exact(operand).map(|v| -v),
+        _ => None,
+    }
+}
+
+/// `min` and `max` of two or more, and `abs`.
+fn builtin(op: NumBuiltinOp, args: Vec<(R, Ty)>) -> Typed {
+    let t = args.first().map_or(Ty::NAT, |a| a.1);
+    if let Some((_, u)) = args.iter().find(|a| a.1 != t) {
+        return Err(format!("`{op:?}` on {} and {}", t.0, u.0));
+    }
+    let name = match (op, t) {
+        (NumBuiltinOp::Abs, Ty::INT) => "py_abs",
+        (NumBuiltinOp::Abs, Ty::F64) => "abs_f64",
+        (NumBuiltinOp::Min, Ty::INT) => "py_min",
+        (NumBuiltinOp::Min, Ty::F64) => "py_min_f64",
+        (NumBuiltinOp::Max, Ty::INT) => "py_max",
+        (NumBuiltinOp::Max, Ty::F64) => "py_max_f64",
+        (NumBuiltinOp::Abs | NumBuiltinOp::Min | NumBuiltinOp::Max, _) => {
+            return Err(format!("`{op:?}` on {}", t.0));
+        }
+        _ => return no(&op),
+    };
+    let count = args.len();
+    let mut args = args.into_iter().map(|a| a.0);
+    match (op, count) {
+        (NumBuiltinOp::Abs, 1) => help(name, args.collect(), t),
+        (NumBuiltinOp::Min | NumBuiltinOp::Max, 2..) => {
+            let first = args.next().ok_or("a call without a value")?;
+            let all = args.fold(first, |a, b| R::Call(name.into(), vec![a, b]));
+            Ok((all, t))
+        }
+        _ => Err(format!("`{op:?}` of {count} values")),
+    }
+}
+
 fn float(op: &FloatOp, (left, t): (R, Ty), (right, u): (R, Ty)) -> Typed {
+    if t != Ty::F64 || u != Ty::F64 {
+        return Err(format!("float `{op:?}` on {} and {}", t.0, u.0));
+    }
     let to = match op {
         FloatOp::Add => Op::ADD,
         FloatOp::Sub => Op::SUB,
         FloatOp::Mul => Op::MUL,
+        FloatOp::Div => return help("py_div", vec![left, right], t),
+        FloatOp::FloorDiv => return help("py_floor_div_f64", vec![left, right], t),
+        FloatOp::Mod => return help("py_mod_f64", vec![left, right], t),
         _ => return no(op),
     };
-    if t != Ty::F64 || u != Ty::F64 {
-        return Err(format!("float `{op:?}` on {} and {}", t.0, u.0));
-    }
     Ok((R::Binary(to, left.into(), right.into()), Ty::F64))
 }
 
@@ -122,7 +180,33 @@ fn walk(names: &HashMap<String, Ty>, e: &Expr, depth: u8) -> Typed {
             None => Err(format!("`{n}` is not a known name")),
         },
         Expr::BinOp { op, lhs, rhs } => binary(*op, inner(lhs)?, inner(rhs)?),
-        Expr::FloatBinOp { op, lhs, rhs } => float(op, inner(lhs)?, inner(rhs)?),
+        Expr::FloatBinOp {
+            op: FloatOp::TrueDiv,
+            ..
+        } => Err("`/` of two ints, which Python rounds once, has no Ruchy 5 form".into()),
+        Expr::FloatBinOp { op, lhs, rhs } => {
+            // Python makes a float of an int beside a float, rounded as `int_to_f64` does.
+            let side = |x: &Expr| match x {
+                Expr::NumCast {
+                    value,
+                    to_float: true,
+                    from_str: false,
+                    from_float: false,
+                } => match (exact(value), inner(value)?) {
+                    (Some(v), _) => Ok((R::F64(v as f64), Ty::F64)),
+                    (None, (v, Ty::INT)) => help("int_to_f64", vec![v], Ty::F64),
+                    (None, (_, t)) => Err(format!("{} as a float", t.0)),
+                },
+                _ => inner(x),
+            };
+            float(op, side(lhs)?, side(rhs)?)
+        }
+        // Elsewhere Python keeps the int: `-(x if p else 0)` can be `0`, not `-0.0`.
+        Expr::NumCast { .. } => Err("an int where a float is needed".into()),
+        Expr::NumBuiltin { op, args, .. } => {
+            let args: Result<Vec<_>, _> = args.iter().map(inner).collect();
+            builtin(*op, args?)
+        }
         Expr::UnOp { op, operand } => unary(*op, inner(operand)?),
         Expr::IfExpr {
             cond,
@@ -173,7 +257,7 @@ fma_f32 wrapping_add wrapping_sub wrapping_mul \
 fn name(n: &str) -> Result<String, String> {
     let start = n.starts_with(|c: char| c.is_ascii_lowercase() || c == '_');
     let plain = n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if !start || !plain || n == "_" || TAKEN.split_whitespace().any(|t| t == n) {
+    if !start || !plain || n == "_" || TAKEN.split_whitespace().any(|t| t == n) || is_helper(n) {
         return Err(format!("the name `{n}` cannot be used"));
     }
     Ok(n.to_string())

@@ -16,6 +16,7 @@ by bits. `crates/xpile/tests/ruchy5_parity/` runs all four on edge values and on
 random ones, and any difference that is not on this list turns it red:
 
 - An int step whose value is outside 64 bits: CPython goes on, the other three stop.
+  Only xpile's Rust goes on too for `(a * b) % m`: it multiplies in 128 bits and has CPython's value.
 
 ## Written
 
@@ -49,6 +50,13 @@ random ones, and any difference that is not on this list turns it red:
 | `(xs: list[int]) -> int` | `return xs[-1]` | `xs[xs.len - 1]` | **Negative index:** a literal only. It stops for an empty list. |
 | `(xs: list[int]) -> int` | `s = 0`<br>`for i in range(len(xs)):`<br>`    s += xs[i]`<br>`return s` | `let mut s : Int := 0`<br>`for i in 0..xs.len do`<br>`  s := s + xs[i]`<br>`s` | `i` is a `Nat`, so it is an index and can be compared with a length. |
 | `(xs: list[int]) -> int` | `s = 0`<br>`for x in xs:`<br>`    s += x`<br>`return s` | `let mut s : Int := 0`<br>`for __for0 in 0..xs.len do`<br>`  let x : Int := xs[__for0]`<br>`  s := s + x`<br>`s` | |
+| `(a: int, b: int) -> int` | `return a // b` | `py_floor_div a b` | Python rounds down, Ruchy toward zero. A small function before the program corrects the result; so for each `py_` name below. **Division by zero** stops in both. |
+| `(a: int, b: int) -> int` | `return a % b` | `py_mod a b` | Python gives the sign of `b`, Ruchy that of `a`. |
+| `(x: float, y: float) -> float` | `return x / y` | `py_div x y` | **Division by zero** raises in Python and gives an infinity or NaN in Ruchy, so the divisor is tested first. |
+| `(x: float, y: float) -> float` | `return x // y + x % y` | `py_floor_div_f64 x y + py_mod_f64 x y` | The steps of CPython's `float_floor_div` and `float_rem`. |
+| `(x: float, y: float) -> float` | `return min(x, y)` | `py_min_f64 x y` | `if y < x then y else x`, not `min_f64`: beside a **NaN**, or for `0.0` and `-0.0`, Python keeps the first value. `max` is alike, and three values are two calls. |
+| `(a: int) -> int` | `return abs(a)` | `py_abs a` | Of a float it is `abs_f64`. |
+| `(a: int, x: float) -> float` | `return a * x` | `int_to_f64 a * x` | Both round to the nearest float. |
 
 ## Refused now, planned
 
@@ -57,16 +65,10 @@ change that writes the form.
 
 | Signature | Python | Ruchy 5 | Notes |
 |---|---|---|---|
-| `(a: int, b: int) -> int` | `return a // b` | refused: `FloorDiv` | Python rounds down, Ruchy toward zero, so a small function corrects the result. **Division by zero** stops in both. |
-| `(a: int, b: int) -> int` | `return a % b` | refused: `Mod` | Python gives the sign of `b`, Ruchy that of `a`. Corrected as for `//`. |
-| `(x: float, y: float) -> float` | `return x / y` | refused: `Div` | **Division by zero** raises in Python and gives an infinity or NaN in Ruchy, so the divisor is tested first. |
-| `(a: int, b: int) -> float` | `return a / b` | refused: `Div` | Python rounds once. Two conversions to `f64` round twice when an int is above 2^53. |
-| `(x: float, y: float) -> float` | `return min(x, y)` | refused: this call of `min` | `if y < x then y else x`, not `min_f64`: beside a **NaN**, or for `0.0` and `-0.0`, Python keeps the first value. `max` is alike. |
-| `(a: int) -> int` | `return abs(a)` | refused: this call of `abs` | `if a < 0 then -a else a`. |
+| `(a: int, b: int) -> float` | `return a / b` | refused: `/` of two ints | Python rounds once. Two conversions to `f64` round twice when an int is above 2^53. |
 | `(a: int, b: int) -> int` | `return f(b, a)` | refused: this call of `f` | `f b a`, for functions of the same file. |
 | `(a: int) -> int` | `total = a`<br>`return total` | refused: the name `total` cannot be used | A word of Ruchy 5. It will be renamed. |
 | `(N: int) -> int` | `return N` | refused: the name `N` cannot be used | A name of Ruchy starts with a small letter. It will be renamed. |
-| `(a: int, x: float) -> float` | `return a * x` | refused: `NumCast` | `int_to_f64 a * x`. |
 
 ## Refused, and stays so for now
 
@@ -90,6 +92,7 @@ change that writes the form.
 | `(a: int, b: int) -> int` | `return a & b` | refused: `BitAnd` | Also `\|`, `^`, `~`, `<<` and `>>`. |
 | `(a: int) -> int` | `return 9223372036854775808` | refused: integer literal does not fit in i64 | |
 | `() -> float` | `return 9007199254740992.0` | refused: a returned float literal of 2^53 or more | The reader rounds an int literal returned as a float, so a large one cannot be trusted. |
+| `(x: float) -> float` | `return -(x if x > 2.0 else 0)` | refused: an int where a float is needed | Python keeps the int, so the result can be `0`, and not `-0.0`. Write `0.0`. |
 | `(x: float) -> int` | `return round(x)` | refused: `RoundToInt` | |
 | `(s: str) -> str` | `return s` | refused: `s` in function `f`, which is not typed | |
 | `(a: int = 3) -> int` | `return a` | refused: the default value of `a` | |

@@ -42,6 +42,14 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - `float(a) / float(b)` still rounds each operand first, as CPython does. For a
   zero divisor it now says "float division by zero", also as CPython does.
 
+### `--target ruchy5` writes `//`, `%`, `/`, `abs`, `min` and `max` (Refs #2494)
+
+- Where Python and Ruchy 5 differ, a small function such as `py_floor_div` is
+  written before the program: rounding down, the sign of a remainder, a float
+  divided by zero, and which of two values `min` keeps beside a NaN.
+- An int beside a float becomes `int_to_f64`. `/` of two ints stays refused:
+  Python rounds it once, and Ruchy 5 has no integer wide enough for that.
+
 ### `--target ruchy5` reads lists (Refs #2494)
 
 - A parameter `list[int]`, `list[float]` or `list[bool]` is a `Vec`. Written:

@@ -107,7 +107,7 @@ fn stmt(out: &mut String, depth: usize, s: &Stmt) {
     }
 }
 
-/// The program as Ruchy 5 text.
+/// The program as Ruchy 5 text, after the helpers that it calls.
 pub fn print(functions: &[Function]) -> String {
     let mut out = String::new();
     for f in functions {
@@ -120,5 +120,5 @@ pub fn print(functions: &[Function]) -> String {
         line(&mut out, 0, &head);
         block(&mut out, 1, &f.body);
     }
-    out
+    crate::helpers::called(&out) + &out
 }
