@@ -44,7 +44,7 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
 
-- `exit0_compiles` runs 201 small programs. Each is refused, or compiles and does
+- `exit0_compiles` runs 203 small programs. Each is refused, or compiles and does
   what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
   rejects; now none does.
 - Fixed: a name bound in a loop, its `else` or a dict-valued local is there after
@@ -66,6 +66,16 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - Both gave `-9223372036854775808` and said nothing. CPython gives `2**63`, which
   no i64 holds, so the module now stops, as `+`, `-` and `*` do.
 - A left shift is checked by shifting back. `-1 << 63` fits and is still exact.
+
+### `int()` reads the digits of every script, and `KeyError` shows long tuples as Python does (Refs #2126)
+
+- `int("٣")` is 3 in the Rust and Ruchy output; it stopped with "not yet
+  implemented". `int("²")` gives CPython's `ValueError`; the old message said, wrongly,
+  that CPython accepts it (PMAT-1101).
+- A `KeyError` for a tuple key of 4 to 12 items prints as in CPython. It printed
+  Rust's form, with `"` for `'` (PMAT-1100).
+- Known: a key with a character that Unicode has not assigned is printed raw. CPython
+  escapes it, by the Unicode table of its own version.
 
 ### `--target ruchy5` writes calls, and changes names it cannot take (Refs #2494)
 
