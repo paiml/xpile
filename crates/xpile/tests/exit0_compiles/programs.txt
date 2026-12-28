@@ -1944,3 +1944,104 @@ def g(x: float) -> float:
     return math.fabs(x)
 def main() -> None:
     print(g(-3), math.fabs(-3) + 1, math.fabs(float("-inf")), abs(-3))
+### returned_ok_kw
+def pick(a: list[int], b: list[int]) -> list[int]:
+    return b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(b=p, a=q)
+    q.append(3)
+    print(q, r)
+### returned_ok_local
+def last(a: list[int], b: list[int]) -> list[int]:
+    x = b
+    return x
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = last(p, q)
+    p.append(3)
+    print(p, r)
+### returned_ok_nest
+def pick(a: list[int], b: list[int]) -> list[int]:
+    return b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(q, pick(q, p))
+    q.append(3)
+    print(q, r)
+### returned_ok_other
+def pick(a: list[int], b: list[int]) -> list[int]:
+    return b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(p, q)
+    p.append(3)
+    print(p, r)
+### returned_ok_result
+def pick(a: list[int], b: list[int]) -> list[int]:
+    return b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(p, q)
+    r.append(3)
+    print(p, r)
+### returned_either
+def pick(a: list[int], b: list[int], c: bool) -> list[int]:
+    return a if c else b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(p, q, True)
+    p.append(3)
+    print(p, r)
+### returned_kw
+def pick(a: list[int], b: list[int]) -> list[int]:
+    return b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(b=p, a=q)
+    p.append(3)
+    print(p, r)
+### returned_local
+def last(a: list[int], b: list[int]) -> list[int]:
+    x = b
+    return x
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = last(p, q)
+    q.append(3)
+    print(q, r)
+### returned_nest
+def pick(a: list[int], b: list[int]) -> list[int]:
+    return b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(q, pick(q, p))
+    p.append(3)
+    print(p, r)
+### returned_result
+def pick(a: list[int], b: list[int]) -> list[int]:
+    return b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(p, q)
+    r.append(3)
+    print(q, r)
+### returned_same
+def pick(a: list[int], b: list[int]) -> list[int]:
+    return b
+def main() -> None:
+    p = [1]
+    q = [2]
+    r = pick(p, q)
+    q.append(3)
+    print(q, r)
