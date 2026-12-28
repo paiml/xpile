@@ -612,14 +612,32 @@ fn py_float_repr_block(accessor: &str) -> String {
 /// (`\xNN` < 0x100, `\uNNNN` < 0x10000, `\UNNNNNNNN` above). Reserved-Cn
 /// codepoints inside swept format ranges (e.g. U+2065) are escaped too —
 /// CPython escapes all Cn. HONEST GAP: general unassigned Cn outside those
-/// ranges (e.g. U+0378) still prints raw; matching it exactly needs the full
-/// per-version unicodedata category table.
+/// ranges (e.g. U+0378) still prints raw. CPython versions differ there: each has
+/// the table of its own Unicode version, and one table is about 7 KB per lookup.
 /// TODO(DRY): `emit_expr`'s `ToStr{of_float}` inlines the float twin;
 /// consolidate onto these helpers in a follow-up.
 fn py_str_repr_block(accessor: &str) -> String {
     let tmpl = r##"{ let __rs = &(__ACC__); let __q = if __rs.contains('\'') && !__rs.contains('"') { '"' } else { '\'' }; let mut __ro = String::new(); __ro.push(__q); for __rc in __rs.chars() { match __rc { '\\' => { __ro.push('\\'); __ro.push('\\'); } '\n' => { __ro.push('\\'); __ro.push('n'); } '\r' => { __ro.push('\\'); __ro.push('r'); } '\t' => { __ro.push('\\'); __ro.push('t'); } __ec if __ec == __q => { __ro.push('\\'); __ro.push(__ec); } __ec if { let __u = __ec as u32; __u < 0x20 || (0x7f..=0xa0).contains(&__u) || __u == 0xad || (0x600..=0x605).contains(&__u) || __u == 0x61c || __u == 0x6dd || __u == 0x70f || (0x890..=0x891).contains(&__u) || __u == 0x8e2 || __u == 0x1680 || __u == 0x180e || (0x2000..=0x200f).contains(&__u) || (0x2028..=0x202f).contains(&__u) || (0x205f..=0x206f).contains(&__u) || __u == 0x3000 || (0xe000..=0xf8ff).contains(&__u) || (0xfdd0..=0xfdef).contains(&__u) || __u == 0xfeff || (0xfff9..=0xfffb).contains(&__u) || __u == 0x110bd || __u == 0x110cd || (0x13430..=0x1343f).contains(&__u) || (0x1bca0..=0x1bca3).contains(&__u) || (0x1d173..=0x1d17a).contains(&__u) || __u == 0xe0001 || (0xe0020..=0xe007f).contains(&__u) || __u >= 0xf0000 || (__u & 0xfffe) == 0xfffe } => { let __u = __ec as u32; if __u < 0x100 { __ro.push_str(&format!("\\x{:02x}", __u)); } else if __u < 0x10000 { __ro.push_str(&format!("\\u{:04x}", __u)); } else { __ro.push_str(&format!("\\U{:08x}", __u)); } } __ec => __ro.push(__ec) } } __ro.push(__q); __ro }"##;
     tmpl.replace("__ACC__", accessor)
 }
+
+/// The digits of the `&str` `s` in ASCII, without `_`, as a Rust block. `int()`
+/// takes a decimal digit of any script (Unicode class Nd). Each script has ten in a
+/// row that start at zero; the table holds the zeros, from Unicode 15.1.
+fn ascii_digits_block(s: &str) -> String {
+    let tmpl = r##"if __S__.is_ascii() { __S__.replace('_', "") } else { __S__.chars().filter(|__c| *__c != '_').map(|__c| { let __u = __c as u32; [__TAB__].iter().find(|__z| (**__z..**__z + 10).contains(&__u)).map_or(__c, |__z| (b'0' + (__u - __z) as u8) as char) }).collect::<String>() }"##;
+    tmpl.replace("__TAB__", ND_ZEROS).replace("__S__", s)
+}
+
+/// The zero of each run of decimal digits.
+const ND_ZEROS: &str = "\
+0x30u32, 0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, \
+0xc66, 0xce6, 0xd66, 0xde6, 0xe50, 0xed0, 0xf20, 0x1040, 0x1090, 0x17e0, \
+0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, \
+0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0, 0xff10, 0x104a0, 0x10d30, 0x11066, \
+0x110f0, 0x11136, 0x111d0, 0x112f0, 0x11450, 0x114d0, 0x11650, 0x116c0, 0x11730, 0x118e0, \
+0x11950, 0x11c50, 0x11d50, 0x11da0, 0x11f50, 0x16a60, 0x16ac0, 0x16b50, 0x1d7ce, 0x1d7d8, \
+0x1d7e2, 0x1d7ec, 0x1d7f6, 0x1e140, 0x1e2f0, 0x1e4f0, 0x1e950, 0x1fbf0";
 
 /// PMAT-1089: the CPython-shaped `KeyError` panic over a pre-bound key
 /// reference `__k` — Python's `str(KeyError(k))` is `repr(k)`, so a string key
@@ -635,7 +653,7 @@ fn py_str_repr_block(accessor: &str) -> String {
 /// specialization (the dtolnay/anyhow-kind idiom, resolved per concrete key
 /// type at each miss site): a block-local `__XpileKeyRepr` trait covers the
 /// hashable key family — i64 (Display == int repr), bool (`True`/`False`
-/// casing), String/&str (quote-switched repr), and 1/2/3-tuples RECURSIVELY
+/// casing), String/&str (quote-switched repr), and tuples of 1 to 12 RECURSIVELY
 /// (nested tuples compose) — while `(&__Xw(__k)).__xkrv()` method resolution
 /// prefers the `__XkrVal` impl (wrapper by value, one autoref) and falls back
 /// to `__XkrDbg` on `&__Xw` (two autorefs) for any other `Debug` key type, so
@@ -643,7 +661,7 @@ fn py_str_repr_block(accessor: &str) -> String {
 /// a frozen-dataclass struct key prints Rust `Debug` (`P { x: 1 }`) vs
 /// Python's dataclass repr (`P(x=1)`) — pre-existing, out of scope here.
 fn key_error_panic() -> String {
-    let tmpl = r##"panic!("xpile: KeyError: {}", { #[allow(dead_code)] trait __XpileKeyRepr { fn __xkr(&self) -> String; } impl __XpileKeyRepr for i64 { fn __xkr(&self) -> String { format!("{}", self) } } impl __XpileKeyRepr for bool { fn __xkr(&self) -> String { String::from(if *self { "True" } else { "False" }) } } impl __XpileKeyRepr for String { fn __xkr(&self) -> String { __STRREPR__ } } impl __XpileKeyRepr for &str { fn __xkr(&self) -> String { __STRREPR__ } } impl<__A: __XpileKeyRepr> __XpileKeyRepr for (__A,) { fn __xkr(&self) -> String { format!("({},)", self.0.__xkr()) } } impl<__A: __XpileKeyRepr, __B: __XpileKeyRepr> __XpileKeyRepr for (__A, __B) { fn __xkr(&self) -> String { format!("({}, {})", self.0.__xkr(), self.1.__xkr()) } } impl<__A: __XpileKeyRepr, __B: __XpileKeyRepr, __C: __XpileKeyRepr> __XpileKeyRepr for (__A, __B, __C) { fn __xkr(&self) -> String { format!("({}, {}, {})", self.0.__xkr(), self.1.__xkr(), self.2.__xkr()) } } #[allow(dead_code)] struct __Xw<'__x, __T>(&'__x __T); #[allow(dead_code)] trait __XkrVal { fn __xkrv(&self) -> String; } impl<'__x, __T: __XpileKeyRepr> __XkrVal for __Xw<'__x, __T> { fn __xkrv(&self) -> String { self.0.__xkr() } } #[allow(dead_code)] trait __XkrDbg { fn __xkrv(&self) -> String; } impl<'__x, __T: ::std::fmt::Debug> __XkrDbg for &__Xw<'__x, __T> { fn __xkrv(&self) -> String { format!("{:?}", self.0) } } (&__Xw(__k)).__xkrv() })"##;
+    let tmpl = r##"panic!("xpile: KeyError: {}", { #[allow(dead_code)] trait __XpileKeyRepr { fn __xkr(&self) -> String; } impl __XpileKeyRepr for i64 { fn __xkr(&self) -> String { format!("{}", self) } } impl __XpileKeyRepr for bool { fn __xkr(&self) -> String { String::from(if *self { "True" } else { "False" }) } } impl __XpileKeyRepr for String { fn __xkr(&self) -> String { __STRREPR__ } } impl __XpileKeyRepr for &str { fn __xkr(&self) -> String { __STRREPR__ } } impl<__A: __XpileKeyRepr> __XpileKeyRepr for (__A,) { fn __xkr(&self) -> String { format!("({},)", self.0.__xkr()) } } macro_rules! __xkt { ($($__t:ident $__i:tt),+) => { impl<$($__t: __XpileKeyRepr),+> __XpileKeyRepr for ($($__t,)+) { fn __xkr(&self) -> String { format!("({})", [$(self.$__i.__xkr()),+].join(", ")) } } } } __xkt!(A 0, B 1); __xkt!(A 0, B 1, C 2); __xkt!(A 0, B 1, C 2, D 3); __xkt!(A 0, B 1, C 2, D 3, E 4); __xkt!(A 0, B 1, C 2, D 3, E 4, F 5); __xkt!(A 0, B 1, C 2, D 3, E 4, F 5, G 6); __xkt!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7); __xkt!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8); __xkt!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9); __xkt!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10); __xkt!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11); #[allow(dead_code)] struct __Xw<'__x, __T>(&'__x __T); #[allow(dead_code)] trait __XkrVal { fn __xkrv(&self) -> String; } impl<'__x, __T: __XpileKeyRepr> __XkrVal for __Xw<'__x, __T> { fn __xkrv(&self) -> String { self.0.__xkr() } } #[allow(dead_code)] trait __XkrDbg { fn __xkrv(&self) -> String; } impl<'__x, __T: ::std::fmt::Debug> __XkrDbg for &__Xw<'__x, __T> { fn __xkrv(&self) -> String { format!("{:?}", self.0) } } (&__Xw(__k)).__xkrv() })"##;
     tmpl.replace("__STRREPR__", &py_str_repr_block("self"))
 }
 
@@ -2713,14 +2731,14 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), CodegenError>
             // well-formed, so a `from_str_radix` failure there is i64 overflow
             // — CPython returns a bigint (`int("ffffffffffffffffff", 16)`) —
             // panic with the honest bigint-posture message, not a fake
-            // ValueError. An all-numeric body with non-ASCII chars is CPython's
-            // Unicode-decimal-digit acceptance → honest refusal. Everything
-            // else keeps the exact CPython invalid-literal message.
-            out.push_str(
-                "let __rd = __rb.replace('_', \"\"); let __rc = format!(\"{}{}\", __rsgn, __rd); ",
-            );
+            // ValueError. Decimal digits of another script are made ASCII first.
+            // Everything else keeps the exact CPython invalid-literal message.
             out.push_str(&format!(
-                "if !__rd.is_empty() && __rd.chars().all(|__c| __c.to_digit({radix}).is_some()) {{ i64::from_str_radix(&__rc, {radix}).unwrap_or_else(|_| panic!(\"xpile: int() out of i64 range; bigint promotion (contract C-PY-INT-ARITH slow path) not yet implemented\")) }} else if !__rd.is_empty() && __rd.chars().all(|__c| __c.is_numeric()) {{ panic!(\"xpile: int() with non-ASCII digits: CPython accepts Unicode decimal digits; not yet implemented\") }} else {{ i64::from_str_radix(&__rc, {radix}).unwrap_or_else(|_| panic!(\"xpile: ValueError: invalid literal for int() with base {radix}: {{}}\", {repr})) }} }}",
+                "let __rd = {}; let __rc = format!(\"{{}}{{}}\", __rsgn, __rd); ",
+                ascii_digits_block("__rb")
+            ));
+            out.push_str(&format!(
+                "if !__rd.is_empty() && __rd.chars().all(|__c| __c.to_digit({radix}).is_some()) {{ i64::from_str_radix(&__rc, {radix}).unwrap_or_else(|_| panic!(\"xpile: int() out of i64 range; bigint promotion (contract C-PY-INT-ARITH slow path) not yet implemented\")) }} else {{ i64::from_str_radix(&__rc, {radix}).unwrap_or_else(|_| panic!(\"xpile: ValueError: invalid literal for int() with base {radix}: {{}}\", {repr})) }} }}",
                 repr = py_str_repr_block("__ri")
             ));
         }
@@ -3757,17 +3775,18 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), CodegenError>
                 //      bigint (`int("99999999999999999999")`), so panic with the
                 //      honest i64-range/bigint-posture message (same text as the
                 //      `int(huge_float)` path), NOT a fake ValueError.
-                //   2. all-numeric with a non-ASCII char → CPython accepts
-                //      Unicode decimal digits (Nd): int("\u{661}\u{662}") == 12.
-                //      Refuse honestly (unsupported digit class). Deliberately
-                //      NOT tagged ValueError — `except ValueError` must not
-                //      catch a refusal. Over-refuses No/Nl numerics ("²", "Ⅻ")
-                //      that CPython rejects — honest-loud beats a false claim.
+                //   2. decimal digits of another script (Nd) are made ASCII first,
+                //      so int("\u{661}\u{662}") is 12. No/Nl numerics ("²", "Ⅻ")
+                //      are not digits for CPython either, and fall through.
                 //   3. anything else → CPython genuinely raises, keep the exact
                 //      invalid-literal message.
                 out.push_str("); let __ps = __pf.trim(); let __pb = __ps.strip_prefix('-').or_else(|| __ps.strip_prefix('+')).unwrap_or(__ps); if __pb.starts_with('_') || __pb.ends_with('_') || __pb.contains(\"__\") { panic!(\"xpile: ValueError: invalid literal for int() with base 10: {}\", ");
                 out.push_str(&py_str_repr_block("__pf"));
-                out.push_str("); } let __pc = __ps.replace('_', \"\"); let __pd = __pb.replace('_', \"\"); if !__pd.is_empty() && __pd.chars().all(|__c| __c.is_ascii_digit()) { __pc.parse::<i64>().unwrap_or_else(|_| panic!(\"xpile: int() out of i64 range; bigint promotion (contract C-PY-INT-ARITH slow path) not yet implemented\")) } else if !__pd.is_empty() && __pd.chars().all(|__c| __c.is_numeric()) { panic!(\"xpile: int() with non-ASCII digits: CPython accepts Unicode decimal digits; not yet implemented\") } else { __pc.parse::<i64>().unwrap_or_else(|_| panic!(\"xpile: ValueError: invalid literal for int() with base 10: {}\", ");
+                out.push_str("); } let __pc = ");
+                out.push_str(&ascii_digits_block("__ps"));
+                out.push_str("; let __pd = ");
+                out.push_str(&ascii_digits_block("__pb"));
+                out.push_str("; if !__pd.is_empty() && __pd.chars().all(|__c| __c.is_ascii_digit()) { __pc.parse::<i64>().unwrap_or_else(|_| panic!(\"xpile: int() out of i64 range; bigint promotion (contract C-PY-INT-ARITH slow path) not yet implemented\")) } else { __pc.parse::<i64>().unwrap_or_else(|_| panic!(\"xpile: ValueError: invalid literal for int() with base 10: {}\", ");
                 out.push_str(&py_str_repr_block("__pf"));
                 out.push_str(")) } }");
             } else if !*to_float && *from_float {

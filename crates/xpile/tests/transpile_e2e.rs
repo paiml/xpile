@@ -4629,17 +4629,14 @@ fn str_parse() {
     // PMAT-1089: the parse failure formats the CPython invalid-literal message
     // via unwrap_or_else (a bare .expect leaked ParseIntError's Debug repr).
     // PMAT-1097: parse failures are classified — an all-ASCII-digit body that
-    // fails is i64 overflow (honest bigint-posture panic), an all-numeric
-    // non-ASCII body is CPython's Unicode-decimal acceptance (honest refusal),
-    // and only the rest claims the CPython invalid-literal ValueError.
+    // fails is i64 overflow (honest bigint-posture panic), and only the rest claims the CPython invalid-literal ValueError.
     assert!(
         rust.contains("__pc.parse::<i64>().unwrap_or_else(|_| panic!(\"xpile: ValueError: invalid literal for int() with base 10: {}\","),
         "int(s) exact-message fallback:\n{rust}"
     );
     assert!(
-        rust.contains("xpile: int() out of i64 range")
-            && rust.contains("xpile: int() with non-ASCII digits"),
-        "int(s) honest overflow/digit-class branches:\n{rust}"
+        rust.contains("xpile: int() out of i64 range"),
+        "int(s) honest overflow branch:\n{rust}"
     );
     // PMAT-611: float(s) now validates + strips PEP 515 underscores before parse.
     assert!(
@@ -4674,8 +4671,7 @@ fn main() {
 fn int_str_underscore() {
     let rust = xpile_transpile_to_rust("int_str_underscore.py");
     assert!(
-        rust.contains("let __pc = __ps.replace('_', \"\")")
-            && rust.contains(r#"__pb.contains("__")"#),
+        rust.contains("__ps.replace('_', \"\")") && rust.contains(r#"__pb.contains("__")"#),
         "int(s) must validate + strip underscores:\n{rust}"
     );
     let driver = r#"
@@ -6068,7 +6064,7 @@ fn chr_range_semantics_ruchy() {
 /// remainder. (a) a COMPOSITE key miss fell to Rust `{:?}` Debug —
 /// `d[("b", 2)]` printed `("b", 2)` (double quotes) vs CPython `('b', 2)`,
 /// and would lowercase bools — now an autoref-specialization block reprs the
-/// tuple family recursively (1/2/3-tuples over i64/bool/String, nested
+/// tuple family recursively (tuples of 1 to 12 over i64/bool/String, nested
 /// tuples compose) with a `Debug` fallback so every previously-compiling key
 /// type still compiles. (b) the repr escape predicate only covered
 /// C0/0x7F/C1 — a key containing U+2028 emitted the raw line separator —
@@ -14138,9 +14134,10 @@ fn main() {
     assert!(m.starts_with("xpile: int() out of i64 range"), "got: {m}");
     let m = payload(std::panic::catch_unwind(|| parse16("ffffffffffffffffff".to_string())));
     assert!(m.starts_with("xpile: int() out of i64 range"), "got: {m}");
-    // Honest Unicode-digit-class refusal: CPython int("\u{661}\u{662}") == 12.
-    let m = payload(std::panic::catch_unwind(|| parse10("\u{661}\u{662}".to_string())));
-    assert!(m.starts_with("xpile: int() with non-ASCII digits"), "got: {m}");
+    // Decimal digits of any script, as CPython: int("\u{661}\u{662}") == 12.
+    assert_eq!(parse10("\u{661}\u{662}".to_string()), 12);
+    let m = payload(std::panic::catch_unwind(|| parse10("\u{b2}".to_string())));
+    assert_eq!(m, "xpile: ValueError: invalid literal for int() with base 10: '\u{b2}'");
     // Genuinely invalid literals keep the exact CPython ValueError message.
     let m = payload(std::panic::catch_unwind(|| parse10("abc".to_string())));
     assert_eq!(m, "xpile: ValueError: invalid literal for int() with base 10: 'abc'");

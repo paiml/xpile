@@ -1033,3 +1033,59 @@ def f(x: float) -> float:
     return x * 0.5
 def main() -> None:
     print(f(3))
+### int_of_unicode_digits
+def show(s: str) -> None:
+    try:
+        print(int(s))
+    except ValueError as e:
+        print(e)
+def hexa(s: str) -> None:
+    try:
+        print(int(s, 16))
+    except ValueError as e:
+        print(e)
+def main() -> None:
+    show("٣")
+    show("-١٢")
+    show(" +१_२ ")
+    show("1२")
+    show("𝟗𝟘𝟮")
+    show("²")
+    show("¼")
+    show("Ⅻ")
+    show("--5")
+    show("+-٣")
+    show("")
+    show("一")
+    show("0042")
+    hexa("١a")
+    hexa("0x٢f")
+    hexa("²")
+    hexa("-ff")
+### key_error_long_tuples
+def main() -> None:
+    a = {(1, "p", 2, True): 1}
+    try:
+        print(a[(9, "z", 8, False)])
+    except KeyError as e:
+        print(e)
+    b = {("a", "b", "c", "d", "e"): 1}
+    try:
+        print(b[("it's", "x\u2028y", '"', "\n", "\\")])
+    except KeyError as e:
+        print(e)
+    c = {(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12): 1}
+    try:
+        print(c[(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0)])
+    except KeyError as e:
+        print(e)
+    f = {(1, 2): 1}
+    try:
+        print(f[(2, 1)])
+    except KeyError as e:
+        print(e)
+    g = {((1, 2, 3, 4), "k"): 1}
+    try:
+        print(g[((4, 3, 2, 1), "k")])
+    except KeyError as e:
+        print(e)
