@@ -50,7 +50,7 @@ fn a_module_outside_is_refused_by_name() {
 }
 
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn ruchy_runs_a_lowered_function_as_cpython_does() {
     let text = print(&lower_module(&module("f", T::I64, id("c"))).unwrap());
     let main = "def main : Int :=\n  f 3 10\n";

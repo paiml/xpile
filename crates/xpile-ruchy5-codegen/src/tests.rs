@@ -64,7 +64,7 @@ fn texts() {
 
 /// Runs `source` with the real ruchy and returns what it prints.
 pub(crate) fn ruchy(source: &str) -> String {
-    let ruchy = std::env::var("XPILE_RUCHY5").expect("XPILE_RUCHY5 names ruchy 5.20.0");
+    let ruchy = std::env::var("XPILE_RUCHY5").expect("XPILE_RUCHY5 names ruchy 5.21.0");
     let file = std::env::temp_dir().join(format!("t{}-{}.ruchy", std::process::id(), source.len()));
     std::fs::write(&file, source).unwrap();
     let run = |args: &[&str]| {
@@ -73,7 +73,7 @@ pub(crate) fn ruchy(source: &str) -> String {
         assert!(out.status.success(), "{args:?}: {out:?}\n{source}");
         String::from_utf8(out.stdout).unwrap()
     };
-    assert_eq!(run(&["--version"]).trim(), "ruchy 5.20.0");
+    assert_eq!(run(&["--version"]).trim(), "ruchy 5.21.0");
     run(&["check", file.to_str().unwrap()]);
     let printed = run(&["run", file.to_str().unwrap()]);
     std::fs::remove_file(file).unwrap();
@@ -81,7 +81,7 @@ pub(crate) fn ruchy(source: &str) -> String {
 }
 
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn ruchy_finds_every_case_true() {
     let all = cases()
         .into_iter()
@@ -150,7 +150,7 @@ fn layout_comments_and_for_bounds() {
 }
 
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn ruchy_checks_and_runs_every_statement() {
     assert_eq!(ruchy(&print(&program())), "20\n");
 }

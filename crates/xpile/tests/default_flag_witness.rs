@@ -233,7 +233,7 @@ const LANES: &[Lane] = &[
         src: PY_SRC,
         citations: Citations::Inline,
         out_ext: "ruchy",
-        // Its reader is Ruchy 5.20.0, not the `ruchy` on PATH: `ruchy5_accept.rs`.
+        // Its reader is Ruchy 5.21.0, not the `ruchy` on PATH: `ruchy5_accept.rs`.
         tool: None,
     },
     Lane {

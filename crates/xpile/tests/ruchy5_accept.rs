@@ -1,6 +1,6 @@
 //! Does Ruchy 5 accept what `xpile` writes? `--target ruchy`: no file.
 //! `--target ruchy5`: every file, and `ruchy5_written.txt` lists them.
-//! No CI job runs the ignored tests; by hand:
+//! The CI job `workspace-test` runs the ignored tests; by hand:
 //! `XPILE_RUCHY5=<ruchy> cargo test -p xpile --test ruchy5_accept -- --ignored --nocapture`
 
 mod ruchy5_support;
@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 const WRITTEN: &str = include_str!("ruchy5_written.txt");
 
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn ruchy5_accepts_no_file_of_the_ruchy_target() {
     let ruchy = ruchy5();
     let judged = each_written("lane", "ruchy", |file| judge(&ruchy, file));
@@ -26,7 +26,7 @@ fn ruchy5_accepts_no_file_of_the_ruchy_target() {
 }
 
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn ruchy5_accepts_every_file_of_the_ruchy5_target() {
     let ruchy = ruchy5();
     let written = each_written("lane5", "ruchy5", |file| judge(&ruchy, file));
@@ -46,7 +46,7 @@ fn the_ruchy5_target_writes_exactly_the_listed_samples() {
 }
 
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn controls_of_the_real_program() {
     let ruchy = ruchy5();
     let dir = scratch("controls");
