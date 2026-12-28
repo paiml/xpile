@@ -14,11 +14,8 @@
 //! rather than pinning one message. A per-shape refusal assertion cannot catch
 //! the NEXT shape that leaks; the property can.
 //!
-//! Two loop-side residuals of the SAME class survive and are PINNED, not hidden
-//! (see the `known_residual` tests): the PMAT-1038 hoist that rescues the
-//! straight-line loop shape declines a `for ... else` and a dict/set-valued
-//! loop local, and where it DOES fire it seeds a default that survives the
-//! zero-iteration path on which CPython raises `UnboundLocalError`.
+//! The loop half of the class is closed too: a `for ... else`, a dict-valued
+//! loop local, and a loop that never runs behave as in CPython.
 //!
 //! Gated on `python3` + `rustc` presence (skips with a reason, like the oracle).
 
@@ -318,11 +315,13 @@ fn if_branch_binding_read_after_the_if_refuses_with_the_scoping_truth() {
     for (tag, src) in IF_ESCAPE {
         let stderr = transpile(src, tag).expect_err(&format!("{tag} must refuse"));
         assert!(
-            stderr.contains("is first bound inside an `if`/`elif`/`else` branch"),
+            stderr.contains("is first bound inside an `if`/`elif`/`else` branch")
+                || stderr.contains("is first bound inside a loop"),
             "{tag}: refusal does not name the block-scope cause:\n{stderr}"
         );
         assert!(
-            stderr.contains("Bind") && stderr.contains("before the `if`"),
+            stderr.contains("Bind")
+                && (stderr.contains("before the `if`") || stderr.contains("before the loop")),
             "{tag}: refusal does not offer the pre-bind workaround:\n{stderr}"
         );
     }
@@ -380,77 +379,45 @@ fn rebinding_after_the_if_now_compiles_and_prints_the_rebound_value() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// PINNED RESIDUALS — the loop half of the same class, NOT fixed by PMAT-1381.
-// These tests assert TODAY'S (wrong) behaviour on purpose, so the lane cannot
-// read as fully honest about block-scope escape and so a later fix trips them
-// loudly instead of leaving a stale claim behind.
-// ---------------------------------------------------------------------------
-
-/// Loop-side residual #1: the PMAT-1038 hoist declines a loop carrying an
-/// `else` clause, so the body binding stays block-scoped and the CLI still
-/// exits 0 into E0425. Deliberately NOT in the property corpus above.
+/// Loop shapes that rustc rejected through v0.1.620. Python leaks a name bound
+/// in a loop body to function scope; now so does the emitted Rust.
 #[test]
-fn for_else_body_binding_is_a_known_accept_then_fail_residual() {
-    if !rustc_present() {
-        eprintln!("warning: rustc not on PATH; skipping for-else residual pin");
-        return;
-    }
-    let src = "def main() -> None:\n    for i in range(2):\n        y: int = i\n    else:\n        print(\"done\")\n    print(y)\n";
-    let rust = transpile(src, "for_else_residual")
-        .expect("RESIDUAL: the frontend still ACCEPTS this (that is the defect)");
-    let err = rustc_accepts(&rust, "for_else_residual")
-        .expect_err("RESIDUAL: rustc still rejects the emitted Rust");
-    assert!(
-        err.contains("E0425"),
-        "residual should still be the block-scope escape, got:\n{err}"
-    );
-}
-
-/// Loop-side residual #2: the hoist covers list/primitive-typed loop locals
-/// only, so a dict/set-valued one keeps the same accept-then-fail.
-#[test]
-fn dict_valued_loop_local_is_a_known_accept_then_fail_residual() {
-    if !rustc_present() {
-        eprintln!("warning: rustc not on PATH; skipping dict-local residual pin");
-        return;
-    }
-    let src = "def main() -> None:\n    for i in range(2):\n        d: dict[str, int] = {\"a\": i}\n    print(len(d))\n";
-    let rust = transpile(src, "dict_local_residual")
-        .expect("RESIDUAL: the frontend still ACCEPTS this (that is the defect)");
-    let err = rustc_accepts(&rust, "dict_local_residual")
-        .expect_err("RESIDUAL: rustc still rejects the emitted Rust");
-    assert!(
-        err.contains("E0425"),
-        "residual should still be the block-scope escape, got:\n{err}"
-    );
-}
-
-/// Loop-side residual #3, and the worse one: where the hoist DOES fire it seeds
-/// a primitive default, which survives the ZERO-ITERATION path. CPython raises
-/// `UnboundLocalError` there; the emitted binary prints the default. That is a
-/// SILENT WRONG ANSWER, not a refusal — pinned here so the disclosure in the
-/// release notes has an executing witness behind it.
-#[test]
-fn empty_iteration_loop_hoist_default_is_a_known_silent_divergence() {
+fn a_name_bound_in_a_loop_is_there_after_it() {
     if !rustc_present() || !python3_present() {
-        eprintln!("warning: rustc/python3 not on PATH; skipping empty-iteration residual pin");
+        eprintln!("warning: rustc/python3 not on PATH; skipping the loop half");
+        return;
+    }
+    for (tag, src) in [
+        ("for_else", "def main() -> None:\n    for i in range(2):\n        y: int = i\n    else:\n        print(\"done\")\n    print(y)\n"),
+        ("dict_local", "def main() -> None:\n    for i in range(2):\n        d: dict[str, int] = {\"a\": i}\n    print(len(d))\n"),
+    ] {
+        let rust = transpile(src, tag).unwrap_or_else(|e| panic!("{tag}: {e}"));
+        let bin = rustc_accepts(&rust, tag).unwrap_or_else(|e| panic!("{tag}: {e}"));
+        let out = Command::new(&bin).output().expect("run the program");
+        assert_eq!(
+            Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string()),
+            run_python(src),
+            "{tag}"
+        );
+    }
+}
+
+/// Through v0.1.620 a loop that never ran left a default value behind, and the
+/// program printed `0`. CPython raises `UnboundLocalError`; so do we now.
+#[test]
+fn a_loop_that_never_runs_leaves_its_names_unbound() {
+    if !rustc_present() || !python3_present() {
+        eprintln!("warning: rustc/python3 not on PATH; skipping the empty loop");
         return;
     }
     let src = "def main() -> None:\n    n: int = 0\n    while n > 0:\n        y: int = n\n        n = n - 1\n    print(y)\n";
-    let py = run_python(src).expect_err("RESIDUAL: CPython raises on the zero-iteration path");
-    assert!(
-        py.contains("UnboundLocalError"),
-        "CPython reference should be UnboundLocalError, got:\n{py}"
-    );
-    let rust = transpile(src, "empty_iter_residual").expect("RESIDUAL: the frontend accepts this");
-    let bin = rustc_accepts(&rust, "empty_iter_residual").expect("RESIDUAL: it compiles");
-    let out = Command::new(&bin)
-        .output()
-        .expect("run empty-iteration probe");
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout).trim(),
-        "0",
-        "RESIDUAL: the hoisted default is printed where CPython raises UnboundLocalError"
-    );
+    let theirs = run_python(src).expect_err("CPython raises");
+    let rust = transpile(src, "empty_loop").expect("transpiles");
+    let bin = rustc_accepts(&rust, "empty_loop").expect("compiles");
+    let out = Command::new(&bin).output().expect("run the program");
+    assert_eq!(out.stdout, b"", "nothing is printed");
+    assert!(!out.status.success());
+    assert!(theirs.contains("UnboundLocalError"), "{theirs}");
+    let ours = String::from_utf8_lossy(&out.stderr);
+    assert!(ours.contains("UnboundLocalError"), "{ours}");
 }

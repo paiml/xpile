@@ -406,6 +406,20 @@ fn sugar_matches_the_manual_nested_loop() {
     );
 }
 
+/// The variables of a comprehension are its own: the function's `y` keeps its
+/// value. Through v0.1.620 this gave 2004, and nothing said so.
+#[test]
+fn a_comprehension_leaves_the_outer_name_alone() {
+    let wat = emit("def go() -> int:\n    y: int = 5\n    a: set[int] = {1, 2}\n    b: set[int] = {10, 20}\n    t = {x + y for x in a for y in b}\n    return y * 100 + len(t)\n").expect("emits");
+    if !wasm_runtime_available() {
+        eprintln!("skipping the run: WABT is not on PATH");
+        return;
+    }
+    let (out, ok) = assemble_and_run("outer-name", &wat);
+    assert!(ok, "{out}");
+    assert_eq!(parse_scalar(&out, "go"), 504, "CPython gives 504");
+}
+
 // ---- the executed differential --------------------------------------------------
 
 /// Hand-derived pins → WASM (wat2wasm + wasm-interp) → value equality, then the

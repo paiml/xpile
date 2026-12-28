@@ -592,7 +592,7 @@ fn kind_mismatched_arguments_refuse() {
     )
     .expect_err("dict-for-scalar must refuse");
     assert!(
-        err.contains("declares no dict/set parameter"),
+        err.contains("passes a value of type `dict` to `f` for `n`, which is `int`"),
         "dict-to-scalar message, got: {err}"
     );
 

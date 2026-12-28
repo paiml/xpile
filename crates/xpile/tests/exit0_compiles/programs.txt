@@ -1,0 +1,953 @@
+### main_returns_int
+def main() -> int:
+    print(1)
+    return 0
+### dict_get_wrong_key
+def main() -> None:
+    d = {"x": 1}
+    print(d[42])
+### dict_wrong_tuple_arity
+def main() -> None:
+    d = {(1, 2): 1}
+    print(d[(1, 2, 3)])
+### dict_nested_tuple_key
+def main() -> None:
+    d = {(1, (2, 3)): 1}
+    print(d[(1, 2)])
+### dict_in_wrong_key
+def main() -> None:
+    d = {"x": 1}
+    print(42 in d)
+### dict_get_method_wrong_key
+def main() -> None:
+    d = {"x": 1}
+    print(d.get(42, 0))
+### dict_pop_wrong_key
+def main() -> None:
+    d = {"x": 1}
+    print(d.pop(42, 5))
+### dict_del_wrong_key
+def main() -> None:
+    d = {"x": 1}
+    del d[42]
+### keyerror_tuple4
+def main() -> None:
+    d: dict[tuple[int, str, int, int], int] = {(1, "a", 2, 3): 1}
+    print(d[(9, "z", 8, 7)])
+### keyerror_tuple5
+def main() -> None:
+    d: dict[tuple[int, int, int, int, int], int] = {(1, 1, 1, 1, 1): 1}
+    print(d[(9, 2, 8, 7, 1)])
+### keyerror_unassigned
+def main() -> None:
+    d = {"x": 1}
+    print(d["a\u0378b"])
+### int_superscript
+def main() -> None:
+    print(int("²"))
+### int_fraction
+def main() -> None:
+    print(int("¼"))
+### int_roman
+def main() -> None:
+    print(int("Ⅻ"))
+### open_explicit_r
+def main() -> None:
+    open("cc_probe.txt", "w").write("hi")
+    print(open("cc_probe.txt", "r").read())
+### open_append_read
+def main() -> None:
+    print(open("cc_probe.txt", "a").read())
+### open_handle
+def main() -> None:
+    f = open("cc_probe.txt")
+    print(f.read())
+### open_r_write
+def main() -> None:
+    open("cc_probe.txt", "r").write("x")
+### branch_parity
+def f(a: int) -> int:
+    x = 0
+    y = 0
+    if a > 1:
+        x = 5
+    else:
+        y = 6
+    return x * 10 + y
+def main() -> None:
+    print(f(1), f(2))
+### group_idiom
+def main() -> None:
+    d: dict[str, list[int]] = {}
+    for w in ["a", "bb", "a"]:
+        if w not in d:
+            d[w] = []
+        d[w].append(len(w))
+    print(d)
+### empty_list_arg
+def f(xs: list[int]) -> int:
+    return len(xs)
+def main() -> None:
+    print(f([]))
+### math_fabs
+import math
+def main() -> None:
+    print(math.fabs(-2.5))
+### element_alias
+def main() -> None:
+    rows: list[list[int]] = [[1], [2]]
+    rows.append([3])
+    header = rows[0]
+    print(header, len(rows))
+### func_value
+def foo(x: int) -> int:
+    return x + 1
+def main() -> None:
+    f = foo
+    print(f(1))
+### func_arg
+def ap(f: "Callable[[int], int]", x: int) -> int:
+    return f(x)
+def foo(x: int) -> int:
+    return x + 1
+def main() -> None:
+    print(ap(foo, 2))
+### for_else
+def main() -> None:
+    for i in range(3):
+        y = i
+    else:
+        z = 9
+    print(z)
+### for_else_leak
+def main() -> None:
+    for i in range(3):
+        y = i
+    else:
+        y = 9
+    print(y)
+### dict_loop_local
+def main() -> None:
+    for i in range(2):
+        d = {"a": i}
+    print(d["a"])
+### unknown_annotation
+def f(x: Nope) -> int:
+    return 1
+def main() -> None:
+    print(1)
+### abs_min
+def main() -> None:
+    a = -9223372036854775807
+    print(abs(a - 1))
+### shl63
+def main() -> None:
+    b = 63
+    print(1 << b)
+### mixed_list
+def main() -> None:
+    xs: list[float] = [1, 2.5]
+    print(xs)
+### empty_loop_leak
+def main() -> None:
+    n = 0
+    while n > 0:
+        y = n
+        n -= 1
+    print(y)
+### set_print
+def main() -> None:
+    print({3, 1, 2})
+### tuple_index_neg
+def main() -> None:
+    t = (1, "a", 2.5)
+    print(t[-1], t[0])
+### str_mult
+def main() -> None:
+    print("ab" * 3, [0] * 3)
+### list_eq
+def main() -> None:
+    print([1, 2] == [1, 2], (1, 2) < (1, 3))
+### list_lt
+def main() -> None:
+    print([1, 2] < [1, 3])
+### chained_methods
+def main() -> None:
+    print(" A b ".strip().lower().split(" "))
+### enumerate_start
+def main() -> None:
+    for i, c in enumerate("abc", 1):
+        print(i, c)
+### zip_three
+def main() -> None:
+    for a, b, c in zip([1, 2], "ab", [1.5, 2.5]):
+        print(a, b, c)
+### dict_items_sorted
+def main() -> None:
+    d = {"b": 1, "a": 2}
+    for k, v in sorted(d.items()):
+        print(k, v)
+### sorted_key_lambda
+def main() -> None:
+    d = {"b": 1, "a": 2}
+    print(sorted(d.items(), key=lambda kv: kv[1]))
+### sorted_tuple_key
+def main() -> None:
+    ws = ["bb", "a", "cc"]
+    print(sorted(ws, key=lambda w: (-len(w), w)))
+### max_key
+def main() -> None:
+    d = {"b": 1, "a": 2}
+    print(max(d, key=d.get))
+### nested_comp
+def main() -> None:
+    print([[i * j for j in range(3)] for i in range(2)])
+### dict_comp
+def main() -> None:
+    print({k: len(k) for k in ["a", "bb"]})
+### set_comp_len
+def main() -> None:
+    print(len({x % 3 for x in range(10)}))
+### gen_any
+def main() -> None:
+    print(any(x > 2 for x in [1, 2, 3]), all(x > 2 for x in [1]))
+### ternary_mixed
+def main() -> None:
+    x = 1 if True else 2.5
+    print(x)
+### none_default
+def f(x: int | None = None) -> int:
+    return 0 if x is None else x
+def main() -> None:
+    print(f(), f(3))
+### optional_return
+def f(xs: list[int]) -> int | None:
+    for x in xs:
+        if x > 1:
+            return x
+    return None
+def main() -> None:
+    print(f([1, 2]), f([1]))
+### tuple_return
+def f(a: int, b: int) -> tuple[int, int]:
+    return a // b, a % b
+def main() -> None:
+    q, r = f(-7, 2)
+    print(q, r)
+### star_unpack
+def main() -> None:
+    a, *b = [1, 2, 3]
+    print(a, b)
+### swap
+def main() -> None:
+    a, b = 1, 2
+    a, b = b, a
+    print(a, b)
+### swap_items
+def main() -> None:
+    xs = [1, 2, 3]
+    xs[0], xs[2] = xs[2], xs[0]
+    print(xs)
+### slice_step
+def main() -> None:
+    xs = [1, 2, 3, 4]
+    print(xs[::-1], xs[1::2], "abcd"[::-1])
+### slice_assign
+def main() -> None:
+    xs = [1, 2, 3, 4]
+    xs[1:3] = [9]
+    print(xs)
+### del_slice
+def main() -> None:
+    xs = [1, 2, 3, 4]
+    del xs[1:3]
+    print(xs)
+### list_insert_pop
+def main() -> None:
+    xs = [1, 2]
+    xs.insert(0, 5)
+    print(xs.pop(0), xs.pop(), xs)
+### list_remove_index
+def main() -> None:
+    xs = ["a", "b"]
+    xs.remove("a")
+    print(xs.index("b"), xs)
+### list_extend_iadd
+def main() -> None:
+    xs = [1]
+    xs += [2]
+    xs.extend(range(2))
+    print(xs)
+### join_map
+def main() -> None:
+    print(",".join(map(str, [1, 2])), ",".join(str(i) for i in range(2)))
+### fstring_fmt
+def main() -> None:
+    print(f"{3.14159:.2f} {5:>4} {'a':<3}| {1234567:,} {255:x} {0.5:%}")
+### format_method
+def main() -> None:
+    print("{} {}".format(1, "a"))
+### percent_fmt
+def main() -> None:
+    print("%d %s %.1f" % (1, "a", 2.55))
+### try_int
+def f(s: str) -> int:
+    try:
+        return int(s)
+    except ValueError:
+        return -1
+def main() -> None:
+    print(f("12"), f("x"))
+### try_finally
+def main() -> None:
+    try:
+        print(1)
+    finally:
+        print(2)
+### try_else
+def main() -> None:
+    try:
+        x = int("3")
+    except ValueError:
+        x = 0
+    else:
+        x += 1
+    print(x)
+### raise_custom
+class E(Exception):
+    pass
+def main() -> None:
+    try:
+        raise E("a")
+    except E as e:
+        print(e)
+### class_basic
+class P:
+    def __init__(self, x: int) -> None:
+        self.x = x
+    def inc(self) -> None:
+        self.x += 1
+def main() -> None:
+    p = P(1)
+    p.inc()
+    print(p.x)
+### class_str
+class P:
+    def __init__(self, x: int) -> None:
+        self.x = x
+    def __str__(self) -> str:
+        return f"P{self.x}"
+def main() -> None:
+    print(P(1), str(P(2)))
+### class_eq
+class P:
+    def __init__(self, x: int) -> None:
+        self.x = x
+    def __eq__(self, o: object) -> bool:
+        return isinstance(o, P) and self.x == o.x
+def main() -> None:
+    print(P(1) == P(1))
+### class_add
+class P:
+    def __init__(self, x: int) -> None:
+        self.x = x
+    def __add__(self, o: "P") -> "P":
+        return P(self.x + o.x)
+def main() -> None:
+    print((P(1) + P(2)).x)
+### class_list_field
+class S:
+    def __init__(self) -> None:
+        self.xs: list[int] = []
+    def push(self, x: int) -> None:
+        self.xs.append(x)
+def main() -> None:
+    s = S()
+    s.push(3)
+    print(s.xs, len(s.xs))
+### inherit
+class A:
+    def f(self) -> int:
+        return 1
+class B(A):
+    def g(self) -> int:
+        return self.f() + 1
+def main() -> None:
+    print(B().g())
+### class_const
+class A:
+    N = 3
+def main() -> None:
+    print(A.N)
+### dataclass_repr
+from dataclasses import dataclass
+@dataclass
+class P:
+    x: int
+    y: float = 1.0
+def main() -> None:
+    print(P(1), P(1, 2.0) == P(1, 2.0))
+### dataclass_list
+from dataclasses import dataclass
+@dataclass
+class P:
+    x: int
+def main() -> None:
+    ps = [P(2), P(1)]
+    ps.sort(key=lambda p: p.x)
+    print(ps[0].x, ps)
+### closure
+def main() -> None:
+    k = 3
+    f = lambda x: x + k
+    print(f(1))
+### nested_def
+def main() -> None:
+    def g(x: int) -> int:
+        return x * 2
+    print(g(4))
+### global_counter
+n = 0
+def inc() -> None:
+    global n
+    n += 1
+def main() -> None:
+    inc()
+    print(n)
+### module_list
+XS = [1, 2, 3]
+def main() -> None:
+    print(sum(XS))
+### module_str
+NAME = "a"
+def main() -> None:
+    print(NAME + "b")
+### recursion
+def fib(n: int) -> int:
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+def main() -> None:
+    print(fib(10))
+### bool_arith
+def main() -> None:
+    print(True + 1, sum([True, False, True]), int(3 > 2))
+### int_div
+def main() -> None:
+    print(7 / 2, -7 // 2, -7 % 3, 2 ** 10, 2 ** -1)
+### float_ops
+def main() -> None:
+    print(1e16, 1e-5, 0.1 + 0.2, 5.0 // 2, -5.5 % 2, float("inf"), 100000000000000000.0)
+### round_half
+def main() -> None:
+    print(round(2.5), round(3.5), round(2.675, 2), round(-0.5))
+### divmod_
+def main() -> None:
+    print(divmod(-7, 2), divmod(7.5, 2))
+### bigint
+def main() -> None:
+    print(2 ** 100)
+### str_methods
+def main() -> None:
+    s = "Hello World"
+    print(s.title(), s.swapcase(), s.count("l"), s.find("z"), s.startswith("He"), s.replace("l", "L", 1))
+### str_partition
+def main() -> None:
+    print("a=b=c".partition("="), "a=b=c".rsplit("=", 1))
+### str_iter
+def main() -> None:
+    for c in "añ":
+        print(c, ord(c), len(c))
+### str_cmp
+def main() -> None:
+    print("a" < "b", "abc" in "xabcx", min("cab"))
+### str_index_neg
+def main() -> None:
+    s = "héllo"
+    print(s[-1], s[1], s[1:3])
+### str_pred
+def main() -> None:
+    print("12".isdigit(), "ab".isalpha(), "A B".istitle(), " ".isspace())
+### zfill_center
+def main() -> None:
+    print("7".zfill(3), "a".center(5, "*"), "-7".zfill(4))
+### walrus_if
+def main() -> None:
+    if (n := len([1, 2])) > 1:
+        print(n)
+### while_break
+def main() -> None:
+    i = 0
+    while True:
+        i += 1
+        if i == 2:
+            continue
+        if i > 3:
+            break
+    print(i)
+### while_else
+def main() -> None:
+    i = 0
+    while i < 2:
+        i += 1
+    else:
+        print("e")
+### match_int
+def f(x: int) -> str:
+    match x:
+        case 1:
+            return "one"
+        case 2 | 3:
+            return "few"
+        case _:
+            return "many"
+def main() -> None:
+    print(f(1), f(3), f(9))
+### match_guard
+def f(x: int) -> str:
+    match x:
+        case n if n < 0:
+            return "neg"
+        case _:
+            return "pos"
+def main() -> None:
+    print(f(-1), f(1))
+### assert_msg
+def main() -> None:
+    assert 1 + 1 == 2, "math"
+    print("ok")
+### index_error
+def main() -> None:
+    xs = [1]
+    print(xs[3])
+### zero_div
+def main() -> None:
+    a = 0
+    print(1 // a)
+### counter
+from collections import Counter
+def main() -> None:
+    c = Counter("aab")
+    print(c["a"], c["z"])
+### defaultdict
+from collections import defaultdict
+def main() -> None:
+    d: dict[str, int] = defaultdict(int)
+    d["a"] += 1
+    print(d["a"])
+### deque
+from collections import deque
+def main() -> None:
+    q = deque([1, 2])
+    q.append(3)
+    print(q.popleft(), len(q))
+### math_mix
+import math
+def main() -> None:
+    print(math.sqrt(16), math.gcd(12, 18), math.pi, math.ceil(1.2))
+### dict_setdefault
+def main() -> None:
+    d: dict[str, list[int]] = {}
+    d.setdefault("a", []).append(1)
+    print(d)
+### dict_update
+def main() -> None:
+    d = {"a": 1}
+    d.update({"b": 2})
+    d["a"] += 5
+    print(d, list(d.keys()), list(d.values()))
+### dict_del_iter
+def main() -> None:
+    d = {"a": 1, "b": 2, "c": 3}
+    del d["a"]
+    d["a"] = 9
+    print(d)
+### dict_int_float
+def main() -> None:
+    d = {1: 1.5, 2: 2.0}
+    print(d, d.get(3))
+### list_of_tuples
+def main() -> None:
+    xs = [(1, "a"), (2, "b")]
+    for n, s in xs:
+        print(n, s)
+    print(xs)
+### list_none
+def main() -> None:
+    xs: list[int | None] = [1, None]
+    print(xs)
+### list_mult_nested
+def main() -> None:
+    g = [[0] * 2 for _ in range(2)]
+    g[0][1] = 5
+    print(g)
+### list_alias
+def main() -> None:
+    a = [1]
+    b = a
+    b.append(2)
+    print(a)
+### list_copy
+def main() -> None:
+    a = [1]
+    b = a.copy()
+    b.append(2)
+    print(a, b)
+### param_mutate
+def f(xs: list[int]) -> None:
+    xs.append(9)
+def main() -> None:
+    a = [1]
+    f(a)
+    print(a)
+### reuse_str_after_call
+def f(s: str) -> int:
+    return len(s)
+def main() -> None:
+    s = "abc"
+    print(f(s), f(s), s)
+### kwargs_call
+def f(a: int, b: int = 2, *, c: int = 3) -> int:
+    return a * 100 + b * 10 + c
+def main() -> None:
+    print(f(1), f(1, c=5), f(b=7, a=1))
+### varargs
+def f(*xs: int) -> int:
+    return sum(xs)
+def main() -> None:
+    print(f(1, 2, 3))
+### generator
+def g(n: int) -> "Iterator[int]":
+    for i in range(n):
+        yield i
+def main() -> None:
+    print(list(g(3)))
+### print_sep
+def main() -> None:
+    print(1, 2, sep="-", end="!\n")
+    print()
+### input_types
+def main() -> None:
+    x: float = 3
+    print(x)
+### float_int_cmp
+def main() -> None:
+    print(1 == 1.0, 2 < 2.5, 3 in [1.0, 3.0])
+### float_param_int
+def f(x: float) -> float:
+    return x / 2
+def main() -> None:
+    print(f(3))
+### bitops
+def main() -> None:
+    print(5 & 3, 5 | 3, 5 ^ 3, ~5, -5 >> 1, 1 << 5)
+### hex_bin
+def main() -> None:
+    print(hex(255), bin(-5), oct(8), chr(97))
+### min_max_mixed
+def main() -> None:
+    print(min(1, 2, 3), max([1.5, 2.5]), max("a", "b"), min([], default=0))
+### reversed_
+def main() -> None:
+    for x in reversed([1, 2]):
+        print(x)
+    print(list(reversed("ab")))
+### sum_float
+def main() -> None:
+    print(sum([0.1] * 3), sum([1, 2], 10))
+### set_ops
+def main() -> None:
+    a = {1, 2}
+    b = {2, 3}
+    print(a & b, len(a | b), a - b, 1 in a)
+### list_bool
+def main() -> None:
+    xs: list[int] = []
+    if not xs:
+        print("empty")
+### str_to_list
+def main() -> None:
+    print(list("ab"), sorted("ba"), "".join(sorted("ba")))
+### enum_
+from enum import Enum
+class C(Enum):
+    R = 1
+    G = 2
+def main() -> None:
+    print(C.R, C.R.value, C.G.name)
+### multiline_str
+def main() -> None:
+    print("""a
+b""", 'q"q', "t\tx")
+### with_open
+def main() -> None:
+    with open("cc_probe.txt", "w") as f:
+        f.write("a\nb\n")
+    with open("cc_probe.txt") as f:
+        for line in f:
+            print(line.strip())
+### two_loops
+def main() -> None:
+    for i in range(2):
+        t = i
+        print(t)
+    for j in range(2):
+        t = j + 5
+        print(t)
+### two_whiles
+def main() -> None:
+    i = 0
+    while i < 2:
+        t = i
+        i += 1
+        print(t)
+    while i < 4:
+        t = i * 2
+        i += 1
+        print(t)
+### loop_in_if
+def f(c: bool) -> int:
+    if c:
+        for i in range(3):
+            t = i
+        return t
+    return 0
+def main() -> None:
+    print(f(True))
+### loop_in_loop
+def main() -> None:
+    for k in range(2):
+        for i in range(3):
+            t = i + k
+        print(t)
+### loop_nested_if
+def main() -> None:
+    for i in range(3):
+        if i > 0:
+            t = i
+    print(t)
+### loop_target_dict
+def main() -> None:
+    d = {"a": 1}
+    for k in d:
+        print(k)
+    print(k)
+### loop_pair_leak
+def main() -> None:
+    for i, c in enumerate("ab"):
+        print(i, c)
+    print(i, c)
+### loop_struct_local
+class P:
+    def __init__(self, x: int) -> None:
+        self.x = x
+def main() -> None:
+    for i in range(3):
+        p = P(i)
+    print(p.x)
+### loop_tuple_local
+def main() -> None:
+    for i in range(3):
+        p = (i, i + 1)
+    print(p)
+### loop_unpack_local
+def main() -> None:
+    for i in range(3):
+        a, b = i, i + 1
+    print(a, b)
+### while_else_bind
+def main() -> None:
+    i = 0
+    while i < 2:
+        i += 1
+    else:
+        z = 9
+    print(z)
+### set_loop_local
+def main() -> None:
+    for i in range(3):
+        s = {i}
+    print(len(s))
+### try_bind
+def main() -> None:
+    try:
+        x = int("4")
+        y = x + 1
+    except ValueError:
+        x = 0
+    print(x)
+### rebind_after
+def main() -> None:
+    for i in range(2):
+        d = {"a": i}
+    d = {"b": 5}
+    print(d["b"])
+### comp_shadow
+def main() -> None:
+    for i in range(2):
+        d = {"a": i}
+    print([d for d in [1, 2]])
+### aug_dead
+def main() -> None:
+    for i in range(2):
+        s = (i, i)
+    s += (3,)
+    print(s)
+### del_wrong
+def main() -> None:
+    d = {1: 2}
+    d["a"] = 3
+### setdefault_wrong
+def main() -> None:
+    d = {1: 2}
+    print(d.setdefault("a", 3))
+### set_in_float
+def main() -> None:
+    print(3 in {1.0, 3.0}, 2 in {1.0}, 1.0 in [1, 2], "a" in [1, 2], 1.5 in {1, 2})
+### count_index_mixed
+def main() -> None:
+    print([1.0, 2.0].count(1), [1.0, 2.0].index(2))
+### append_int_float
+def main() -> None:
+    xs = [1.5]
+    xs.append(2)
+    print(xs[1])
+### fn_print
+def foo(x: int) -> int:
+    return x
+def main() -> None:
+    print(foo)
+### fn_in_list
+def foo(x: int) -> int:
+    return x
+def main() -> None:
+    fs = [foo, foo]
+    print(fs[0](1))
+### fn_return
+def foo(x: int) -> int:
+    return x
+def main() -> None:
+    ys = list(map(foo, [1, 2]))
+    zs = sorted([3, 1], key=foo)
+    print(ys, zs)
+### name_as_type
+class A:
+    x: int
+def g(a: A, b: "Zed") -> int:
+    return a.x
+def main() -> None:
+    print(1)
+### undefined_name
+def main() -> None:
+    print(zork)
+### undefined_call
+def main() -> None:
+    print(zork(1))
+### wrong_arity
+def f(a: int) -> int:
+    return a
+def main() -> None:
+    print(f(1, 2))
+### wrong_arg_type
+def f(a: int) -> int:
+    return a
+def main() -> None:
+    print(f("a"))
+### str_plus_int
+def main() -> None:
+    print("a" + 1)
+### return_wrong
+def f() -> int:
+    return "a"
+def main() -> None:
+    print(f())
+### rebind_type
+def main() -> None:
+    x = 1
+    x = "a"
+    print(x)
+### rebind_type_loop
+def main() -> None:
+    x = 0
+    for i in range(2):
+        x = "a"
+    print(x)
+### list_mixed
+def main() -> None:
+    print([1, "a"])
+### cmp_int_str
+def main() -> None:
+    print(1 == "a", 1 != "a")
+### no_return
+def f(x: int) -> int:
+    if x > 0:
+        return 1
+def main() -> None:
+    print(f(1))
+### int_str_mult_cat
+def main() -> None:
+    n = 3
+    print("n" + str(n) + "x" * n, len("a" * n) * "b")
+### float_among_ints
+def main() -> None:
+    print(2.5 in [2], [2].count(2.5))
+### int_name_among_floats
+def main() -> None:
+    n: int = 3
+    print(n in [1.0, 3.0])
+### bound_by_class
+class C:
+    n: int
+    def __init__(self, n: int) -> None:
+        self.n = n
+    def up(self) -> None:
+        self.n += 1
+def main() -> None:
+    c: C = C(2)
+    c.up()
+    print(c.n)
+### range_name_after
+def main() -> None:
+    for i in range(3):
+        pass
+    print(i)
+### number_in_fstring
+def main() -> None:
+    n: int = 3
+    print(f"n={n} b={n > 2}" + "!")
+### pair_generator
+def main() -> None:
+    d: dict[str, int] = {"a": 1, "b": 2}
+    print(sum(v for k, v in d.items()))
+### comprehension_names
+def main() -> None:
+    d: dict[str, int] = {"a": 1}
+    k: str = "z"
+    ks = [k + "!" for k, v in d.items()]
+    for k in ["p", "q"]:
+        pass
+    print(k, ks)
+    y: str = "w"
+    t = {x + y for x in {1, 2} for y in {10}}
+    print(y + "!", len(t))
+    for y in ["m", "n"]:
+        pass
+    print(y)
+### comprehension_then_loop
+def go() -> int:
+    a: set[int] = {1, 2, 3}
+    b: set[int] = {10, 20}
+    t = {x + y for x in a for y in b}
+    acc: int = 0
+    for y in sorted(t):
+        acc = acc * 100 + y
+    return acc
+def main() -> None:
+    print(go())
+### comprehension_over_outer_name
+def go() -> int:
+    y: int = 5
+    a: set[int] = {1, 2}
+    b: set[int] = {10, 20}
+    t = {x + y for x in a for y in b}
+    return y * 100 + len(t)
+def main() -> None:
+    print(go())

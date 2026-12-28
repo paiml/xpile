@@ -233,17 +233,14 @@ fn what_the_reader_hides_is_refused_by_name() {
         assert!(xpile_core::not_carried(&format!("{def}{uses}")).is_some());
         assert!(xpile_core::not_carried(&format!("{uses}{def}")).is_some());
         refused(&format!("def f({n}: int) -> int:\n    return 1\n"), &own(n));
-        for line in [
-            "{} = a",
-            "{}: int = a",
-            "b = {} = a",
-            "a, {} = 1, a",
-            "a = {}",
-        ] {
+        for line in ["{} = a", "{}: int = a", "b = {} = a", "a, {} = 1, a"] {
             let line = line.replace("{}", n);
             let source = format!("def f(a: int) -> int:\n    {line}\n    return a\n");
             refused(&source, &own(n));
         }
+        // A read of it is refused by the reader itself, as a name not defined.
+        let read = format!("def f(a: int) -> int:\n    a = {n}\n    return a\n");
+        refused(&read, &format!("the name `{n}`"));
         assert!(xpile_core::not_carried(&format!("def f() -> int:\n    return {n}\n")).is_some());
     }
     let g = "def g(a: int) -> bool:\n    return isinstance(\"Identifier(\", str)\n";
@@ -264,7 +261,7 @@ fn what_the_reader_hides_is_refused_by_name() {
         ("def f(a: int, *b: int) -> int:\n    return a\n".into(), "of function `f`"),
         ("def f[T](a: int) -> int:\n    return a\n".into(), "of function `f`"),
         ("def f(a: int) -> int:\n    return round(a, 2)\n".into(), "call of `round`"),
-        ("def f(a: int) -> int:\n    return h(a)\n".into(), "`h`"),
+        ("def f(a: int) -> int:\n    return h(a)\n".into(), "calls `h(...)`"),
         ("def h(a: int) -> int:\n    return a\ndef f(a: int) -> int:\n    h = a\n    return h\n".into(), "the name of the function `h`"),
         ("def h(a: int) -> int:\n    return a\ndef f(a: int) -> int:\n    return h(a=a)\n".into(), "this call of `h`"),
         ("def h(x: float) -> float:\n    return 0\ndef f(x: float) -> float:\n    return -h(x)\n".into(), "returns an int as a float"),
