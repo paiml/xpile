@@ -14,6 +14,19 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - The commit that bumps the workspace to `0.1.620` moves the entries below under
   a `## [0.1.620]` heading and opens this section above it.
 
+### A change that does not reach the other name of an object is refused (Refs #2126)
+
+- After `h = rows[0]`, Python has one inner list under two names, so
+  `rows[0].append(9)` changes `h`. The output copied the list and `h` kept its old
+  value, with no error. The same was true for a function that changes `rows[0]`
+  given to it, for `h = rows[:]`, unpacking, `sorted(rows)`, and in a method for
+  `h = self.rows[0]`. Reading the name that is out of date is now refused.
+- The pass follows the order of the statements, so programs that were refused run:
+  `rows.append([3])` or `rows[0] = [5]` while `h = rows[0]` is in use, and Pascal's
+  triangle from `prev = rows[-1]`.
+- Not followed: two parameters that are one object, a nested function that changes a
+  list of the outer one, and one element put twice into a list by its index.
+
 ### What to do when crates.io answers 429 (Refs #2126)
 
 - crates.io refused the last crate of `0.1.618` and of `0.1.620` with a 429.
@@ -52,7 +65,7 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
 
-- `exit0_compiles` runs 222 small programs. Each is refused, or compiles and does
+- `exit0_compiles` runs 279 small programs. Each is refused, or compiles and does
   what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
   rejects; now none does.
 - Fixed: a name bound in a loop, its `else` or a dict-valued local is there after

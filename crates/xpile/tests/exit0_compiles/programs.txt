@@ -1208,3 +1208,490 @@ def main() -> None:
 def main() -> None:
     xs: list[float] = []
     print(sum(xs))
+### shared_append
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[0]
+    rows[0].append(9)
+    print(h)
+### shared_set2
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[0]
+    rows[0][1] = 9
+    print(h)
+### shared_ann
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h: list[int] = rows[0]
+    rows[0].append(5)
+    print(h)
+### shared_call_el
+def g(m: list[int]) -> None:
+    m.append(5)
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[0]
+    g(rows[0])
+    print(h)
+### shared_comp
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = [r for r in rows]
+    rows[0].append(5)
+    print(h)
+### shared_dict
+def main() -> None:
+    d = {"a": [1]}
+    h = d["a"]
+    d["a"].append(5)
+    print(h)
+### shared_if
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[0]
+    if len(rows) > 1:
+        rows[0].append(5)
+    print(h)
+### shared_listof
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = list(rows)
+    rows[0].append(5)
+    print(h)
+### shared_lit_row
+def main() -> None:
+    row = [1]
+    rows = [row, [2]]
+    rows[0].append(5)
+    print(row)
+### shared_loop
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[0]
+    for r in rows:
+        r.append(7)
+    print(h)
+### shared_neg
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[-1]
+    rows[1].append(5)
+    print(h)
+### shared_param
+def g(rows: list[list[int]]) -> int:
+    h = rows[0]
+    rows[0].append(5)
+    return len(h)
+def main() -> None:
+    print(g([[1]]))
+### shared_slice
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[:]
+    rows[0].append(5)
+    print(h)
+### shared_tern
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[0] if len(rows) > 1 else rows[1]
+    rows[0].append(5)
+    print(h)
+### shared_try
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[0]
+    try:
+        rows[0].append(5)
+    except ValueError:
+        pass
+    print(h)
+### shared_unpack
+def main() -> None:
+    rows = [[1, 2], [3]]
+    a, b = rows
+    rows[0].append(5)
+    print(a, b)
+### shared_walrus
+def main() -> None:
+    rows = [[1, 2], [3]]
+    for i in range(2):
+        h = rows[i]
+        rows[i].append(5)
+        print(h)
+### shared_while
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows[0]
+    while len(rows[0]) < 5:
+        rows[0].append(5)
+    print(h)
+### shared_augext
+def main() -> None:
+    rows = [[2, 1], [3]]
+    h = rows[0]
+    rows[0] += [4]
+    print(h)
+### shared_dict_row
+def main() -> None:
+    row = [1]
+    d: dict[str, list[int]] = {}
+    d["a"] = row
+    d["a"].append(5)
+    print(row)
+### shared_copy
+def main() -> None:
+    rows = [[1, 2], [3]]
+    h = rows.copy()
+    rows[0].append(5)
+    print(h)
+### shared_app_ok
+def main() -> None:
+    rows: list[list[int]] = []
+    rows.append([1, 2])
+    rows.append([3])
+    h = rows[0]
+    print(h, len(rows))
+### shared_app_after_ok
+def main() -> None:
+    rows = [[1], [2]]
+    h = rows[0]
+    rows.append([3])
+    print(h, rows)
+### shared_repl_ok
+def main() -> None:
+    rows = [[1], [2]]
+    h = rows[0]
+    rows[0] = [5]
+    print(h, rows)
+### shared_sortouter_ok
+def main() -> None:
+    rows = [[2], [1]]
+    h = rows[0]
+    rows.sort()
+    print(h, rows)
+### shared_dset_ok
+def main() -> None:
+    d = {"a": [1]}
+    h = d["a"]
+    d["b"] = [2]
+    print(h, len(d))
+### shared_before_ok
+def main() -> None:
+    rows = [[1], [2]]
+    rows[0].append(5)
+    h = rows[0]
+    print(h, rows)
+### shared_lost_meth
+class Q:
+    def __init__(self) -> None:
+        self.n = 0
+    def g(self, m: list[int]) -> None:
+        m.append(5)
+def main() -> None:
+    rows = [[1], [3]]
+    q = Q()
+    q.g(rows[0])
+    print(rows)
+### shared_group
+def group(ws: list[str]) -> dict[int, list[str]]:
+    d: dict[int, list[str]] = {}
+    for w in ws:
+        n = len(w)
+        if n not in d:
+            d[n] = []
+        d[n].append(w)
+    return d
+def main() -> None:
+    g = group(["a", "bb", "c"])
+    for k in sorted(g):
+        vs = g[k]
+        print(k, vs)
+### shared_loopvar
+def main() -> None:
+    rows = [[1], [2]]
+    for i in range(2):
+        r = rows[i]
+        print(r)
+        rows[i].append(9)
+    print(rows)
+### shared_loopvar_bad
+def main() -> None:
+    rows = [[1], [2]]
+    last = rows[0]
+    for i in range(2):
+        print(last)
+        last = rows[0]
+        rows[0].append(9)
+    print(rows)
+### shared_build
+def main() -> None:
+    grid: list[list[int]] = []
+    for i in range(3):
+        row: list[int] = []
+        for j in range(3):
+            row.append(i * j)
+        grid.append(row)
+    grid[1][1] = 7
+    print(grid)
+### shared_build_bad
+def main() -> None:
+    row = [0, 0]
+    grid: list[list[int]] = []
+    for i in range(3):
+        grid.append(row)
+    grid[1][1] = 7
+    print(grid)
+### shared_mutloop
+def main() -> None:
+    rows = [[1], [2]]
+    for r in rows:
+        r.append(1)
+    print(rows)
+### shared_items
+def main() -> None:
+    d = {"a": [1]}
+    for k, v in d.items():
+        v.append(2)
+    print(d["a"])
+### shared_swap
+def main() -> None:
+    rows = [[1], [2]]
+    rows[0], rows[1] = rows[1], rows[0]
+    rows[0].append(5)
+    print(rows)
+### shared_swapv
+def main() -> None:
+    a = [1]
+    b = [2]
+    a, b = b, a
+    a.append(5)
+    print(a, b)
+### shared_prevrow
+def main() -> None:
+    rows = [[1]]
+    for i in range(3):
+        prev = rows[-1]
+        new = [1]
+        for j in range(len(prev) - 1):
+            new.append(prev[j] + prev[j + 1])
+        new.append(1)
+        rows.append(new)
+    print(rows)
+### shared_pop
+def main() -> None:
+    stack = [[1, 2], [3]]
+    top = stack.pop()
+    top.append(4)
+    print(top, stack)
+### shared_popst
+def main() -> None:
+    stack = [[1, 2], [3]]
+    while stack:
+        t = stack.pop()
+        t.append(0)
+        if len(t) < 3:
+            stack.append(t)
+        print(t)
+### shared_sorted
+def main() -> None:
+    rows = [[2], [1]]
+    h = sorted(rows)
+    rows[1].append(5)
+    print(h)
+### shared_ret_loop
+def f(d: dict[str, list[int]], k: str) -> list[int]:
+    if k not in d:
+        d[k] = []
+    d[k].append(1)
+    return d[k]
+def main() -> None:
+    d: dict[str, list[int]] = {}
+    print(f(d, "a"))
+    print(f(d, "a"))
+### shared_early
+def f(rows: list[list[int]], p: bool) -> int:
+    h = rows[0]
+    if p:
+        rows[0].append(4)
+        return 0
+    return len(h)
+def main() -> None:
+    print(f([[1]], False), f([[1]], True))
+### shared_break
+def main() -> None:
+    rows = [[1], [2]]
+    h = rows[0]
+    for i in range(3):
+        if i == 1:
+            rows[0].append(4)
+            break
+        print(h)
+    print(len(rows))
+### shared_two_ok
+class Box:
+    items: list[int]
+    rows: list[list[int]]
+    n: int
+    def __init__(self, items: list[int]) -> None:
+        self.items = items
+        self.rows = [[1], [2]]
+        self.n = 0
+    def add(self, v: int) -> None:
+        self.items.append(v)
+        self.n += 1
+    def get(self) -> list[int]:
+        return self.items
+    def leak(self) -> None:
+        self.n = 1
+    def two(self) -> int:
+        q = self.items
+        self.rows.append([3])
+        self.rows[0].append(5)
+        return len(q)
+    def peek(self) -> int:
+        q = self.items
+        return len(q)
+def main() -> None:
+    b = Box([1])
+    print(b.two(), b.rows)
+### shared_leak
+class Box:
+    items: list[int]
+    rows: list[list[int]]
+    n: int
+    def __init__(self, items: list[int]) -> None:
+        self.items = items
+        self.rows = [[1], [2]]
+        self.n = 0
+    def add(self, v: int) -> None:
+        self.items.append(v)
+        self.n += 1
+    def get(self) -> list[int]:
+        return self.items
+    def leak(self) -> None:
+        h = self.rows[0]
+        h.append(9)
+    def two(self) -> int:
+        q = self.items
+        self.rows.append([3])
+        self.rows[0].append(5)
+        return len(q)
+    def peek(self) -> int:
+        q = self.items
+        self.items.append(5)
+        return len(q)
+def main() -> None:
+    b = Box([1])
+    b.leak()
+    print(b.rows)
+### shared_peek
+class Box:
+    items: list[int]
+    rows: list[list[int]]
+    n: int
+    def __init__(self, items: list[int]) -> None:
+        self.items = items
+        self.rows = [[1], [2]]
+        self.n = 0
+    def add(self, v: int) -> None:
+        self.items.append(v)
+        self.n += 1
+    def get(self) -> list[int]:
+        return self.items
+    def leak(self) -> None:
+        self.n = 1
+    def two(self) -> int:
+        q = self.items
+        self.rows.append([3])
+        self.rows[0].append(5)
+        return len(q)
+    def peek(self) -> int:
+        q = self.items
+        self.items.append(5)
+        return len(q)
+def main() -> None:
+    b = Box([1])
+    print(b.peek())
+### shared_fields2
+class P:
+    def __init__(self, x: int) -> None:
+        self.x = x
+    def inc(self) -> None:
+        self.x += 1
+def main() -> None:
+    ps = [P(1), P(2)]
+    b = ps[0]
+    for p in ps:
+        p.inc()
+    print(b.x)
+### shared_paths_ok
+def main() -> None:
+    paths = [[0]]
+    done: list[list[int]] = []
+    while paths:
+        p = paths.pop()
+        if len(p) == 3:
+            done.append(p)
+        else:
+            for k in [1, 2]:
+                paths.append(p + [k])
+    print(done)
+### shared_gauss_ok
+def main() -> None:
+    m = [[2.0, 1.0], [1.0, 3.0]]
+    m[0], m[1] = m[1], m[0]
+    f = m[1][0] / m[0][0]
+    for j in range(2):
+        m[1][j] -= f * m[0][j]
+    print(m)
+### shared_dp_ok
+def main() -> None:
+    dp = [[0] * 3 for _ in range(3)]
+    for i in range(1, 3):
+        for j in range(1, 3):
+            dp[i][j] = dp[i - 1][j - 1] + 1
+    print(dp)
+### shared_group2_ok
+def main() -> None:
+    d: dict[str, list[int]] = {}
+    for k, v in [("a", 1), ("b", 2), ("a", 3)]:
+        d.setdefault(k, []).append(v)
+    for k, vs in d.items():
+        print(k, vs)
+### shared_intervals_ok
+def main() -> None:
+    xs = [[1, 3], [2, 6], [8, 10]]
+    out = [xs[0]]
+    for a in xs[1:]:
+        if a[0] <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], a[1])
+        else:
+            out.append(a)
+    print(out)
+### shared_two_args
+def g(a: list[list[int]], b: list[int]) -> int:
+    a[0].append(1)
+    return len(b)
+def main() -> None:
+    m = [[1]]
+    print(g(m, m[0]))
+### shared_comp_same
+def main() -> None:
+    row = [1]
+    g = [row for _ in range(2)]
+    g[0].append(2)
+    print(g)
+### shared_dict_two
+def main() -> None:
+    row = [1]
+    d: dict[str, list[int]] = {}
+    d["a"] = row
+    d["b"] = row
+    d["a"].append(2)
+    print(d["b"])
+### shared_repeat_int_ok
+def main() -> None:
+    g = [0] * 3
+    g[0] = 2
+    print(g)
