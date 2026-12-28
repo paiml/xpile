@@ -1,0 +1,70 @@
+def dot(xs: list[float], ys: list[float]) -> float:
+    s = 0.0
+    for i in range(len(xs)):
+        s += xs[i] * ys[i]
+    return s
+===
+def dot (xs : Vec f64 ?) (ys : Vec f64 ?) : f64 :=
+  let mut acc : f64 := 0.0
+  for k in 0..xs.len do
+    acc := acc + xs[k] * ys[k]
+  acc
+---
+def clamp(x: float, low: float, high: float) -> float:
+    if x < low:
+        return low
+    if x > high:
+        return high
+    return x
+===
+def clamp (x : f64) (low : f64) (high : f64) : f64 :=
+  if x < low then
+    low
+  else if x > high then
+    high
+  else
+    x
+---
+def triangle(n: int) -> int:
+    s = 0
+    for i in range(1, n + 1):
+        s += i
+    return s
+===
+def triangle (n : Int) : Int :=
+  let mut s : Int := 0
+  for i in 1..n + 1 do
+    s := s + i
+  s
+---
+def largest(xs: list[float]) -> float:
+    m = xs[0]
+    for x in xs:
+        if x > m:
+            m = x
+    return m
+===
+def largest (xs : Vec f64 ?) : f64 :=
+  let mut m : f64 := xs[0]
+  for i in 0..xs.len do
+    let x : f64 := xs[i]
+    if x > m then
+      m := x
+  m
+---
+def climb(a: int, b: int) -> int:
+    while a < b:
+        a = a * 2 + 1
+    return a
+===
+def climb (a : Int) (b : Int) : Int :=
+  let mut a : Int := a
+  while a < b do
+    a := a * 2 + 1
+  a
+---
+def last(xs: list[int], p: bool) -> int:
+    return xs[-1] if p and len(xs) > 0 else 0
+===
+def last (xs : Vec Int ?) (p : Bool) : Int :=
+  if p && xs.len > 0 then xs[xs.len - 1] else 0

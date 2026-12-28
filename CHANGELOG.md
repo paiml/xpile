@@ -42,6 +42,16 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - `float(a) / float(b)` still rounds each operand first, as CPython does. For a
   zero divisor it now says "float division by zero", also as CPython does.
 
+### `--target ruchy5` reads lists (Refs #2494)
+
+- A parameter `list[int]`, `list[float]` or `list[bool]` is a `Vec`. Written:
+  `xs[0]`, `xs[-1]`, a comparison of `len(xs)`, `for x in xs`, and `xs[i]` in
+  `for i in range(len(xs))`.
+- Refused by name: a calculated index, a length used as a number, and any change
+  of a list. Ruchy 5 has no conversion between `Int` and `Nat`.
+- New test: a Python dot product and five other programs have the same `ruchy ir`
+  as Ruchy written by hand.
+
 ### `--target ruchy5` writes `while` and `for i in range(...)` (Refs #2494)
 
 - `for i in range(a, b)` is written `for i in a..b do`. When the program reads or

@@ -6,7 +6,7 @@ use rustpython_parser::Parse;
 use std::collections::HashSet;
 
 /// All names with a meaning for the reader in the code that is allowed here.
-const CALLS: [&str; 2] = ["bool", "round"];
+const CALLS: [&str; 3] = ["bool", "len", "round"];
 const TYPES: [&str; 3] = ["bool", "float", "int"];
 const OPERATORS: [O; 3] = [O::Add, O::Sub, O::Mult];
 
@@ -18,13 +18,17 @@ fn no(x: &impl std::fmt::Debug) -> Option<String> {
 
 /// The reader's own variables start with `__`; Python reads fullwidth letters as ASCII.
 fn name(n: &str) -> Option<String> {
-    let known = CALLS.contains(&n) || TYPES.contains(&n) || n == "range";
+    let known = CALLS.contains(&n) || TYPES.contains(&n) || ["list", "range"].contains(&n);
     let taken = !n.is_ascii() || n.starts_with("__") || known;
     taken.then(|| format!("the name `{n}`, which the reader can take for another,"))
 }
 
+fn number(e: &E) -> bool {
+    matches!(e, E::Name(n) if TYPES.contains(&n.id.as_str()))
+}
+
 fn untyped(annotation: Option<&E>, what: &str) -> Option<String> {
-    let typed = matches!(annotation, Some(E::Name(n)) if TYPES.contains(&n.id.as_str()));
+    let typed = annotation.is_some_and(number);
     (!typed).then(|| format!("{what}, which is not typed int, float or bool,"))
 }
 
@@ -64,6 +68,9 @@ impl Bound {
                 (E::Name(f), ..) => Some(format!("this call of `{}`", f.id)),
                 _ => no(e),
             },
+            E::Subscript(s) if matches!(&*s.value, E::Name(_)) => {
+                self.expr(&s.value).or_else(|| self.expr(&s.slice))
+            }
             _ => no(e),
         }
     }
@@ -80,17 +87,21 @@ impl Bound {
         }
     }
 
-    /// A loop over `range(...)`. It may run no pass, so what it binds has no
+    /// A loop over `range(...)` or over a list with a name. It may run no pass, so what it binds has no
     /// certain value after it.
     fn counted(&self, l: &ast::StmtFor) -> Option<String> {
-        let (E::Name(var), E::Call(c)) = (&*l.target, &*l.iter) else {
-            return Some("a `for` that is not `for name in range(...)`".into());
+        let other = || Some("a `for` that is not `for name in range(...)` or over a list".into());
+        let bounds = match (&*l.target, &*l.iter) {
+            (E::Name(_), E::Name(xs)) => self.read(&xs.id),
+            (E::Name(_), E::Call(c)) if c.keywords.is_empty() => match &*c.func {
+                E::Name(f) if f.id.as_str() == "range" => c.args.iter().find_map(|e| self.expr(e)),
+                _ => return other(),
+            },
+            _ => return other(),
         };
-        let plain = matches!(&*c.func, E::Name(f) if f.id.as_str() == "range");
-        if !plain || !c.keywords.is_empty() {
-            return Some("a `for` that is not `for name in range(...)`".into());
-        }
-        let bounds = c.args.iter().find_map(|e| self.expr(e));
+        let E::Name(var) = &*l.target else {
+            return other();
+        };
         bounds
             .or_else(|| name(&var.id))
             .or_else(|| self.looped(Some(&var.id), &l.body, &l.orelse))
@@ -169,9 +180,12 @@ fn param(p: &ast::ArgWithDefault, f: &str) -> Option<String> {
     let what = format!("`{}` in function `{f}`", p.def.arg);
     let default = p.default.is_some();
     let default = default.then(|| format!("the default value of {what}"));
-    default
-        .or_else(|| name(&p.def.arg))
-        .or_else(|| untyped(p.def.annotation.as_deref(), &what))
+    default.or_else(|| name(&p.def.arg)).or_else(|| {
+        let list = matches!(p.def.annotation.as_deref(), Some(E::Subscript(s))
+                if number(&s.slice) && matches!(&*s.value, E::Name(l) if l.id.as_str() == "list"));
+        let wrong = untyped(p.def.annotation.as_deref(), &what);
+        wrong.filter(|_| !list)
+    })
 }
 
 fn function(f: &ast::StmtFunctionDef) -> Option<String> {

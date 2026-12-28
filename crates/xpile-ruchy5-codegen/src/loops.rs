@@ -1,6 +1,6 @@
 //! `for i in range(...)` as the counted loop of Ruchy 5.
 
-use crate::lower::{assigned, Body, Names};
+use crate::lower::{assigned, count, Body, Names};
 use crate::tree::{Expr as R, Op, Stmt as S, Ty};
 use std::collections::HashSet;
 use xpile_meta_hir::{collect_block_idents, Block, Expr, Stmt};
@@ -33,7 +33,7 @@ fn variables(stmts: &[Stmt], out: &mut HashSet<String>) {
                 variables(then_body, out);
                 variables(else_body, out);
             }
-            Stmt::While { body, .. } => variables(body, out),
+            Stmt::While { body, .. } | Stmt::ForEach { body, .. } => variables(body, out),
             Stmt::ForRange { var, body, .. } => {
                 out.insert(var.clone());
                 variables(body, out);
@@ -60,7 +60,7 @@ fn without_loops(stmts: &[Stmt], var: &str) -> Vec<Stmt> {
                 *then_body = without_loops(then_body, var);
                 *else_body = without_loops(else_body, var);
             }
-            Stmt::While { body, .. } | Stmt::ForRange { body, .. } => {
+            Stmt::While { body, .. } | Stmt::ForRange { body, .. } | Stmt::ForEach { body, .. } => {
                 *body = without_loops(body, var);
             }
             _ => {}
@@ -86,7 +86,7 @@ impl<'a> Body<'a> {
         &self,
         names: &Names,
         var: &str,
-        (low, high): (R, R),
+        ((low, from), (high, to)): ((R, Ty), (R, Ty)),
         step: i64,
         body: &'a [Stmt],
         depth: u8,
@@ -99,6 +99,21 @@ impl<'a> Body<'a> {
         let mut changed = HashSet::new();
         assigned(body, &mut changed);
         let known = names.get(var);
+        // Up to a length the variable is a `Nat`, which can be an index.
+        if from == Ty::NAT || to == Ty::NAT {
+            let kept = known.is_none() && !changed.contains(var);
+            if !kept || step != 1 || !count(&low, from) || !count(&high, to) {
+                return Err("a length in a `range` that is not counted up from 0 or more".into());
+            }
+            let mut inner = names.clone();
+            inner.insert(var.to_string(), Ty::NAT);
+            let block = self.block(&inner, body, depth)?;
+            out.push(S::For(var.to_string(), low, high, block));
+            return Ok(());
+        }
+        if from != Ty::INT || to != Ty::INT {
+            return Err(format!("a `range` of {} and {}", from.0, to.0));
+        }
         if known.is_some_and(|t| *t != Ty::INT) {
             return Err(format!("`{var}` is no int before its loop"));
         }
@@ -127,6 +142,32 @@ impl<'a> Body<'a> {
         out.push(S::Let(true, counter, Ty::INT, low));
         out.push(S::Let(false, stop, Ty::INT, high));
         out.push(S::While(test, each));
+        Ok(())
+    }
+
+    /// `for var in xs`: over the places of the list.
+    pub fn each(
+        &self,
+        names: &Names,
+        var: &str,
+        (xs, element): (&str, Ty),
+        body: &'a [Stmt],
+        depth: u8,
+        out: &mut Vec<S>,
+    ) -> Result<(), String> {
+        if names.contains_key(var) {
+            return Err(format!("`{var}` is bound before its loop"));
+        }
+        let mut changed = HashSet::new();
+        assigned(body, &mut changed);
+        let mut inner = names.clone();
+        inner.insert(var.to_string(), element);
+        let place = self.new_name();
+        let value = R::Index(xs.to_string(), R::Name(place.clone()).into());
+        let mutable = changed.contains(var);
+        let mut looped = vec![S::Let(mutable, var.to_string(), element, value)];
+        looped.extend(self.block(&inner, body, depth)?);
+        out.push(S::For(place, R::Int(0), R::Len(xs.to_string()), looped));
         Ok(())
     }
 }

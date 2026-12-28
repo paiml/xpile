@@ -45,6 +45,10 @@ random ones, and any difference that is not on this list turns it red:
 | `(n: int) -> int` | `s = 0`<br>`for i in range(n):`<br>`    s += i`<br>`return s` | `let mut s : Int := 0`<br>`for i in 0..n do`<br>`  s := s + i`<br>`s` | The bounds are read once, in both. |
 | `(n: int) -> int` | `i = 7`<br>`for i in range(n):`<br>`    pass`<br>`return i` | `let mut i : Int := 7`<br>`for __for0 in 0..n do`<br>`  i := __for0`<br>`i` | **The variable after the loop:** Python keeps it, so it is assigned in each pass. The same when the body changes it. |
 | `(n: int) -> int` | `s = 0`<br>`for i in range(n, 0, -1):`<br>`    s = i - s`<br>`return s` | `let mut s : Int := 0`<br>`let mut __for0 : Int := n`<br>`let __for1 : Int := 0`<br>`while __for0 > __for1 do`<br>`  let i : Int := __for0`<br>`  s := i - s`<br>`  __for0 := __for0 - 1`<br>`s` | Ruchy counts up only. |
+| `(xs: list[int]) -> int` | `return xs[0]` | `xs[0]` | `xs : Vec Int ?`. Both stop outside of the list. |
+| `(xs: list[int]) -> int` | `return xs[-1]` | `xs[xs.len - 1]` | **Negative index:** a literal only. It stops for an empty list. |
+| `(xs: list[int]) -> int` | `s = 0`<br>`for i in range(len(xs)):`<br>`    s += xs[i]`<br>`return s` | `let mut s : Int := 0`<br>`for i in 0..xs.len do`<br>`  s := s + xs[i]`<br>`s` | `i` is a `Nat`, so it is an index and can be compared with a length. |
+| `(xs: list[int]) -> int` | `s = 0`<br>`for x in xs:`<br>`    s += x`<br>`return s` | `let mut s : Int := 0`<br>`for __for0 in 0..xs.len do`<br>`  let x : Int := xs[__for0]`<br>`  s := s + x`<br>`s` | |
 
 ## Refused now, planned
 
@@ -53,8 +57,6 @@ change that writes the form.
 
 | Signature | Python | Ruchy 5 | Notes |
 |---|---|---|---|
-| `(xs: list[int]) -> int` | `return xs[0]` | refused: `xs` in function `f`, which is not typed | A list that is only read is a `Vec Int ?`. Its length is `xs.len`. |
-| `(xs: list[int]) -> int` | `return xs[-1]` | refused: `xs` in function `f`, which is not typed | **Negative index:** a literal one becomes `xs[xs.len - 1]`, which stops for an empty list. |
 | `(a: int, b: int) -> int` | `return a // b` | refused: `FloorDiv` | Python rounds down, Ruchy toward zero, so a small function corrects the result. **Division by zero** stops in both. |
 | `(a: int, b: int) -> int` | `return a % b` | refused: `Mod` | Python gives the sign of `b`, Ruchy that of `a`. Corrected as for `//`. |
 | `(x: float, y: float) -> float` | `return x / y` | refused: `Div` | **Division by zero** raises in Python and gives an infinity or NaN in Ruchy, so the divisor is tested first. |
@@ -77,9 +79,11 @@ change that writes the form.
 | `(n: int) -> int` | `s = 0`<br>`for i in range(n):`<br>`    s = i`<br>`return i` | refused: `i`, which may have no value here | Python stops here when the loop runs no pass. |
 | `(a: int) -> int` | `while a < 9:`<br>`    continue`<br>`return a` | refused: `Continue` | |
 | `(a: int) -> int` | `while a < 9:`<br>`    break`<br>`return a` | refused: `Break` | **`break`:** Ruchy has none, and a flag in each test would hide the loop from its prover. |
-| `(xs: list[int], a: int) -> int` | `xs.append(a)`<br>`return a` | refused: `xs` in function `f`, which is not typed | **A growing list:** a Ruchy vector keeps its length, and Python shows the change to the caller. |
-| `(xs: list[int], a: int) -> int` | `return xs[a + 1]` | refused: `xs` in function `f`, which is not typed | **A calculated index:** Ruchy has no conversion from `Int` to `Nat`. |
-| `(xs: list[float]) -> float` | `return sum(xs)` | refused: `xs` in function `f`, which is not typed | Python's `sum` of floats compensates its rounding (since 3.12); Ruchy's `sum` does not. Never one for the other. |
+| `(xs: list[int], a: int) -> int` | `xs.append(a)`<br>`return a` | refused: `Expr` | **A growing list:** a Ruchy vector keeps its length, and Python shows the change to the caller. |
+| `(xs: list[int]) -> int` | `return len(xs)` | refused: a length as a number | Ruchy has no conversion from `Nat` to `Int`. |
+| `(xs: list[int]) -> int` | `s = 0`<br>`for i in range(len(xs) - 1):`<br>`    s += xs[i]`<br>`return s` | refused: `Sub` on Nat and Int | For an empty list Python counts to -1, which is no `Nat`. |
+| `(xs: list[int], a: int) -> int` | `return xs[a + 1]` | refused: a calculated index | **A calculated index:** Ruchy has no conversion from `Int` to `Nat`. |
+| `(xs: list[float]) -> float` | `return sum(xs)` | refused: this call of `sum` | Python's `sum` of floats compensates its rounding (since 3.12); Ruchy's `sum` does not. Never one for the other. |
 | `(a: int, x: float) -> bool` | `return a < x` | refused: `MixedIntFloatCmp` | Python compares the exact values. |
 | `(a: int, b: int) -> bool` | `return a < b < 3` | refused: `Compare` | |
 | `(a: int, b: int) -> int` | `return a ** b` | refused: `Pow` | |

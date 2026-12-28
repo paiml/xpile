@@ -215,7 +215,8 @@ rather than left to be discovered.
 ### The Ruchy 5 writer
 
 `--target ruchy5` accepts a Python module of functions, after `from __future__` imports if any.
-Parameters and results have the type `int`, `float` or `bool`. The body assigns names (`=`, `+=`,
+Parameters and results have the type `int`, `float` or `bool`; a parameter can be a `list` of one of them, which is only read:
+`xs[0]`, `xs[-1]`, `len(xs)`, `for x in xs`, and `xs[i]` in `for i in range(len(xs))`. The body assigns names (`=`, `+=`,
 `-=`, `*=`, `x: int = 1`, `x = y = 1`, `x, y = y, x`), may hold `pass`, `if`, `elif`, `else`, an early
 `return`, `while` and `for i in range(...)` with the step 1 or -1, and returns a value on every way through it.
 Expressions are names, numbers, `True`, `False`, `+ - *`, negation, a comparison of two values, `not`,
@@ -226,7 +227,7 @@ Expressions are names, numbers, `True`, `False`, `+ - *`, negation, a comparison
 Everything else is refused by name and no file is written: any other import or call, a parameter default,
 a missing type, an encoding line (`coding:` or `coding=` in line 1 or 2, also for UTF-8), a returned float
 literal of 2^53 or more, and a name that is not ASCII, starts with a capital letter or `__`, is a word of
-Ruchy 5, or is `bool`, `round`, `range`, `int` or `float`. `xpile program comply` refuses the same.
+Ruchy 5, or is `bool`, `round`, `len`, `range`, `list`, `int` or `float`. `xpile program comply` refuses the same.
 
 `xpile audit` does not measure this spelling. Comments are not kept. Under `-> float`, `return 3` is
 written `3.0`. An integer result outside 64 bits stops the written program; CPython goes on.
@@ -235,6 +236,7 @@ written `3.0`. An integer result outside 64 bits stops the written program; CPyt
 `ruchy` 5.21.0 accepts each (`ruchy check`). `crates/xpile/tests/ruchy5_parity/` runs programs on edge values and
 random ones under CPython, as xpile's Rust, and as Ruchy 5 both interpreted and compiled. The one known
 difference is listed in [Python to Ruchy 5, form by form](ruchy5.md#known-differences).
+`pairs.txt` there holds Python programs beside Ruchy written by hand: `ruchy ir` prints one typed form for both.
 CI runs both on every pull request, in `workspace-test`.
 
 ## Error handling
