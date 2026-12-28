@@ -1,5 +1,6 @@
+use crate::lower::lower_expr;
 use crate::tree::{Function, Stmt, Ty};
-use crate::{expr, lower_expr, print, tests::ruchy};
+use crate::{expr, print, tests::ruchy};
 use xpile_meta_hir::{BinOp, Expr as E, FloatOp, UnOp};
 
 fn id(n: &str) -> E {
@@ -19,7 +20,7 @@ fn names() -> [(&'static str, Ty); 6] {
 }
 fn lower(e: &E) -> Result<(crate::tree::Expr, Ty), String> {
     let names = names().into_iter().map(|(n, t)| (n.to_string(), t));
-    lower_expr(&names.collect(), e)
+    lower_expr(&Default::default(), &names.collect(), e)
 }
 
 /// Each expression with its Ruchy text.

@@ -42,6 +42,12 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - `float(a) / float(b)` still rounds each operand first, as CPython does. For a
   zero divisor it now says "float division by zero", also as CPython does.
 
+### `--target ruchy5` writes calls, and changes names it cannot take (Refs #2494)
+
+- A call of another function of the file is written. Recursion is refused by
+  name: CPython stops at a depth of 1000 calls, the other lanes go on.
+- `total` is written `total_` and `N` is written `v_N`. No two names become one.
+
 ### `--target ruchy5` writes `//`, `%`, `/`, `abs`, `min` and `max` (Refs #2494)
 
 - Where Python and Ruchy 5 differ, a small function such as `py_floor_div` is

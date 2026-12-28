@@ -264,11 +264,21 @@ fn what_the_reader_hides_is_refused_by_name() {
         ("def f(a: int, *b: int) -> int:\n    return a\n".into(), "of function `f`"),
         ("def f[T](a: int) -> int:\n    return a\n".into(), "of function `f`"),
         ("def f(a: int) -> int:\n    return round(a, 2)\n".into(), "call of `round`"),
-        ("def h(a: int) -> int:\n    return a\ndef f(a: int) -> int:\n    return h(a)\n".into(), "call of `h`"),
+        ("def f(a: int) -> int:\n    return h(a)\n".into(), "`h`"),
+        ("def h(a: int) -> int:\n    return a\ndef f(a: int) -> int:\n    h = a\n    return h\n".into(), "the name of the function `h`"),
+        ("def h(a: int) -> int:\n    return a\ndef f(a: int) -> int:\n    return h(a=a)\n".into(), "this call of `h`"),
+        ("def h(x: float) -> float:\n    return 0\ndef f(x: float) -> float:\n    return -h(x)\n".into(), "returns an int as a float"),
+        ("def h(x: float) -> float:\n    return x\ndef f(x: float) -> float:\n    return h(3)\n".into(), "an int where a float"),
+        ("def h(a: int) -> bool:\n    return a > 0 and f(a)\ndef f(a: int) -> bool:\n    return h(a - 1)\n".into(), "recursion"),
     ];
     for (source, what) in &cases {
         refused(source, what);
     }
+    // The reader refuses such a call today, in its own words.
+    let vars =
+        "def vars(a: int) -> int:\n    return a\ndef f(a: int) -> int:\n    return vars(a)\n";
+    let why = xpile_core::not_carried(vars).expect("refused");
+    assert!(why.contains("the name of a function of Python"), "{why}");
 }
 
 /// Python decodes a file by its encoding line and may then run other code than the

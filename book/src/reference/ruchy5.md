@@ -57,6 +57,8 @@ random ones, and any difference that is not on this list turns it red:
 | `(x: float, y: float) -> float` | `return min(x, y)` | `py_min_f64 x y` | `if y < x then y else x`, not `min_f64`: beside a **NaN**, or for `0.0` and `-0.0`, Python keeps the first value. `max` is alike, and three values are two calls. |
 | `(a: int) -> int` | `return abs(a)` | `py_abs a` | Of a float it is `abs_f64`. |
 | `(a: int, x: float) -> float` | `return a * x` | `int_to_f64 a * x` | Both round to the nearest float. |
+| `(a: int) -> int` | `total = a`<br>`return total` | `let total_ : Int := a`<br>`total_` | A word of Ruchy 5 gets a `_`. No two names become one: `total_` is written `total__`. |
+| `(N: int) -> int` | `return N` | `v_N` | A name of Ruchy starts with a small letter or `_`. |
 
 ## Refused now, planned
 
@@ -66,9 +68,6 @@ change that writes the form.
 | Signature | Python | Ruchy 5 | Notes |
 |---|---|---|---|
 | `(a: int, b: int) -> float` | `return a / b` | refused: `/` of two ints | Python rounds once. Two conversions to `f64` round twice when an int is above 2^53. |
-| `(a: int, b: int) -> int` | `return f(b, a)` | refused: this call of `f` | `f b a`, for functions of the same file. |
-| `(a: int) -> int` | `total = a`<br>`return total` | refused: the name `total` cannot be used | A word of Ruchy 5. It will be renamed. |
-| `(N: int) -> int` | `return N` | refused: the name `N` cannot be used | A name of Ruchy starts with a small letter. It will be renamed. |
 
 ## Refused, and stays so for now
 
@@ -93,6 +92,7 @@ change that writes the form.
 | `(a: int) -> int` | `return 9223372036854775808` | refused: integer literal does not fit in i64 | |
 | `() -> float` | `return 9007199254740992.0` | refused: a returned float literal of 2^53 or more | The reader rounds an int literal returned as a float, so a large one cannot be trusted. |
 | `(x: float) -> float` | `return -(x if x > 2.0 else 0)` | refused: an int where a float is needed | Python keeps the int, so the result can be `0`, and not `-0.0`. Write `0.0`. |
+| `(a: int, b: int) -> int` | `return f(b, a)` | refused: recursion | CPython stops at a depth of 1000 calls, the others go on. A call of another function of the file is written: `g b a`. |
 | `(x: float) -> int` | `return round(x)` | refused: `RoundToInt` | |
 | `(s: str) -> str` | `return s` | refused: `s` in function `f`, which is not typed | |
 | `(a: int = 3) -> int` | `return a` | refused: the default value of `a` | |

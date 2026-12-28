@@ -1,6 +1,7 @@
 //! `for i in range(...)` as the counted loop of Ruchy 5.
 
 use crate::lower::{assigned, count, Body, Names};
+use crate::names::name;
 use crate::tree::{Expr as R, Op, Stmt as S, Ty};
 use std::collections::HashSet;
 use xpile_meta_hir::{collect_block_idents, Block, Expr, Stmt};
@@ -108,7 +109,7 @@ impl<'a> Body<'a> {
             let mut inner = names.clone();
             inner.insert(var.to_string(), Ty::NAT);
             let block = self.block(&inner, body, depth)?;
-            out.push(S::For(var.to_string(), low, high, block));
+            out.push(S::For(name(var)?, low, high, block));
             return Ok(());
         }
         if from != Ty::INT || to != Ty::INT {
@@ -121,14 +122,14 @@ impl<'a> Body<'a> {
         inner.insert(var.to_string(), Ty::INT);
         let block = self.block(&inner, body, depth)?;
         if step == 1 && known.is_none() && !changed.contains(var) {
-            out.push(S::For(var.to_string(), low, high, block));
+            out.push(S::For(name(var)?, low, high, block));
             return Ok(());
         }
         let counter = self.new_name();
         let count = || Box::new(R::Name(counter.clone()));
         let mut each = vec![match known {
-            Some(_) => S::Assign(var.to_string(), *count()),
-            None => S::Let(changed.contains(var), var.to_string(), Ty::INT, *count()),
+            Some(_) => S::Assign(name(var)?, *count()),
+            None => S::Let(changed.contains(var), name(var)?, Ty::INT, *count()),
         }];
         each.extend(block);
         if step == 1 {
@@ -165,7 +166,7 @@ impl<'a> Body<'a> {
         let place = self.new_name();
         let value = R::Index(xs.to_string(), R::Name(place.clone()).into());
         let mutable = changed.contains(var);
-        let mut looped = vec![S::Let(mutable, var.to_string(), element, value)];
+        let mut looped = vec![S::Let(mutable, name(var)?, element, value)];
         looped.extend(self.block(&inner, body, depth)?);
         out.push(S::For(place, R::Int(0), R::Len(xs.to_string()), looped));
         Ok(())

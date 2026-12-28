@@ -39,8 +39,17 @@ fn a_module_outside_is_refused_by_name() {
         (module("f", T::Str, id("c")), "`Str`"),
         (module("f", T::F64, id("c")), "Int where f64"),
         (module("f", T::F64, E::LitFloat(9007199254740992.0)), "2^53"),
-        (module("sum", T::I64, id("c")), "`sum`"),
-        (module("match", T::I64, id("c")), "`match`"),
+        (
+            module(
+                "f",
+                T::I64,
+                E::Call {
+                    callee: "f".into(),
+                    args: vec![],
+                },
+            ),
+            "recursion",
+        ),
         (twice, "twice"),
         (c, "Python"),
     ] {
