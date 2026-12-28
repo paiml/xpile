@@ -14,6 +14,7 @@
 
 use std::fmt::Write;
 use xpile_backend::{Artifact, Backend, BackendConfig, BackendError, QuorumStatus, Target};
+use xpile_meta_hir::effects::is_plain;
 use xpile_meta_hir::exact_as_f64;
 use xpile_meta_hir::{
     BinOp, Block, DictViewKind, Expr, FloatOp, Function, Item, ListMutateOp, ListQueryOp, Module,
@@ -1129,6 +1130,7 @@ fn emit_stmt_indented(
             if any_runtime {
                 out.push_str(indent);
                 out.push_str("{ ");
+                let value = &first(out, "__av", value, &[], mode)?;
                 for (n, index) in indices.iter().enumerate() {
                     write!(out, "let __ai{n}: i64 = (")?;
                     emit_expr(out, index, mode)?;
@@ -1686,6 +1688,25 @@ fn expr_mentions_ident(e: &Expr, name: &str) -> bool {
     }
 }
 
+/// Write `let <name> = <e>; ` if `e` has to run before the operands that the text
+/// puts first, and give the expression to read it by. An `e` that is plain, or that
+/// comes before plain operands only, stays in its place.
+fn first(
+    out: &mut String,
+    name: &str,
+    e: &Expr,
+    later: &[&Expr],
+    mode: bool,
+) -> Result<Expr, RuchyCodegenError> {
+    if is_plain(e) || (!later.is_empty() && later.iter().all(|l| is_plain(l))) {
+        return Ok(e.clone());
+    }
+    write!(out, "let {name} = ")?;
+    emit_expr(out, e, mode)?;
+    out.push_str("; ");
+    Ok(Expr::Ident(name.into()))
+}
+
 /// PMAT-730/PMAT-1037: the shared writer for a subscript store through `base`
 /// — [`Stmt::NestedSubscriptAssign`] (plain-Name base, `len >= 2`) and
 /// [`Stmt::FieldIndexAssign`] (`<obj>.<field>` base, `len >= 1`) emit the same
@@ -1813,7 +1834,9 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
             // formula diverged in the last ULP and lost the signed zero).
             // PMAT-581: guard the zero divisor; bind operands (evaluate-once).
             FloatOp::Mod => {
-                out.push_str("{ let __fz: f64 = ");
+                out.push_str("{ ");
+                let lhs = &first(out, "__fl", lhs, &[], mode)?;
+                out.push_str("let __fz: f64 = ");
                 emit_expr(out, rhs, mode)?;
                 // PMAT-862 (HUNT-V29 #9): CPython says "float modulo by zero".
                 out.push_str("; if __fz == 0.0 { panic!(\"xpile: ZeroDivisionError: float modulo by zero\"); } let __fn: f64 = ");
@@ -1846,7 +1869,9 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
             }
             // PMAT-581: float `/` (and int true-division) raises ZeroDivisionError.
             FloatOp::Div => {
-                out.push_str("{ let __fz: f64 = ");
+                out.push_str("{ ");
+                let lhs = &first(out, "__fl", lhs, &[], mode)?;
+                out.push_str("let __fz: f64 = ");
                 emit_expr(out, rhs, mode)?;
                 out.push_str("; if __fz == 0.0 { panic!(\"xpile: ZeroDivisionError: float division by zero\"); } (");
                 emit_expr(out, lhs, mode)?;
@@ -1855,7 +1880,9 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
             // PMAT-862 (HUNT-V29 #9): for two ints CPython says "division by
             // zero", without "float".
             FloatOp::TrueDiv if exact_as_f64(lhs) && exact_as_f64(rhs) => {
-                out.push_str("{ let __fz: f64 = ");
+                out.push_str("{ ");
+                let lhs = &first(out, "__fl", lhs, &[], mode)?;
+                out.push_str("let __fz: f64 = ");
                 emit_expr(out, rhs, mode)?;
                 out.push_str("; if __fz == 0.0 { panic!(\"xpile: ZeroDivisionError: division by zero\"); } (");
                 emit_expr(out, lhs, mode)?;
@@ -2214,6 +2241,32 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
         // PMAT-492/493b: Python string methods (Ruchy → Rust). No-arg
         // transforms emit a suffix; startswith/endswith emit
         // `.starts_with(&(<pat>)[..])` (the reslice yields `&str`).
+        // These read the receiver twice, or read it after an argument that Python
+        // reads later. One with an effect, or one that can stop, runs first and once.
+        Expr::StrMethod { recv, op, args }
+            if !is_plain(recv)
+                && (matches!(
+                    op,
+                    StrMethodOp::IsDigit
+                        | StrMethodOp::IsNumeric
+                        | StrMethodOp::IsAlpha
+                        | StrMethodOp::IsSpace
+                        | StrMethodOp::IsAlnum
+                        | StrMethodOp::IsUpper
+                        | StrMethodOp::IsLower
+                ) || (matches!(op, StrMethodOp::Join) && !is_plain(&args[0]))) =>
+        {
+            out.push_str("{ let __rs = &(");
+            emit_expr(out, recv, mode)?;
+            out.push_str("); ");
+            let method = Expr::StrMethod {
+                recv: Box::new(Expr::Ident("__rs".into())),
+                op: *op,
+                args: args.clone(),
+            };
+            emit_expr(out, &method, mode)?;
+            out.push_str(" }");
+        }
         Expr::StrMethod { recv, op, args } => {
             // PMAT-492d: `join` inverts receiver/arg (sep.join(xs) → xs.join(sep)).
             if matches!(op, StrMethodOp::Join) {
@@ -2471,10 +2524,12 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
                     StrMethodOp::RStrip => "trim_end_matches",
                     _ => "trim_matches",
                 };
-                out.push_str("{ let __cs = (");
+                out.push_str("{ ");
+                let recv = first(out, "__rs", recv, &[&args[0]], mode)?;
+                out.push_str("let __cs = (");
                 emit_expr(out, &args[0], mode)?;
                 out.push_str("); (");
-                emit_expr(out, recv, mode)?;
+                emit_expr(out, &recv, mode)?;
                 write!(
                     out,
                     ").{trim}(|__c: char| __cs.contains(__c)).to_string() }}"
@@ -3153,6 +3208,21 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
             }
         }
         // PMAT-502u: list query — `xs.count(x)` / `xs.index(x)` (→ i64).
+        Expr::ListQuery { list, op, arg } if !is_plain(arg) => {
+            // The argument runs once, and not for each element.
+            out.push_str("{ ");
+            let list = first(out, "__ql", list, &[], mode)?;
+            out.push_str("let __qx = ");
+            emit_expr(out, arg, mode)?;
+            out.push_str("; ");
+            let query = Expr::ListQuery {
+                list: Box::new(list),
+                op: *op,
+                arg: Box::new(Expr::Ident("__qx".into())),
+            };
+            emit_expr(out, &query, mode)?;
+            out.push_str(" }");
+        }
         Expr::ListQuery { list, op, arg } => {
             emit_expr(out, list, mode)?;
             match op {
@@ -3262,7 +3332,9 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
         // PMAT-502ax / PMAT-843: `d.setdefault(k, default)` — bind the default
         // before `.entry()` so a dict-reading default doesn't E0502 (mirror Rust).
         Expr::DictSetDefault { dict, key, default } => {
-            out.push_str("{ let __sd_def = ");
+            out.push_str("{ ");
+            let key = &first(out, "__sd_key", key, &[default], mode)?;
+            out.push_str("let __sd_def = ");
             emit_expr(out, default, mode)?;
             out.push_str("; (");
             emit_expr(out, dict, mode)?;
@@ -3390,7 +3462,10 @@ fn emit_expr(out: &mut String, e: &Expr, mode: bool) -> Result<(), RuchyCodegenE
         }
         // PMAT-571: `pow(base, exp, mod)` → modular exponentiation (see Rust twin).
         Expr::PowMod { base, exp, modulus } => {
-            out.push_str("{ let __pmm = (");
+            out.push_str("{ ");
+            let base = &first(out, "__pbf", base, &[], mode)?;
+            let exp = &first(out, "__pef", exp, &[], mode)?;
+            out.push_str("let __pmm = (");
             emit_expr(out, modulus, mode)?;
             out.push_str("); if __pmm == 0 { panic!(\"xpile: ValueError: pow() 3rd argument cannot be 0\"); } let __pme = (");
             emit_expr(out, exp, mode)?;

@@ -60,7 +60,8 @@ pub fn run_wat(wat: &str, func: &str) -> Option<String> {
         .unwrap_or_else(|| panic!("no result of `{func}` in:\n{shown}"));
     match given.split_once(':') {
         Some(("error", why)) => {
-            assert_eq!(why.trim(), "unreachable executed", "not a stop: {shown}");
+            let stops = ["unreachable executed", "integer divide by zero"];
+            assert!(stops.contains(&why.trim()), "not a stop: {shown}");
             None
         }
         Some((_, value)) => Some(value.to_string()),

@@ -182,6 +182,7 @@ use xpile_backend::{
     QuorumStatus, Target, TargetEmitter,
 };
 use xpile_contracts::ContractId;
+use xpile_meta_hir::effects::{changers, changes, is_plain};
 use xpile_meta_hir::{
     expr_children, stmt_children, BinOp, Block, Child, DictViewKind, Expr, FloatOp, Function, Item,
     ListMutateOp, ListQueryOp, Module, NumBuiltinOp, PairIterKind, Param, SetOp, SetPredOp,
@@ -12815,6 +12816,7 @@ pub fn emit_module(module: &Module) -> Result<String, BackendError> {
     // gates and `emit_concat` see ordinary string-valued operands.
     let normalized = normalize_module_fstring_ints(&desugared);
     let module = &normalized;
+    check_runs_once(module)?;
     let mut out = String::new();
     writeln!(out, "(module").expect("write to String");
     writeln!(
@@ -23388,7 +23390,7 @@ fn emit_str_expr(
                      not a string"
                 )));
             }
-            refuse_dict_pop_in_key_or_default("d.get(k, default)", key, Some(default))?;
+            run_default(default, true, scope, out, depth)?;
             indent(out, depth);
             writeln!(out, "local.get ${name}").expect("write");
             emit_dict_key(key, kind, scope, out, depth)?;
@@ -23429,10 +23431,8 @@ fn emit_str_expr(
                      string"
                 )));
             }
-            // PMAT-1306: the 2-arg path re-emits the key and lowers the
-            // default lazily — a nested pop in either would remove twice/skip.
-            if default.is_some() {
-                refuse_dict_pop_in_key_or_default("d.pop(k, default)", key, default.as_deref())?;
+            if let Some(default) = default {
+                run_default(default, true, scope, out, depth)?;
             }
             match default {
                 None => {
@@ -23491,7 +23491,7 @@ fn emit_str_expr(
                      integer, not a string"
                 )));
             }
-            refuse_dict_pop_in_key_or_default("d.setdefault(k, default)", key, Some(default))?;
+            run_default(default, true, scope, out, depth)?;
             let suffix = kind.suffix();
             // if not has(p, k): p = set(p, k, <default str ptr>)  — insert-if-absent.
             indent(out, depth);
@@ -23839,109 +23839,99 @@ fn emit_str_len_i32(
     Ok(())
 }
 
-/// PMAT-1306: `true` if `e` contains a `d.pop(...)` anywhere in its subtree.
-/// `DictPop` is the ONLY side-effecting expression the WASM lane lowers (every
-/// other admitted form is pure or — like `setdefault` — idempotent under
-/// re-evaluation), so the emitters that (a) re-emit a sub-expression more than
-/// once (`emit_concat`'s length+copy passes; the 2–3× key re-emit in
-/// `get_or`/2-arg-`pop`/`setdefault`) or (b) evaluate it LAZILY where CPython
-/// is eager (the `default` argument of those same three forms) must refuse a
-/// pop-bearing operand rather than remove twice / skip the removal. Bind the
-/// popped value to a name first. Conservative: explicit arms for every
-/// composite the string/dict lanes admit; unlisted forms are leaves.
-fn expr_contains_dict_pop(e: &Expr) -> bool {
-    match e {
-        Expr::DictPop { .. } => true,
-        Expr::Concat { lhs, rhs }
-        | Expr::BinOp { lhs, rhs, .. }
-        | Expr::FloatBinOp { lhs, rhs, .. } => {
-            expr_contains_dict_pop(lhs) || expr_contains_dict_pop(rhs)
-        }
-        Expr::Repeat { seq, n, .. } => expr_contains_dict_pop(seq) || expr_contains_dict_pop(n),
-        Expr::Chr { value } => expr_contains_dict_pop(value),
-        Expr::ToStr { value, .. } => expr_contains_dict_pop(value),
-        Expr::Len(inner) => expr_contains_dict_pop(inner),
-        Expr::Ord { value } => expr_contains_dict_pop(value),
-        // PMAT-1366: `round(d.pop(k))` — the operand is single-evaluated by
-        // `emit_round_to_int`, but the SCAN must still see the pop.
-        Expr::RoundToInt { value } => expr_contains_dict_pop(value),
-        Expr::UnOp { operand, .. } => expr_contains_dict_pop(operand),
-        Expr::StrCharAt { string, index } => {
-            expr_contains_dict_pop(string) || expr_contains_dict_pop(index)
-        }
-        Expr::StrChars { string } => expr_contains_dict_pop(string),
-        Expr::Slice {
-            collection, lo, hi, ..
-        } => {
-            expr_contains_dict_pop(collection)
-                || lo.as_deref().is_some_and(expr_contains_dict_pop)
-                || hi.as_deref().is_some_and(expr_contains_dict_pop)
-        }
-        Expr::Index { collection, index } => {
-            expr_contains_dict_pop(collection) || expr_contains_dict_pop(index)
-        }
-        Expr::IfExpr {
-            cond,
-            then_expr,
-            else_expr,
-        } => {
-            expr_contains_dict_pop(cond)
-                || expr_contains_dict_pop(then_expr)
-                || expr_contains_dict_pop(else_expr)
-        }
-        Expr::StrMethod { recv, args, .. } => {
-            expr_contains_dict_pop(recv) || args.iter().any(expr_contains_dict_pop)
-        }
-        Expr::StrContains { haystack, needle } => {
-            expr_contains_dict_pop(haystack) || expr_contains_dict_pop(needle)
-        }
-        Expr::Call { args, .. } | Expr::NumBuiltin { args, .. } => {
-            args.iter().any(expr_contains_dict_pop)
-        }
-        Expr::MethodCall { obj, args, .. } => {
-            expr_contains_dict_pop(obj) || args.iter().any(expr_contains_dict_pop)
-        }
-        Expr::DictGet { dict, key } | Expr::DictContains { dict, key } => {
-            expr_contains_dict_pop(dict) || expr_contains_dict_pop(key)
-        }
-        Expr::SetContains { set, elem } => {
-            expr_contains_dict_pop(set) || expr_contains_dict_pop(elem)
-        }
-        Expr::DictGetOr { dict, key, default } | Expr::DictSetDefault { dict, key, default } => {
-            expr_contains_dict_pop(dict)
-                || expr_contains_dict_pop(key)
-                || expr_contains_dict_pop(default)
-        }
-        _ => false,
+/// The default of `d.get(k, default)`, `d.pop(k, default)` and `d.setdefault(k,
+/// default)` is written in the branch of a missing key. Python runs it in both
+/// cases, so one that can stop the program runs here too, and its value is dropped.
+fn run_default(
+    default: &Expr,
+    is_str: bool,
+    scope: &Scope,
+    out: &mut String,
+    depth: usize,
+) -> Result<(), BackendError> {
+    if is_plain(default) {
+        return Ok(());
     }
+    if is_str {
+        emit_str_expr(default, scope, out, depth)?;
+    } else {
+        emit_expr(default, scope, out, depth)?;
+    }
+    indent(out, depth);
+    writeln!(out, "drop").expect("write");
+    Ok(())
 }
 
-/// PMAT-1306: refuse a `d.pop(...)` nested in the KEY (re-emitted 2–3×: it
-/// would remove 2–3 times) or the DEFAULT (emitted lazily inside the miss
-/// branch, where CPython evaluates the argument EAGERLY — a present key would
-/// silently skip the pop's removal) of a `get_or`/2-arg-`pop`/`setdefault`.
-/// Shared by BOTH value lanes — the int emitters and the string-position arms.
-fn refuse_dict_pop_in_key_or_default(
-    form: &str,
-    key: &Expr,
-    default: Option<&Expr>,
-) -> Result<(), BackendError> {
-    if expr_contains_dict_pop(key) {
-        return Err(unsupported(&format!(
-            "`d.pop(...)` inside the key of `{form}` — the key is re-emitted \
-             per helper call, so the pop would remove more than once; bind the \
-             popped value to a name first"
-        )));
+/// Refuse an operand that the emit writes more than once, or in one branch only,
+/// if it changes a value: Python runs it once, and always.
+fn check_runs_once(module: &Module) -> Result<(), BackendError> {
+    let changers = changers(module);
+    module_functions(module).try_for_each(|f| {
+        let stmts = f.body.stmts.iter().map(Child::Stmt);
+        stmts
+            .chain([Child::Expr(&f.body.trailing_return)])
+            .try_for_each(|c| check_runs_once_in(c, &changers))
+    })
+}
+
+fn check_runs_once_in(c: Child<'_>, changers: &BTreeSet<String>) -> Result<(), BackendError> {
+    let inner = match c {
+        Child::Stmt(s) => stmt_children(s),
+        Child::Expr(e) => {
+            let form = match e {
+                Expr::DictGetOr { .. } => "`d.get(k, default)`",
+                Expr::DictPop { .. } => "`d.pop(k, default)`",
+                _ => "`d.setdefault(k, default)`",
+            };
+            let found = match e {
+                Expr::Concat { .. } if repeats_itself(e) => None,
+                Expr::Concat { lhs, rhs } => (changes(lhs, changers) || changes(rhs, changers))
+                    .then(|| {
+                        "a string concatenation / f-string, which re-evaluates each operand".into()
+                    }),
+                Expr::DictGetOr { key, default, .. }
+                | Expr::DictPop {
+                    key,
+                    default: Some(default),
+                    ..
+                }
+                | Expr::DictSetDefault { key, default, .. } => {
+                    if changes(key, changers) {
+                        Some(format!("the key of {form}, which the emit reads twice"))
+                    } else {
+                        changes(default, changers).then(|| {
+                            format!("the default of {form}, which Python evaluates eagerly")
+                        })
+                    }
+                }
+                _ => None,
+            };
+            if let Some(place) = found {
+                return Err(unsupported(&format!(
+                    "`.pop(...)`, `.setdefault(...)`, or a call of a function that changes its \
+                     argument, inside {place} — it would run more than once, or not at all; bind \
+                     its value to a name first"
+                )));
+            }
+            expr_children(e)
+        }
+    };
+    inner
+        .into_iter()
+        .try_for_each(|c| check_runs_once_in(c, changers))
+}
+
+/// A second run gives the same text: each part is plain, or a `setdefault` of
+/// plain values, which finds the key the second time. No part reads what another
+/// one changes.
+fn repeats_itself(e: &Expr) -> bool {
+    match e {
+        Expr::Concat { lhs, rhs } => repeats_itself(lhs) && repeats_itself(rhs),
+        Expr::DictSetDefault {
+            dict, key, default, ..
+        } => is_plain(dict) && is_plain(key) && is_plain(default),
+        e => is_plain(e),
     }
-    if default.is_some_and(expr_contains_dict_pop) {
-        return Err(unsupported(&format!(
-            "`d.pop(...)` inside the default of `{form}` — the default lowers \
-             lazily (miss branch only) but CPython evaluates the argument \
-             eagerly, so a present key would skip the pop's removal; bind the \
-             popped value to a name first"
-        )));
-    }
-    Ok(())
 }
 
 /// PMAT-993: lower string concatenation `a + b` (`Expr::Concat`) — the
@@ -23971,23 +23961,7 @@ fn emit_concat(
     flatten_concat(lhs, &mut operands);
     flatten_concat(rhs, &mut operands);
 
-    // PMAT-1306: concat re-evaluates each operand once per pass (two length
-    // passes + the byte copy). Every other admitted operand is pure or
-    // idempotent under re-evaluation (`setdefault` re-reads the same value on
-    // its later passes), but `d.pop(...)` MUTATES — the first pass removes the
-    // entry and the next traps (bare pop) or silently falls to its default
-    // (2-arg). Refuse; bind the popped string to a name first.
-    for op in &operands {
-        if expr_contains_dict_pop(op) {
-            return Err(unsupported(
-                "`d.pop(...)` inside a string concatenation / f-string — \
-                 concat re-evaluates each operand (length + copy passes) and a \
-                 pop mutates, so it would remove more than once; bind the \
-                 popped string to a name first (`s = d.pop(k)`) and \
-                 concatenate `s`",
-            ));
-        }
-    }
+    // Each operand runs once per pass; `check_runs_once` refused one that must not.
 
     // total_bytes = Σ len(opᵢ): push each operand's i32 byte length and add.
     emit_str_len_i32(operands[0], scope, out, depth)?;
@@ -24835,7 +24809,7 @@ fn emit_dict_get_or(
              position (len/ord/==/concat/return-as-str)"
         )));
     }
-    refuse_dict_pop_in_key_or_default("d.get(k, default)", key, Some(default))?;
+    run_default(default, false, scope, out, depth)?;
     // PMAT-1320: a bool-valued dict's `.get(k, default)` yields a BOOL — the
     // present branch wraps its i64 slot back to an i32 `0`/`1` and the `default`
     // is typed as an i32 bool, so the whole `if` is `(result i32)`. PMAT-1322: a
@@ -24933,10 +24907,8 @@ fn emit_dict_pop(
     } else {
         ("i64", WatTy::I64)
     };
-    // PMAT-1306: the 2-arg path re-emits the key (has + pop) and lowers the
-    // default lazily — a nested pop in either would remove twice / skip.
-    if default.is_some() {
-        refuse_dict_pop_in_key_or_default("d.pop(k, default)", key, default)?;
+    if let Some(default) = default {
+        run_default(default, false, scope, out, depth)?;
     }
     match default {
         // d.pop(k): unconditional pop; the helper's not-found tail traps.
@@ -25219,7 +25191,7 @@ fn emit_dict_set_default(
     } else {
         WatTy::I64
     };
-    refuse_dict_pop_in_key_or_default("d.setdefault(k, default)", key, Some(default))?;
+    run_default(default, false, scope, out, depth)?;
     let suffix = kind.suffix();
     // if not has(p, k): p = set(p, k, default)  — insert-if-absent (never overwrites).
     indent(out, depth);
