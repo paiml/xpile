@@ -166,6 +166,8 @@ struct Lane {
 }
 
 const PY_SRC: &str = "def add(a: int, b: int) -> int:\n    return a + b\n";
+/// PTX refuses integer arithmetic, which would wrap.
+const PTX_SRC: &str = "def add(a: float, b: float) -> float:\n    return a + b\n";
 const SH_SRC: &str = "greet() {\n  echo hi\n}\ngreet\n";
 
 /// Every `--target` the binary offers, each with the real toolchain that
@@ -240,7 +242,7 @@ const LANES: &[Lane] = &[
         target: "ptx",
         required: &["--hardware", "ptx:sm_80"],
         src_name: "k.py",
-        src: PY_SRC,
+        src: PTX_SRC,
         citations: Citations::StructuralOnly,
         out_ext: "ptx",
         tool: Some(Tool {

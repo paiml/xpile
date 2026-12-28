@@ -368,7 +368,7 @@ fn hardware_flag_supports_ptx_and_rejects_non_ptx_or_invalid() {
     let s = Scratch::new("ptx-hw");
     let py = s.write(
         "kernel.py",
-        "def add(a: int, b: int) -> int:\n    return a + b\n",
+        "def add(a: float, b: float) -> float:\n    return a + b\n",
     );
     let path = py.to_str().unwrap();
 

@@ -432,8 +432,14 @@ fn transpile_refuses_hardware_on_a_target_that_cannot_consume_it() {
     // Vacuity guard: the flag must still reach the one target that consumes
     // it, otherwise this test would pass on a CLI that refuses --hardware
     // outright.
+    write(
+        &dir,
+        "kernel.py",
+        "def add(a: float, b: float) -> float:\n    return a + b\n",
+    );
+    let kernel = dir.join("kernel.py");
     let (ok_ptx, _, e) = run_transpile(&[
-        src.to_str().unwrap(),
+        kernel.to_str().unwrap(),
         "--target",
         "ptx",
         "--hardware",
