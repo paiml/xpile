@@ -419,3 +419,31 @@ def nearest_to_two(xs: list[int]) -> int:
 # with INT INT INT
 def product_modulo(a: int, b: int, m: int) -> int:
     return (a * b) % m
+---
+# with INT INTS
+def total(sum: int, xs: list[int]) -> int:
+    fold = last_of(xs) + py_mod(sum, 7)
+    return fold * 2
+
+
+def py_mod(N: int, n: int) -> int:
+    return N % n + n
+
+
+def last_of(xs: list[int]) -> int:
+    return xs[-1]
+
+
+def secret(sum: int, xs: list[int]) -> int:
+    total_ = total(sum, xs)
+    return total_ - total(3, xs) if sum > 0 else total_
+---
+# with FLOAT SMALL
+def half(X: float) -> float:
+    return X / 2
+
+
+def halves(x: float, n: int) -> float:
+    for match in range(n):
+        x = half(x) + half(-x) * 0.5
+    return x

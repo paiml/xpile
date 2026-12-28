@@ -224,10 +224,12 @@ Expressions are names, numbers, `True`, `False`, `+ - * // %`, `/` with a float,
 
 [Python to Ruchy 5, form by form](ruchy5.md) shows each form with its text.
 
+A function can call another one of the file. Recursion is refused: CPython stops it at a depth of 1000 calls.
+A name that Ruchy 5 does not take is changed: `total` is written `total_`, and `N` is written `v_N`.
+
 Everything else is refused by name and no file is written: any other import or call, a parameter default,
 a missing type, an encoding line (`coding:` or `coding=` in line 1 or 2, also for UTF-8), a returned float
-literal of 2^53 or more, and a name that is not ASCII, starts with a capital letter or `__`, is a word of
-Ruchy 5, or is `abs`, `bool`, `round`, `len`, `min`, `max`, `range`, `list`, `int` or `float`. `xpile program comply` refuses the same.
+literal of 2^53 or more, and a name that is not ASCII, starts with `__`, or is `abs`, `bool`, `round`, `len`, `min`, `max`, `range`, `list`, `int` or `float`. `xpile program comply` refuses the same.
 
 `xpile audit` does not measure this spelling. Comments are not kept. Under `-> float`, `return 3` is
 written `3.0`. An integer result outside 64 bits stops the written program; CPython goes on.

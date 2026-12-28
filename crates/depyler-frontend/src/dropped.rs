@@ -3,7 +3,7 @@
 
 use rustpython_parser::ast::{self, CmpOp, Constant as C, Expr as E, Operator as O, Stmt as S};
 use rustpython_parser::Parse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// All names with a meaning for the reader in the code that is allowed here.
 const CALLS: [&str; 6] = ["abs", "bool", "len", "max", "min", "round"];
@@ -35,12 +35,33 @@ fn untyped(annotation: Option<&E>, what: &str) -> Option<String> {
 /// The names that have a value on every way to a line. Python stops at another
 /// one; the reader gives it a value of its own.
 #[derive(Clone)]
-struct Bound(HashSet<String>);
+struct Bound<'a> {
+    names: HashSet<String>,
+    functions: &'a Functions,
+}
 
-impl Bound {
+/// The functions of the source, and whether one can be called.
+type Functions = HashMap<String, Result<(), String>>;
+
+impl Bound<'_> {
+    /// A name that is bound here.
+    fn variable(&self, n: &str) -> Option<String> {
+        let function = self.functions.contains_key(n);
+        name(n)
+            .or_else(|| function.then(|| format!("a variable with the name of the function `{n}`")))
+    }
+
+    fn call(&self, f: &str, args: &[E]) -> Option<String> {
+        match self.functions.get(f) {
+            Some(Err(why)) => Some(format!("a call of `{f}`, {why}")),
+            Some(Ok(())) => args.iter().find_map(|x| self.expr(x)),
+            None => Some(format!("this call of `{f}`")),
+        }
+    }
+
     fn read(&self, n: &str) -> Option<String> {
         name(n).or_else(|| {
-            let known = self.0.contains(n);
+            let known = self.names.contains(n);
             (!known).then(|| format!("the name `{n}`, which may have no value here,"))
         })
     }
@@ -75,6 +96,7 @@ impl Bound {
                 {
                     self.expr(x)
                 }
+                (E::Name(f), args, []) => self.call(&f.id, args),
                 (E::Name(f), ..) => Some(format!("this call of `{}`", f.id)),
                 _ => no(e),
             },
@@ -89,8 +111,8 @@ impl Bound {
     fn target(&mut self, e: &E) -> Option<String> {
         match e {
             E::Name(n) => {
-                self.0.insert(n.id.to_string());
-                name(&n.id)
+                self.names.insert(n.id.to_string());
+                self.variable(&n.id)
             }
             E::Tuple(t) => t.elts.iter().find_map(|x| self.target(x)),
             _ => no(e),
@@ -113,7 +135,7 @@ impl Bound {
             return other();
         };
         bounds
-            .or_else(|| name(&var.id))
+            .or_else(|| self.variable(&var.id))
             .or_else(|| self.looped(Some(&var.id), &l.body, &l.orelse))
     }
 
@@ -122,12 +144,12 @@ impl Bound {
             return Some("the `else` of a loop".into());
         }
         let mut inner = self.clone();
-        inner.0.extend(var.map(str::to_string));
+        inner.names.extend(var.map(str::to_string));
         inner.block(body).err()
     }
 
     /// Checks `body`, and returns the names with a value after it.
-    fn block(&self, body: &[S]) -> Result<Bound, String> {
+    fn block(&self, body: &[S]) -> Result<Self, String> {
         let mut inner = self.clone();
         let wrong = body.iter().find_map(|s| inner.stmt(s));
         wrong.map_or(Ok(inner), Err)
@@ -163,7 +185,10 @@ impl Bound {
                 *self = match (stops(&i.body), stops(&i.orelse)) {
                     (true, _) => other,
                     (_, true) => then,
-                    _ => Bound(then.0.intersection(&other.0).cloned().collect()),
+                    _ => Bound {
+                        names: then.names.intersection(&other.names).cloned().collect(),
+                        ..other
+                    },
                 };
                 None
             }
@@ -198,15 +223,56 @@ fn param(p: &ast::ArgWithDefault, f: &str) -> Option<String> {
     })
 }
 
-fn function(f: &ast::StmtFunctionDef) -> Option<String> {
+/// Functions that the reader knows, or may know later. It could take a call of a
+/// function of the source with such a name for one of them.
+const BUILTINS: &str = "\
+abs aiter all anext any ascii bin bool breakpoint bytearray bytes callable chr classmethod compile \
+complex delattr dict dir divmod enumerate eval exec filter float format frozenset getattr globals \
+hasattr hash help hex id input int isinstance issubclass iter len list locals map max memoryview min \
+next object oct open ord pow print property range repr reversed round set setattr slice sorted \
+staticmethod str sum super tuple type vars zip";
+
+fn integer(e: &E) -> bool {
+    match e {
+        E::Constant(c) => matches!(c.value, C::Int(_)),
+        E::UnaryOp(u) => integer(&u.operand),
+        _ => false,
+    }
+}
+
+/// Whether a `return` in `body` gives an int literal.
+fn gives_integer(body: &[S]) -> bool {
+    body.iter().any(|s| match s {
+        S::Return(r) => r.value.as_deref().is_some_and(integer),
+        S::If(i) => gives_integer(&i.body) || gives_integer(&i.orelse),
+        _ => false,
+    })
+}
+
+/// Why no code can call `f`. The reader writes `return 0` as `0.0` under `-> float`.
+/// The end of the program shows no difference, but `-f()` is `0` in Python.
+fn callable(f: &ast::StmtFunctionDef) -> Result<(), String> {
+    let float = matches!(f.returns.as_deref(), Some(E::Name(n)) if n.id.as_str() == "float");
+    if BUILTINS.split_whitespace().any(|b| b == f.name.as_str()) {
+        return Err("which has the name of a function of Python".into());
+    }
+    if float && gives_integer(&f.body) {
+        return Err("which returns an int as a float".into());
+    }
+    Ok(())
+}
+
+fn function(f: &ast::StmtFunctionDef, functions: &Functions) -> Option<String> {
     let (n, a) = (&f.name, &f.args);
-    let mut bound = Bound(a.args.iter().map(|p| p.def.arg.to_string()).collect());
+    let names = a.args.iter().map(|p| p.def.arg.to_string()).collect();
+    let mut bound = Bound { names, functions };
     let marks = a.posonlyargs.len() + a.kwonlyargs.len() + f.decorator_list.len();
     let more = marks + f.type_params.len() > 0 || a.vararg.is_some() || a.kwarg.is_some();
     more.then(|| format!("a decorator, type parameter, `*` or `/` of function `{n}`"))
         .or_else(|| name(n))
         .or_else(|| a.args.iter().find_map(|p| param(p, n)))
         .or_else(|| untyped(f.returns.as_deref(), &format!("the result of `{n}`")))
+        .or_else(|| a.args.iter().find_map(|p| bound.variable(&p.def.arg)))
         .or_else(|| f.body.iter().find_map(|s| bound.stmt(s)))
 }
 
@@ -229,8 +295,13 @@ pub fn not_carried(source: &str) -> Option<String> {
     let Ok(suite) = ast::Suite::parse(source, "<source>") else {
         return Some("a source that does not parse".into());
     };
+    let functions = suite.iter().filter_map(|s| match s {
+        S::FunctionDef(f) => Some((f.name.to_string(), callable(f))),
+        _ => None,
+    });
+    let functions = functions.collect();
     suite.iter().find_map(|s| match s {
-        S::FunctionDef(f) => function(f),
+        S::FunctionDef(f) => function(f, &functions),
         S::Import(i) => Some(format!("`import {}`", i.names[0].name)),
         S::ImportFrom(i) => import(i),
         _ => no(s),

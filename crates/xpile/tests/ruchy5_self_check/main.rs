@@ -38,6 +38,17 @@ fn translate(python: &str) -> Result<String, String> {
     Ok(xpile_ruchy5_codegen::print(&functions))
 }
 
+/// `def main : (..) := (f 1, g 2)` with each called name as xpile writes it.
+fn as_written(main: &str) -> Result<String, String> {
+    let (head, calls) = main.split_once(":= (").ok_or("no calls")?;
+    let calls = calls.split(", ").map(|call| {
+        let (name, args) = call.split_once(' ').ok_or("a call without arguments")?;
+        Ok(format!("{} {args}", xpile_ruchy5_codegen::name(name)?))
+    });
+    let calls = calls.collect::<Result<Vec<_>, String>>()?;
+    Ok(format!("{head}:= ({}", calls.join(", ")))
+}
+
 /// Equal keys are equal bits; every NaN is one.
 fn key(ty: &str, value: &str) -> String {
     match value.parse::<f64>() {
@@ -105,6 +116,7 @@ fn check(tools: &mut Tools, dir: &Path, name: &str, python: &str) -> Checked {
     let types = main.split_once('(').and_then(|t| t.1.split_once(')'));
     let types: Vec<&str> = types.ok_or("no types")?.0.split(", ").collect();
     let file = dir.join(name).with_extension("ruchy");
+    let main = as_written(main)?;
     std::fs::write(&file, format!("{written}\n{main}")).map_err(|e| e.to_string())?;
     let want = (tools.cpython)(python).map_err(|why| format!("CPython: {why}"))?;
     let want = keys(&types, want.lines());
@@ -229,6 +241,13 @@ fn a_seed_gives_the_same_programs_and_xpile_reads_them() {
         "{refused:?}"
     );
     assert!(refused.len() < 30, "{refused:?}");
+}
+
+#[test]
+fn main_calls_the_names_that_xpile_writes() {
+    let main = "def main : (Int, f64) := (match_ 1 (-2), f (-1.0 / 0.0))\n";
+    let want = "def main : (Int, f64) := (match__ 1 (-2), f (-1.0 / 0.0))\n";
+    assert_eq!(as_written(main).as_deref(), Ok(want));
 }
 
 #[test]

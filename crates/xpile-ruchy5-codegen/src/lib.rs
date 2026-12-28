@@ -4,10 +4,12 @@
 mod helpers;
 mod loops;
 mod lower;
+mod names;
 mod print;
 pub mod tree;
 
-pub use lower::{lower_expr, lower_module};
+pub use lower::lower_module;
+pub use names::name;
 pub use print::{expr, print};
 
 #[cfg(test)]
