@@ -28,6 +28,7 @@
 
 mod bound_names;
 mod dropped;
+mod reserved_names;
 pub use dropped::not_carried;
 
 use std::collections::{HashMap, HashSet};
@@ -3222,7 +3223,6 @@ impl Frontend for PythonFrontend {
         source: &str,
         profile: LoweringProfile,
     ) -> Result<Module, FrontendError> {
-        let semantics = profile.alias_semantics;
         let module_name = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -3242,6 +3242,22 @@ impl Frontend for PythonFrontend {
 
         // #2484: a name the module binds is not taken for the builtin.
         bound_names::check(&suite)?;
+
+        // #2481: a name of the source is not hidden by a made-up one.
+        let renamed = reserved_names::rename(source, &mut suite)?;
+        self.lower_suite(module_name, suite, profile)
+            .map_err(|error| renamed.in_source_terms(error))
+    }
+}
+
+impl PythonFrontend {
+    fn lower_suite(
+        &self,
+        module_name: String,
+        mut suite: ast::Suite,
+        profile: LoweringProfile,
+    ) -> Result<Module, FrontendError> {
+        let semantics = profile.alias_semantics;
 
         // PMAT-1071: EAGER generator lowering — rewrite each `def g() -> T:
         // … yield e …` (a function containing `yield`) into a list-BUILDING

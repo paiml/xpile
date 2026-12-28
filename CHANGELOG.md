@@ -9,6 +9,16 @@ meta-HIR and the trait surfaces.
 
 Work merged after the `v0.1.619` tag is cut lands here.
 
+### A Python name that starts with `__` is not hidden by a made-up one (Closes #2481)
+
+- The output makes up names such as `__chain`, `__unpack0`, `__k` and `__wasm_idx`.
+  A parameter or variable of that name was hidden by it: with a parameter
+  `__chain`, `x = y = b + 1` changed the value that `__chain` had.
+- Such a variable is now renamed in the output: `__chain` becomes `py__chain`.
+  Functions, classes, fields and imports keep their names.
+- A program that binds such a name both in a function and as a function, a class
+  or an import is refused by name.
+
 ### Shell input is read with one lexer for quotes, escapes, expansions and comments (Closes #2476, #2455)
 
 - Text that `sh` does not read as syntax is no longer split: a `;`, `|`, `)` or
