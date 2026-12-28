@@ -24,6 +24,25 @@ Work merged after the `v0.1.621` tag is cut lands here.
   `casefold`, `encode`, `format`, `format_map`, `isdecimal`, `isidentifier`,
   `isprintable`, `istitle`, `maketrans`, `rsplit` without a separator, and `translate`.
 
+### Each operand runs once, in the order of Python (Refs #2127)
+
+- Wrong with no error in `0.1.621` and before, now right on Rust and Ruchy, when an
+  operand changes a value or stops the program:
+  - It ran more than once: the argument of `xs.count(...)` and `xs.index(...)` (once
+    for each element), the text of `.isdigit()`, `.isalpha()`, `.isalnum()`,
+    `.isspace()`, `.isnumeric()`, `.isupper()`, `.islower()`, and each argument of
+    `divmod(...)`.
+  - It ran in the wrong order: `a / b` and `a % b` on floats, `pow(a, b, m)`,
+    `s.strip(chars)`, `sep.join(xs)`, `d.setdefault(k, v)`, and `xs[i] = v`, where
+    Python runs `v` first.
+- Accepted before, and then refused by rustc: `xs.pop()` in a format spec
+  (`f"{xs.pop():>5}"`), a slice, a set, a subscript of `del`, or `:=`. The list had no
+  `let mut`.
+- On `--target wasm`, an operand of a string concatenation ran three times, and the
+  key of `d.get(k, default)` and `d.pop(k, default)` twice. One that changes a value is
+  now refused by name. A default that stops the program now stops it when the key is
+  there too, as in CPython.
+
 ### WASM: a dict keeps its order after a removal (Refs #2127)
 
 - On `--target wasm`, `del d[k]` and `d.pop(k)` move the later entries down.

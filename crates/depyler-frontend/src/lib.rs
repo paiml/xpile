@@ -43,6 +43,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 use xpile_frontend::{AliasSemantics, Frontend, FrontendError, LoweringProfile};
+use xpile_meta_hir::effects::{is_plain, mark_changed_names};
 use xpile_meta_hir::{
     collect_block_idents, BinOp, Block, DictViewKind, Expr, FfiBoundary, FloatOp, Function, Item,
     ListMutateOp, ListQueryOp, Module, NumBuiltinOp, PairIterKind, Param, Radix, SetOp, SetPredOp,
@@ -3772,6 +3773,7 @@ impl PythonFrontend {
             ffi_boundaries,
         };
         scope_check::check(&module)?;
+        mark_changed_names(&mut module);
         shared_object::check(&mut module, !semantics.is_reference())?;
         int_in_float::check(&mut module)?;
         if !semantics.is_reference() {
@@ -20571,45 +20573,15 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                 // `(a // b, a % b)`. Pure desugar reusing the existing
                 // floor-div + mod ops, so it's consistent with `//`/`%` by
                 // construction (both inherit the C-PY-INT-ARITH contract).
-                // a/b are pure v0.1.0 exprs, so the double-eval is sound.
+                // Each argument runs once: one that is not a name or a literal gets
+                // a name first.
                 if fname.id.as_str() == "divmod" && call.keywords.is_empty() && call.args.len() == 2
                 {
                     let a = lower_expr_in_ctx(ctx, call.args[0].clone())?;
                     let b = lower_expr_in_ctx(ctx, call.args[1].clone())?;
-                    let (ta, tb) = (infer_type_in_ctx(ctx, &a), infer_type_in_ctx(ctx, &b));
-                    if ta == Type::I64 && tb == Type::I64 {
-                        return Ok(Expr::TupleLit(vec![
-                            Expr::BinOp {
-                                op: BinOp::FloorDiv,
-                                lhs: Box::new(a.clone()),
-                                rhs: Box::new(b.clone()),
-                            },
-                            Expr::BinOp {
-                                op: BinOp::Mod,
-                                lhs: Box::new(a),
-                                rhs: Box::new(b),
-                            },
-                        ]));
-                    }
-                    // PMAT-657: `divmod(float, float)` → `(a // b, a % b)` over the
-                    // float ops. The int path inlined a FloorDiv/Mod tuple but a
-                    // float arg fell through to an undefined free `divmod(...)`
-                    // call (E0425). `FloatOp::FloorDiv`/`Mod` already implement
-                    // CPython's float divmod (PMAT-614/591), so the tuple matches
-                    // `divmod` exactly (q = a // b, r = a % b).
-                    if ta == Type::F64 && tb == Type::F64 {
-                        return Ok(Expr::TupleLit(vec![
-                            Expr::FloatBinOp {
-                                op: FloatOp::FloorDiv,
-                                lhs: Box::new(a.clone()),
-                                rhs: Box::new(b.clone()),
-                            },
-                            Expr::FloatBinOp {
-                                op: FloatOp::Mod,
-                                lhs: Box::new(a),
-                                rhs: Box::new(b),
-                            },
-                        ]));
+                    let ty = infer_type_in_ctx(ctx, &a);
+                    if matches!(ty, Type::I64 | Type::F64) && ty == infer_type_in_ctx(ctx, &b) {
+                        return Ok(lower_divmod(a, b, ty));
                     }
                 }
                 // PMAT-502e/502h: 1-arg `min(xs)`/`max(xs)` over a numeric
@@ -23024,6 +22996,50 @@ fn build_tuple_repr(tuple_expr: Expr, elems: &[Type]) -> Result<Expr, FrontendEr
         stmts: vec![let_stmt],
         trailing_return: acc,
     })))
+}
+
+/// `divmod(a, b)` is the tuple `(a // b, a % b)`, for two ints or two floats.
+fn lower_divmod(a: Expr, b: Expr, ty: Type) -> Expr {
+    let mut stmts = Vec::new();
+    if !(is_plain(&a) && is_plain(&b)) {
+        for (name, value) in [("__xpile_dm_a", &a), ("__xpile_dm_b", &b)] {
+            stmts.push(Stmt::Let {
+                name: name.into(),
+                ty: ty.clone(),
+                value: value.clone(),
+                mutable: false,
+            });
+        }
+    }
+    let (a, b) = match stmts.is_empty() {
+        true => (a, b),
+        false => (
+            Expr::Ident("__xpile_dm_a".into()),
+            Expr::Ident("__xpile_dm_b".into()),
+        ),
+    };
+    let part = |int: BinOp, float: FloatOp| {
+        let (lhs, rhs) = (Box::new(a.clone()), Box::new(b.clone()));
+        match ty {
+            Type::F64 => Expr::FloatBinOp {
+                op: float,
+                lhs,
+                rhs,
+            },
+            _ => Expr::BinOp { op: int, lhs, rhs },
+        }
+    };
+    let both = Expr::TupleLit(vec![
+        part(BinOp::FloorDiv, FloatOp::FloorDiv),
+        part(BinOp::Mod, FloatOp::Mod),
+    ]);
+    if stmts.is_empty() {
+        return both;
+    }
+    Expr::Block(Box::new(Block {
+        stmts,
+        trailing_return: both,
+    }))
 }
 
 /// PMAT-623: build `"[" + ", ".join([repr(e) for e in xs]) + "]"` for a

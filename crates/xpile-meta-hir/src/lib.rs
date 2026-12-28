@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 mod children;
+pub mod effects;
 mod for_range;
 
 pub use children::{
