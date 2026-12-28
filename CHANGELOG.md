@@ -244,11 +244,12 @@ and no Lean toolchain, so witnesses that need one of these skip there.
 
 ### Known divergences
 
-Items 1-6 are behavioural; 7 and 8 are metric. The behavioural items were run again on
-2026-12-28. Four items of `0.1.620` are gone: `abs` and `<<` in WASM, a loop that never
+Items 1-5 and 8 are behavioural; 6 and 7 are metric. The behavioural items were run
+again on 2026-12-28. Four items of `0.1.620` are gone: `abs` and `<<` in WASM, a loop that never
 runs, lists of ints and floats, and a function as a value.
 
-**1. Ints past 64 bits.** CPython goes on; the output stops with an error.
+**1. Ints past 64 bits.** CPython goes on. Rust output stops with an error, and
+WASM output traps, also for `abs` and `<<`.
 
 **2. Set order.** Set iteration follows insertion order, not CPython's hash order.
 
@@ -262,15 +263,15 @@ shows it raw; CPython escapes it.
 **5. C integer widths.** In the C lane, an `int` parameter widens to `i64` in a `long` function
 and becomes `u32` in an `unsigned` one, where a negative argument cannot be passed.
 
-**6. Lean: recursion without a proof.** A recursive function such as `factorial` is written at exit 0, and
-Lean rejects it, because it cannot show that the function terminates.
-
-**7. Quorum totals.** Do not read a quorum total as that many contracts executed: only
+**6. Quorum totals.** Do not read a quorum total as that many contracts executed: only
 `C-COMPILE-RUST-TO-WASM` and `C-WASM-HEAP` are heavily executed. Run
 `xpile quorum` for the rows.
 
-**8. Witness floors.** Witness floors are lower bounds, not coverage. Derive them with
+**7. Witness floors.** Witness floors are lower bounds, not coverage. Derive them with
 `cargo test -p xpile --test witness_floor -- --nocapture`.
+
+**8. Lean: recursion without a proof.** A recursive function such as `factorial` is written at exit 0, and
+Lean rejects it, because it cannot show that the function terminates.
 
 ## [0.1.620] - 2026-12-28
 
