@@ -9,6 +9,20 @@ impl Ty {
     pub const F64: Ty = Ty("f64");
     pub const F32: Ty = Ty("f32");
     pub const BOOL: Ty = Ty("Bool");
+    pub const NAT: Ty = Ty("Nat");
+    pub const INTS: Ty = Ty("Vec Int ?");
+    pub const F64S: Ty = Ty("Vec f64 ?");
+    pub const BOOLS: Ty = Ty("Vec Bool ?");
+
+    /// The type of the values in a vector of this type.
+    pub fn element(self) -> Option<Ty> {
+        match self {
+            Ty::INTS => Some(Ty::INT),
+            Ty::F64S => Some(Ty::F64),
+            Ty::BOOLS => Some(Ty::BOOL),
+            _ => None,
+        }
+    }
 }
 
 /// A binary operator: its text and how tightly it binds.
@@ -43,6 +57,10 @@ pub enum Expr {
     Binary(Op, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// `xs[i]`, where `i` is a `Nat`.
+    Index(String, Box<Expr>),
+    /// `xs.len`, a `Nat`.
+    Len(String),
 }
 
 pub enum Stmt {

@@ -36,7 +36,9 @@ fn binary(op: BinOp, (left, t): (R, Ty), (right, u): (R, Ty)) -> Typed {
         GtEq => (Op::GE, true, Ty::BOOL),
         _ => return no(&op),
     };
-    if !fits || u != t {
+    let compared = matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq);
+    let counts = compared && (count(&left, t) && count(&right, u));
+    if !counts && (!fits || u != t || t.element().is_some()) {
         return Err(format!("`{op:?}` on {} and {}", t.0, u.0));
     }
     // Python orders `False` before `True`; Ruchy 5 orders numbers only.
@@ -47,6 +49,41 @@ fn binary(op: BinOp, (left, t): (R, Ty), (right, u): (R, Ty)) -> Typed {
     };
     let (l, r) = (number(left), number(right));
     Ok((R::Binary(to, l.into(), r.into()), result))
+}
+
+/// Whether `x` can stand where a `Nat` is needed.
+pub(crate) fn count(x: &R, t: Ty) -> bool {
+    t == Ty::NAT || matches!(x, R::Int(0..))
+}
+
+/// The list `e` and the type of its values.
+fn list(names: &Names, e: &Expr) -> Result<(String, Ty), String> {
+    let Expr::Ident(n) = e else {
+        return Err("a list that is not a plain name".into());
+    };
+    let element = names.get(n).and_then(|t| t.element());
+    let element = element.ok_or_else(|| format!("`{n}` is not a list"))?;
+    Ok((n.clone(), element))
+}
+
+/// `xs[i]`. A negative literal counts from the end, as in Python; both stop
+/// outside of the list.
+fn index(names: &Names, xs: &Expr, (at, t): (R, Ty)) -> Typed {
+    let (xs, element) = list(names, xs)?;
+    let from_end = match &at {
+        R::Int(k) if *k < 0 => k.checked_neg(),
+        R::Neg(k) => match **k {
+            R::Int(k) if k > 0 => Some(k),
+            _ => None,
+        },
+        _ => None,
+    };
+    let at = match from_end {
+        Some(k) => R::Binary(Op::SUB, R::Len(xs.clone()).into(), R::Int(k).into()),
+        None if count(&at, t) => at,
+        None => return Err("a calculated index: Ruchy 5 has no conversion to `Nat`".into()),
+    };
+    Ok((R::Index(xs, at.into()), element))
 }
 
 fn float(op: &FloatOp, (left, t): (R, Ty), (right, u): (R, Ty)) -> Typed {
@@ -64,7 +101,7 @@ fn float(op: &FloatOp, (left, t): (R, Ty), (right, u): (R, Ty)) -> Typed {
 
 fn unary(op: UnOp, (x, t): (R, Ty)) -> Typed {
     match op {
-        UnOp::Neg if t != Ty::BOOL => Ok((R::Neg(x.into()), t)),
+        UnOp::Neg if t == Ty::INT || t == Ty::F64 => Ok((R::Neg(x.into()), t)),
         UnOp::Not if t == Ty::BOOL => Ok((R::Not(x.into()), t)),
         _ => Err(format!("`{op:?}` on {}", t.0)),
     }
@@ -98,6 +135,11 @@ fn walk(names: &HashMap<String, Ty>, e: &Expr, depth: u8) -> Typed {
             }
             Ok((R::If(c.into(), a.into(), b.into()), t))
         }
+        Expr::Len(xs) => Ok((R::Len(list(names, xs)?.0), Ty::NAT)),
+        Expr::Index {
+            collection,
+            index: i,
+        } => index(names, collection, inner(i)?),
         _ => no(e),
     }
 }
@@ -146,8 +188,23 @@ fn ty(t: &Type) -> Result<Ty, String> {
     }
 }
 
+/// The type of a parameter. Only a parameter can be a list, and the reader refuses
+/// what changes one, so nobody can see that Ruchy 5 does not share it.
+fn param_ty(t: &Type) -> Result<Ty, String> {
+    let Type::List(of) = t else {
+        return ty(t);
+    };
+    let all = [Ty::INTS, Ty::F64S, Ty::BOOLS];
+    let of = ty(of)?;
+    let list = all.into_iter().find(|l| l.element() == Some(of));
+    list.ok_or_else(|| format!("a list of {}", of.0))
+}
+
 fn typed(names: &HashMap<String, Ty>, e: &Expr, want: Ty) -> Result<R, String> {
     let (value, got) = lower_expr(names, e)?;
+    if got == Ty::NAT && want == Ty::INT {
+        return Err("a length as a number: Ruchy 5 has no conversion from `Nat`".into());
+    }
     if got != want {
         return Err(format!("{} where {} is needed", got.0, want.0));
     }
@@ -198,7 +255,7 @@ pub(crate) fn assigned<'a>(stmts: &'a [Stmt], again: &mut HashSet<&'a str>) {
                 assigned(then_body, again);
                 assigned(else_body, again);
             }
-            Stmt::While { body, .. } => assigned(body, again),
+            Stmt::While { body, .. } | Stmt::ForEach { body, .. } => assigned(body, again),
             Stmt::ForRange { var, body, .. } => {
                 again.insert(var);
                 assigned(body, again);
@@ -313,6 +370,9 @@ impl<'a> Body<'a> {
                 out.push(S::Let(self.again.contains(n.as_str()), n.clone(), t, value));
             }
             Stmt::Assign { name: n, value } => match names.get(n) {
+                Some(t) if t.element().is_some() => {
+                    return Err(format!("the list `{n}` is assigned"));
+                }
                 Some(t) => out.push(S::Assign(n.clone(), typed(names, value, *t)?)),
                 // The reader leaves out the `let` of a name that is new in this
                 // block and in another one. Code after the block cannot read it.
@@ -344,9 +404,25 @@ impl<'a> Body<'a> {
                 body,
                 ..
             } => {
-                let range = (typed(names, start, Ty::INT)?, typed(names, stop, Ty::INT)?);
+                let range = (lower_expr(names, start)?, lower_expr(names, stop)?);
                 name(var)?;
                 self.counted(names, var, range, *step, body, depth, out)?;
+            }
+            Stmt::ForEach {
+                var,
+                iter,
+                elem_ty,
+                body,
+                over_keys: false,
+                dict_guard: None,
+                mutate_elems: false,
+            } => {
+                let (xs, element) = list(names, iter)?;
+                if ty(elem_ty)? != element {
+                    return no(elem_ty);
+                }
+                let var = name(var)?;
+                self.each(names, &var, (&xs, element), body, depth, out)?;
             }
             _ => return no(s),
         }
@@ -365,7 +441,7 @@ fn function(f: &xpile_meta_hir::Function) -> Result<Function, String> {
     assigned(&f.body.stmts, &mut again);
     let (mut names, mut params, mut body) = (HashMap::new(), Vec::new(), Vec::new());
     for p in &f.params {
-        let (n, t) = (name(&p.name)?, ty(&p.ty)?);
+        let (n, t) = (name(&p.name)?, param_ty(&p.ty)?);
         if names.insert(n.clone(), t).is_some() {
             return Err(format!("the parameter `{n}` is repeated"));
         }

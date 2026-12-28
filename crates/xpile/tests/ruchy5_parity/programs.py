@@ -296,3 +296,63 @@ def after_a_return(n: int, p: bool) -> int:
         p = True
         n = n * 7
     return n
+---
+# with FLOATS FLOATS
+def dot(xs: list[float], ys: list[float]) -> float:
+    s = 0.0
+    for i in range(len(xs)):
+        s += xs[i] * ys[i]
+    return s
+---
+# with INTS
+def total_of(xs: list[int]) -> int:
+    s = 0
+    for x in xs:
+        s += x
+    return s
+---
+# with INTS
+def ends_of(xs: list[int]) -> int:
+    return xs[0] - xs[-1] + xs[-2]
+---
+# with FLOATS INT
+def largest(xs: list[float], a: int) -> float:
+    m = xs[0]
+    for i in range(1, len(xs)):
+        if xs[i] > m:
+            m = xs[i]
+    return m if a > 0 else -m
+---
+# with INTS INTS
+def above_the_diagonal(xs: list[int], ys: list[int]) -> int:
+    s = 1
+    for i in range(len(xs)):
+        for j in range(i):
+            if j < len(ys) and i != 2:
+                s += xs[i] * ys[j]
+        for j in range(i, len(ys)):
+            s -= ys[j]
+    return s
+---
+# with BOOLS
+def all_of(ps: list[bool]) -> bool:
+    ok = len(ps) > 0
+    for p in ps:
+        ok = ok and p
+    return ok
+---
+# with INTS INTS
+def same_length(xs: list[int], ys: list[int]) -> bool:
+    if xs and 1 < len(ys):
+        return len(xs) == len(ys)
+    return not xs
+---
+# with INTS
+def last_or(xs: list[int]) -> int:
+    x = 7
+    for x in xs:
+        x += 1
+    for y in xs:
+        y = y * 2
+        x -= y
+    return x

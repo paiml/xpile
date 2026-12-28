@@ -142,6 +142,46 @@ fn refused(source: &str, what: &str) {
     }
 }
 
+/// Lists: only a parameter, only read, and no length as a number.
+#[test]
+fn a_list_outside_the_written_forms_is_refused() {
+    for (lines, what) in [
+        ("xs[0] = 1", "`Subscript`"),
+        ("zs = xs", "`List`"),
+        ("xs = ys", "the list `xs` is assigned"),
+        ("a = a[0]", "`a` is not a list"),
+        ("a = xs[a]", "a calculated index"),
+        ("a = len(xs)", "a length as a number"),
+        ("a = xs[0:1]", "`Slice`"),
+        ("b = xs == ys", "on Vec Int ?"),
+        (
+            "for i in range(-1, len(xs)):\n        pass",
+            "a length in a `range`",
+        ),
+        (
+            "for i in range(len(xs), 0, -1):\n        pass",
+            "a length in a `range`",
+        ),
+        (
+            "for i in range(len(xs)):\n        a = i",
+            "a length as a number",
+        ),
+        (
+            "for i in range(len(xs)):\n        i = 1",
+            "a length in a `range`",
+        ),
+        ("len = 3", "the name `len`"),
+    ] {
+        let head = "def f(xs: list[int], ys: list[int], a: int) -> int:";
+        refused(&format!("{head}\n    {lines}\n    return a\n"), what);
+    }
+    refused("def f(xs: list[list[int]]) -> int:\n    return 1\n", "`xs`");
+    refused(
+        "def f(xs: list[int]) -> list[int]:\n    return xs\n",
+        "the result of `f`",
+    );
+}
+
 /// Each of these was once written with a wrong value, or could be.
 #[test]
 fn what_the_reader_hides_is_refused_by_name() {
@@ -361,7 +401,8 @@ fn a_kind_of_code_that_is_not_listed_is_refused() {
         ("b = {a: a}", "Dict"),
         ("b = {a}", "Set"),
         ("b = a.real", "Attribute"),
-        ("b = a[0]", "Subscript"),
+        ("b = a[0:1]", "Slice"),
+        ("b = (a)[0][0]", "Subscript"),
         ("b = bool(*a)", "Starred"),
         ("b = a.f()", "Call"),
         ("b = ~a", "UnaryOp"),
@@ -392,7 +433,7 @@ fn a_kind_of_code_that_is_not_listed_is_refused() {
 #[test]
 fn a_loop_outside_the_written_forms_is_refused() {
     for (lines, what) in [
-        ("for i in a:\n        pass", "`for name in range(...)`"),
+        ("for i in a:\n        pass", "iterates a non-collection"),
         ("for i in abs(a):\n        pass", "`for name in range(...)`"),
         (
             "for i, j in range(a):\n        pass",

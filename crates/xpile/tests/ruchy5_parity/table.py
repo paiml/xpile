@@ -21,6 +21,9 @@ VALUES = {
     "BOOL": [False, True],
     # How often a loop runs.
     "SMALL": [-2, 0, 1, 2, 5, 9],
+    "INTS": [[], [3], [1, 2, 3], [-5, 0, MAX, 1]],
+    "FLOATS": [[], [1.5], [0.1, 0.2, -0.0], [2.0, NAN, INF, 1e308]],
+    "BOOLS": [[], [True], [False, True, True]],
 }
 
 
@@ -28,6 +31,8 @@ def any_value(kind):
     """An edge value or one of a random size; a float is also one of any bits."""
     if kind == "SMALL":
         return random.randint(-3, 12)
+    if kind.endswith("S"):
+        return [any_value(kind[:-1]) for _ in range(random.randint(0, 6))]
     way = random.randrange(4)
     if kind == "BOOL" or way == 0:
         return random.choice(VALUES[kind])
@@ -73,6 +78,8 @@ def counted(*args):
 
 
 def rust(v):
+    if isinstance(v, list):
+        return "vec![" + ", ".join(map(rust, v)) + "]"
     if isinstance(v, bool):
         return text(v)
     if isinstance(v, int):
@@ -82,6 +89,8 @@ def rust(v):
 
 
 def ruchy(v):
+    if isinstance(v, list):
+        return "[" + ", ".join(map(ruchy, v)) + "]"
     if isinstance(v, bool):
         return text(v)
     names = {"inf": "(1.0 / 0.0)", "-inf": "(-1.0 / 0.0)", "nan": "(0.0 / 0.0)"}
@@ -97,12 +106,18 @@ def text(v):
     return "nan" if v != v else struct.pack(">d", v).hex()
 
 
+def own(v):
+    if isinstance(v, list):
+        return [own(x) for x in v]
+    return Int(v) if type(v) is int else v
+
+
 def result_of(function, args, ret):
-    args = [Int(v) if type(v) is int else v for v in args]
+    args = [own(v) for v in args]
     try:
         result = function(*args)
         return text(float(result) if ret == "float" else result)
-    except ArithmeticError:
+    except (ArithmeticError, IndexError):
         return "stop"
     except Past:
         return "past"

@@ -47,6 +47,8 @@ pub fn expr(e: &Expr, min: u8) -> String {
             let (c, a, b) = (expr(c, 1), expr(a, 1), expr(b, 1));
             (format!("if {c} then {a} else {b}"), BARE)
         }
+        Expr::Index(name, i) => (format!("{name}[{}]", expr(i, BARE)), ATOM),
+        Expr::Len(name) => (format!("{name}.len"), ATOM),
     };
     if level < min {
         format!("({text})")

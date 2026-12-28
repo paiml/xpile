@@ -173,13 +173,14 @@ fn in_rust(
     for (i, calls) in &rows {
         let [text, print] = part(*i);
         let types = calls[0].types.replace("int", "i64").replace("float", "f64");
+        let types = types.replace("list[", "Vec<").replace(']', ">");
         let types: String = types.split('|').map(|t| format!("{t}, ")).collect();
         let args: String = calls
             .iter()
             .map(|c| format!("({},), ", c.rust.replace('|', ", ")))
             .collect();
         source += &format!(
-            "mod p{i} {{\n{text}\npub fn calls() {{\nlet all: &[({types})] = &[{args}];\nfor v in all.iter().copied() {{ {print} }}\n}}\n}}\n"
+            "mod p{i} {{\n{text}\npub fn calls() {{\nlet all: &[({types})] = &[{args}];\nfor v in all.iter().cloned() {{ {print} }}\n}}\n}}\n"
         );
         main += &format!("p{i}::calls();\n");
     }
@@ -200,10 +201,17 @@ fn in_rust(
     answers.collect()
 }
 
-fn arguments(c: &Call) -> String {
-    let count = c.types.split('|').count();
-    let all: Vec<String> = (0..count).map(|k| format!("v.{k}")).collect();
-    all.join(", ")
+/// The arguments of one call; `list` gives the text for a list.
+fn arguments(c: &Call, list: fn(String) -> String) -> String {
+    let each = c.types.split('|').enumerate().map(|(k, t)| {
+        let v = format!("v.{k}");
+        if t.starts_with("list[") {
+            list(v)
+        } else {
+            v
+        }
+    });
+    each.collect::<Vec<_>>().join(", ")
 }
 
 impl Lanes {
@@ -218,7 +226,7 @@ impl Lanes {
             let print = format!(
                 "match std::panic::catch_unwind(|| {}({})) {{ Ok(v) => println!(\"{{v:?}}\"), Err(_) => println!(\"{STOP}\") }}",
                 c.function,
-                arguments(c)
+                arguments(c, |v| v)
             );
             [self.rust[i].clone(), print]
         })
@@ -239,7 +247,7 @@ impl Lanes {
                     Err(Fault::Internal(e)) => panic!(\"{{e}}\"),
                     Err(_) => println!(\"{STOP}\"),
                 }}",
-                arguments(self.first(i))
+                arguments(self.first(i), |v| format!("std::rc::Rc::new({v})"))
             );
             [text.clone(), print]
         })
@@ -405,6 +413,40 @@ fn planted_faults_are_differences() {
     // Swapped operands.
     wrong("Rust", "minus", "(a).checked_sub(b)", "(b).checked_sub(a)");
     wrong("Ruchy", "minus", "a - b", "b - a");
+}
+
+/// `pairs.txt` holds Python and, after `===`, Ruchy written by hand. Ruchy's one
+/// typed form of both is the same text; a changed Ruchy text has another.
+#[test]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
+fn each_pair_has_one_typed_form() {
+    let (ruchy, dir) = (ruchy5(), scratch("ruchy5-pairs"));
+    let form = |name: String, text: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).expect("write Ruchy");
+        run(Command::new(&ruchy).arg("ir").arg(&file))
+    };
+    let pairs = std::fs::read_to_string(data("pairs.txt")).expect("pairs");
+    let pairs: Vec<&str> = pairs.split("---\n").collect();
+    assert!(pairs.len() >= 6, "pairs.txt holds {} pairs", pairs.len());
+    for (i, pair) in pairs.iter().enumerate() {
+        let (python, hand) = pair.split_once("===\n").expect("a pair");
+        let file = dir.join(format!("p{i}.py"));
+        std::fs::write(&file, python).expect("write Python");
+        let mut xpile = Command::new(env!("CARGO_BIN_EXE_xpile"));
+        let written = run(xpile.args(["transpile", "--target", "ruchy5"]).arg(&file));
+        let hand_form = form(format!("hand{i}.ruchy"), hand);
+        assert_eq!(
+            form(format!("p{i}.ruchy"), &written),
+            hand_form,
+            "{written}"
+        );
+        let changed = hand.replacen(" < ", " <= ", 1).replacen(" + ", " - ", 1);
+        let changed = changed.replacen(" > ", " >= ", 1);
+        assert_ne!(changed, hand, "pair {i} has nothing to change");
+        assert_ne!(form(format!("changed{i}.ruchy"), &changed), hand_form);
+    }
+    println!("pairs with one form: {}", pairs.len());
 }
 
 #[test]

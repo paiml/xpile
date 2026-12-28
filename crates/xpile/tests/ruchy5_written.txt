@@ -9,9 +9,11 @@ fixtures/chained_assign_scalar.py
 fixtures/early_return.py
 fixtures/fresh_parity_annotated.py
 fixtures/int_min_literal.py
+fixtures/list_first.py
 fixtures/multi_branch.py
 fixtures/neg_float.py
 fixtures/neg_float_var.py
+fixtures/neg_index.py
 fixtures/not_bool_var.py
 fixtures/ols_model.py
 fixtures/ptx_kernel.py
