@@ -95,7 +95,7 @@ pub fn lower_expr(names: &HashMap<String, Ty>, e: &Expr) -> Result<(R, Ty), Stri
     walk(names, e, 0)
 }
 
-// ruchy 5.20.0: its keywords, `main` and its built-in names without a dot.
+// ruchy 5.21.0: its keywords, `main` and its built-in names without a dot.
 const TAKEN: &str = "\
 def total tool type let mut if then else match fun for in while do requires ensures \
 true false secret declassify main \
@@ -112,6 +112,7 @@ fft2 fft3 ifft3 fft_batched dft philox threefry threefry_f64 tensor reshape eins
 batch_matmul outer trace csr sparse_identity sparse_dense spmm spgemm masked \
 observed_counts filter_columns column_means sparse_column_means knn_graph read_file \
 secret_file secret_env write_file print tool \
+fma_f32 wrapping_add wrapping_sub wrapping_mul \
 ";
 
 fn name(n: &str) -> Result<String, String> {

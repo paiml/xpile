@@ -59,7 +59,7 @@ pub fn ruchy5() -> PathBuf {
     let out = Command::new(&path).arg("--version").output();
     let version = out.expect("XPILE_RUCHY5 does not run").stdout;
     let version = String::from_utf8_lossy(&version);
-    assert_eq!(version.trim(), "ruchy 5.20.0", "wrong XPILE_RUCHY5");
+    assert_eq!(version.trim(), "ruchy 5.21.0", "wrong XPILE_RUCHY5");
     path.into()
 }
 

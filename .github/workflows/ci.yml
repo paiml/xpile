@@ -238,6 +238,17 @@ jobs:
       - name: cargo test --workspace
         run: cargo test --workspace
 
+      # The tests that need Ruchy 5 are `#[ignore]`d, so that `cargo test` passes
+      # without it. `ruchy5_parity` compares CPython, xpile's Rust and xpile's
+      # Ruchy on edge values, and reds when this step or the pin goes away.
+      - name: Install Ruchy 5 for the parity tests (GH-2494)
+        run: cargo install ruchy --locked --version 5.21.0
+
+      - name: Ruchy 5 gives what CPython and xpile's Rust give
+        run: |
+          XPILE_RUCHY5="$(command -v ruchy)" cargo test -p xpile --test ruchy5_parity --test ruchy5_accept --test ruchy5_self_check -- --ignored
+          XPILE_RUCHY5="$(command -v ruchy)" cargo test -p xpile-ruchy5-codegen -- --ignored
+
   # ── Optional check: kani (Symbolic stratum / XPILE-QUORUM-003)
   # Runs `cargo kani` against every harness in contracts/kani/ via
   # the `crates/xpile/tests/kani_verify.rs` gate (which materialises

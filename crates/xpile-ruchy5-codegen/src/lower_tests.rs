@@ -65,7 +65,7 @@ fn what_is_outside_is_refused_by_name() {
 }
 
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn ruchy_computes_what_cpython_computes() {
     let functions = cases().into_iter().enumerate().map(|(k, (e, _))| {
         let (value, ret) = lower(&e).unwrap();

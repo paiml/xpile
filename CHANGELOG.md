@@ -21,6 +21,16 @@ Work merged after the `v0.1.620` tag is cut lands here.
   `break`, growing lists, negative indexes, overflow, NaN and division by zero.
 - A test reads the page and runs every row. The writer itself is unchanged.
 
+### One answer from CPython, xpile's Rust and Ruchy 5 (Refs #2494)
+
+- `ruchy5_parity` runs 34 programs on edge values, 3,230 calls, under CPython, as
+  xpile's Rust, in Ruchy's interpreter and as the Rust that Ruchy compiles to.
+  Answers are equal by bits, or the call is in `known.txt`, which is exact in both
+  directions. Its 24 calls are all steps that leave 64 bits.
+- A planted wrong rounding, dropped overflow check or swapped operand turns it red.
+- `workspace-test` installs Ruchy 5.21.0 (was 5.20.0, by hand) and runs this and
+  the other tests that need it. Its new words are refused as names.
+
 ## [0.1.620] - 2026-12-28
 
 This release publishes 32 crates. `xpile-ruchy5-codegen` is new on crates.io.

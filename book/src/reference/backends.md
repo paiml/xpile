@@ -231,7 +231,9 @@ Ruchy 5, or is `bool`, `round`, `int` or `float`. `xpile program comply` refuses
 written `3.0`. An integer result outside 64 bits stops the written program; CPython goes on.
 
 `crates/xpile/tests/ruchy5_written.txt` lists the samples written, and a test holds it exact.
-`ruchy` 5.20.0 accepts each (`ruchy check`); **no CI job runs** that `#[ignore]`d test.
+`ruchy` 5.21.0 accepts each (`ruchy check`). `crates/xpile/tests/ruchy5_parity/` runs programs on edge values under
+CPython, as xpile's Rust, and as Ruchy 5 both interpreted and compiled; `known.txt` there lists each difference.
+CI runs both on every pull request, in `workspace-test`.
 
 ## Error handling
 

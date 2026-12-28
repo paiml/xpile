@@ -188,7 +188,7 @@ fn setting(name: &str, default: u64) -> u64 {
 }
 
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn written_programs_give_what_cpython_gives() {
     let seed = setting("XPILE_SELF_CHECK_SEED", 1);
     let all = programs(seed, setting("XPILE_SELF_CHECK_PROGRAMS", 1000) as usize);
@@ -204,7 +204,7 @@ fn written_programs_give_what_cpython_gives() {
 
 /// The kept cases: each was a difference once, or stands for one kind.
 #[test]
-#[ignore = "NOT MEASURED: needs ruchy 5.20.0 in XPILE_RUCHY5"]
+#[ignore = "NOT MEASURED: needs ruchy 5.21.0 in XPILE_RUCHY5"]
 fn kept_cases_give_what_cpython_gives() {
     let dir = ruchy5_support::scratch("ruchy5-self-check-cases");
     let kept = Path::new(ruchy5_support::TESTS).join("ruchy5_self_check/cases");
