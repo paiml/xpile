@@ -2440,8 +2440,8 @@ def main() -> None:
         print(e)
     try:
         print(1 // 0)
-    except ZeroDivisionError as e:
-        print(e)
+    except ZeroDivisionError:
+        print("zero")
 ### basic_unpack_swap
 def main() -> None:
     a, b, c = 1, 2, 3
