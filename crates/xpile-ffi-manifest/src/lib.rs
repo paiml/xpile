@@ -416,9 +416,15 @@ impl FfiManifest {
 
         std::fs::create_dir_all(out_dir.join("src"))?;
         std::fs::create_dir_all(out_dir.join("csrc"))?;
+        // A Python dict or set is an `indexmap` type in the output.
+        let deps = if rust_src.contains("indexmap::") {
+            "indexmap = \"2\"\n"
+        } else {
+            ""
+        };
         std::fs::write(
             out_dir.join("Cargo.toml"),
-            "[package]\nname = \"xpile-hybrid-artifact\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[dependencies]\n",
+            format!("[package]\nname = \"xpile-hybrid-artifact\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[dependencies]\n{deps}"),
         )?;
         std::fs::write(out_dir.join("build.rs"), HYBRID_BUILD_RS)?;
         for (name, content) in c_sources {

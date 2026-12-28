@@ -29,6 +29,7 @@
 mod bound_names;
 mod comp_names;
 mod dropped;
+mod int_in_float;
 mod loop_else;
 mod reserved_names;
 mod scope_check;
@@ -3722,13 +3723,14 @@ impl PythonFrontend {
             reject_same_name_nested_loops(&items)?;
         }
 
-        let module = Module {
+        let mut module = Module {
             name: module_name,
             source_lang: SourceLang::Python,
             items,
             ffi_boundaries,
         };
         scope_check::check(&module)?;
+        int_in_float::check(&mut module)?;
         Ok(module)
     }
 }
@@ -17096,7 +17098,7 @@ fn lower_value_expecting(
     // `5`, not `5.0`); that stays a clean reject.
     if matches!(expected, Type::F64) {
         if let Some(n) = extract_int_literal(value) {
-            return Ok(Expr::LitFloat(n as f64));
+            return Ok(int_in_float::literal(n));
         }
     }
     // PMAT-753 (HUNT-V15 ONF-1): a value in a position expecting `Optional[T]`
@@ -17622,9 +17624,7 @@ fn lower_ann_assign(ctx: &mut LoweringCtx, aa: ast::StmtAnnAssign) -> Result<Stm
     //
     // NOTE `xs: list[float] = [i for i in range(3)]` REFUSES rather than
     // coercing. CPython prints `1`, not `1.0` (a `float` annotation is
-    // non-enforcing — the same PMAT-906 fact the scalar path above encodes),
-    // and the int→float container policy is an OPEN owner decision. A refusal
-    // is the reversible disposition; a coercion would pre-empt that decision.
+    // non-enforcing — the same PMAT-906 fact the scalar path above encodes).
     if matches!(
         value_expr.as_ref(),
         ast::Expr::ListComp(_) | ast::Expr::SetComp(_) | ast::Expr::DictComp(_)
@@ -20363,7 +20363,9 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                             to_float: fname.id.as_str() == "float",
                             from_str: matches!(vty, Type::Str),
                             // PMAT-586: `int(float_x)` guards a non-finite source.
-                            from_float: matches!(vty, Type::F64),
+                            // For `float(x)` it says that the program asked for it.
+                            from_float: matches!(vty, Type::F64)
+                                || fname.id.as_str() == "float" && matches!(vty, Type::I64),
                         });
                     }
                     // PMAT-535: `int(b)` / `float(b)` over a `bool` — Python
@@ -20382,7 +20384,7 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                                 value: Box::new(as_int),
                                 to_float: true,
                                 from_str: false,
-                                from_float: false,
+                                from_float: true,
                             }
                         } else {
                             as_int
@@ -23552,7 +23554,7 @@ fn apply_nonempty_format_spec(
                 value: Box::new(value),
                 to_float: true,
                 from_str: false,
-                from_float: false,
+                from_float: true,
             },
             Type::F64,
         )

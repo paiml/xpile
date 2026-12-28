@@ -44,7 +44,7 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
 
-- `exit0_compiles` runs 203 small programs. Each is refused, or compiles and does
+- `exit0_compiles` runs 222 small programs. Each is refused, or compiles and does
   what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
   rejects; now none does.
 - Fixed: a name bound in a loop, its `else` or a dict-valued local is there after
@@ -58,8 +58,13 @@ Work merged after the `v0.1.620` tag is cut lands here.
   name. In WASM, `y = 5; t = {x + y for x in a for y in b}` changed `y`.
 - Two more silent wrong answers are gone. After a loop that never ran, its names hold no
   default: reading one raises `UnboundLocalError`. `"a" + 1` is refused; it gave `a1`.
-- Three programs still print `1.0` where CPython prints `1`: Python keeps an int in
-  a place typed `float`. The test lists them.
+- A program that can print an int from a place typed `float` is refused, as the owner
+  decided. After `def f(x: float)`, `print(f(3) * 2)` shows `6` in CPython; the output
+  showed `6.0`. The message names the int. A program that never makes text of such an
+  int still runs, and so does one where it meets a float first: `x * 0.5`.
+- `xpile hybrid --verify` builds a program that uses a dict or a set. Its `Cargo.toml`
+  did not have `indexmap`.
+- Known: `print(sum(xs))` of an empty `list[float]` shows `0.0`; CPython shows `0`.
 
 ### WASM: `1 << 63` and `abs` of the smallest int trap (Refs #2126)
 

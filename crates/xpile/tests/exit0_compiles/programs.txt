@@ -1089,3 +1089,122 @@ def main() -> None:
         print(g[((4, 3, 2, 1), "k")])
     except KeyError as e:
         print(e)
+### int_args_that_are_floats_later
+def half(x: float) -> float:
+    return x * 0.5
+def lerp(a: float, b: float, t: float) -> float:
+    return a + (b - a) * t
+def main() -> None:
+    print(half(3), lerp(0, 10, 0.5))
+### ints_in_a_float_list_mean
+def mean(xs: list[float]) -> float:
+    t = 0.0
+    for x in xs:
+        t += x
+    return t / len(xs) if xs else 0.0
+def main() -> None:
+    ws: list[float] = [1, 2, 3]
+    print(mean(ws))
+### floats_on_request
+def main() -> None:
+    xs = list(map(float, [1, 2]))
+    print(xs, float(3), float(True))
+    print([float(i) for i in range(3)])
+### int_args_compared
+def clamp(x: float, lo: float, hi: float) -> float:
+    return max(lo, min(x, hi))
+def main() -> None:
+    print(clamp(5.5, 0.0, 1.0) > 0, int(clamp(5.5, 0, 1)))
+### int_in_float_dict_not_shown
+def main() -> None:
+    d = {"a": 1.5}
+    d["b"] = 2
+    for k in d:
+        print(k)
+    for k, v in d.items():
+        print(k, v > 1)
+    print(len(d))
+### int_result_compared
+def safe(x: float, y: float) -> float:
+    if y == 0:
+        return 0
+    return x / y
+def main() -> None:
+    print(safe(1.0, 2.0) == 0.5, safe(1.0, 0.0) == 0)
+### float_times_int_square
+import math
+def area(r: float) -> float:
+    return math.pi * r ** 2
+def main() -> None:
+    print(area(2), math.sqrt(4))
+### int_through_two_calls
+def f(x: float) -> float:
+    return g(x)
+def g(y: float) -> float:
+    return abs(y) + 1
+def main() -> None:
+    print(str(f(3)))
+### int_in_float_attribute
+class A:
+    def __init__(self, x: float) -> None:
+        self.x = x
+    def get(self) -> float:
+        return self.x
+def main() -> None:
+    a = A(3)
+    print(a.get())
+### sum_and_max_of_ints
+def main() -> None:
+    xs: list[float] = [1, 2]
+    print(sum(xs), max(xs))
+### joined_ints
+def main() -> None:
+    xs: list[float] = [1, 2]
+    print(", ".join([str(x) for x in xs]))
+### int_result_in_f_string
+def pick(p: bool) -> float:
+    r = 2.5
+    if p:
+        return 1
+    return r
+def main() -> None:
+    a, b = pick(True), 3
+    print(f"v={a}")
+### sorted_and_doubled_ints
+def main() -> None:
+    xs: list[float] = [3, 1.5]
+    ys = sorted(xs)
+    ys2 = [y * 2 for y in ys if y > 1]
+    print(ys2)
+### float_default_int
+def f(x: float = 1) -> float:
+    return x
+def main() -> None:
+    print(f())
+### dict_get_int_default
+def main() -> None:
+    d = {"a": 1.5}
+    print(d.get("b", 0))
+### list_item_int
+def main() -> None:
+    xs = [1.5]
+    xs[0] = 2
+    print(xs)
+### field_set_int
+from dataclasses import dataclass
+@dataclass
+class P:
+    x: float
+def main() -> None:
+    p = P(1.5)
+    p.x = 2
+    print(p.x)
+### int_arg_printed
+def f(x: float) -> float:
+    return x * 2
+def main() -> None:
+    print(f(3))
+### sum_of_no_floats
+def main() -> None:
+    xs: list[float] = []
+    print(sum(xs))
