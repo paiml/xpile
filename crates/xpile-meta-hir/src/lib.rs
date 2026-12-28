@@ -3323,6 +3323,11 @@ pub enum FloatOp {
     Sub,
     Mul,
     Div,
+    /// Python `a / b` over two ints: the quotient, rounded once. Both operands
+    /// are int-to-float [`Expr::NumCast`]s; dividing what those casts give would
+    /// round up to three times, which differs from CPython above 2^53. See
+    /// [`exact_as_f64`].
+    TrueDiv,
     /// Python `a // b` over floats → `(a / b).floor()`.
     FloorDiv,
     /// Python `a % b` over floats → `a - b * (a / b).floor()`
@@ -3338,6 +3343,21 @@ pub enum FloatOp {
     /// PMAT-502en: `math.log(x, base)` (2-arg log) → `(x).log(base)` (both
     /// f64). Not infix. (1-arg `math.log` is natural log — `NumBuiltinOp::Ln`.)
     Log,
+}
+
+/// Whether the int `e` is known to have a value that `f64` holds exactly, so that
+/// a [`FloatOp::TrueDiv`] of two such operands is a plain division.
+pub fn exact_as_f64(e: &Expr) -> bool {
+    match e {
+        Expr::NumCast {
+            value,
+            to_float: true,
+            ..
+        } => exact_as_f64(value),
+        Expr::LitInt(v) => v.unsigned_abs() <= 1 << 53,
+        Expr::Len(_) => true,
+        _ => false,
+    }
 }
 
 /// PMAT-498 (Tranche 2): scalar numeric builtins carried by

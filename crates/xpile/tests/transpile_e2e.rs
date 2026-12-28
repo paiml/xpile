@@ -5196,10 +5196,10 @@ fn main() {
 fn true_division() {
     let rust = xpile_transpile_to_rust("true_division.py");
     // PMAT-581: true division guards the zero divisor (Python raises
-    // ZeroDivisionError for `1/0`); the divisor binds to `__fz`.
+    // ZeroDivisionError for `1/0`); a float divisor binds to `__fz`.
     assert!(
-        rust.contains("(((a) as f64)) / __fz"),
-        "int/int true division:\n{rust}"
+        rust.contains("let __ta: i64 = a; let __tb: i64 = b;"),
+        "int/int true division keeps both ints, to round once:\n{rust}"
     );
     assert!(
         rust.contains("let __fz: f64 = ((2i64) as f64)"),
@@ -5212,6 +5212,8 @@ fn main() {
     assert!((div(6, 3) - 2.0).abs() < 1e-9);
     assert!((avg(3, 4) - 3.5).abs() < 1e-9);
     assert!((half(5.0) - 2.5).abs() < 1e-9);
+    // Above 2^53, where converting `a` first gives 3002399751580330.5.
+    assert_eq!(div(9007199254740993, 3), 3002399751580331.0);
 }
 "#;
     assert_rustc_runs("true_division", &rust, driver);

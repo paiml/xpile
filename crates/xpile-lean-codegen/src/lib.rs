@@ -1571,16 +1571,17 @@ fn emit_expr(out: &mut String, e: &Expr) -> Result<(), LeanCodegenError> {
                         .to_string(),
                 ));
             }
-            FloatOp::Add | FloatOp::Sub | FloatOp::Mul | FloatOp::Div => {
+            // `TrueDiv` ends in a refusal: its operands are casts, which are refused.
+            FloatOp::Add | FloatOp::Sub | FloatOp::Mul | FloatOp::Div | FloatOp::TrueDiv => {
                 // PMAT-1394: only `Div` divides; the other three are total.
-                if matches!(op, FloatOp::Div) {
+                if matches!(op, FloatOp::Div | FloatOp::TrueDiv) {
                     reject_zero_divisor(rhs, "/", "a / 0.0` is `inf")?;
                 }
                 let sym = match op {
                     FloatOp::Add => "+",
                     FloatOp::Sub => "-",
                     FloatOp::Mul => "*",
-                    FloatOp::Div => "/",
+                    FloatOp::Div | FloatOp::TrueDiv => "/",
                     FloatOp::FloorDiv
                     | FloatOp::Mod
                     | FloatOp::Pow

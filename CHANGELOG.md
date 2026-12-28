@@ -32,6 +32,16 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - `workspace-test` installs Ruchy 5.21.0 (was 5.20.0, by hand) and runs this and
   the other tests that need it. Its new words are refused as names.
 
+### `a / b` of two ints is rounded once, as in CPython (Refs #2494)
+
+- Rust and Ruchy output converted both ints to `f64` and then divided, which rounds
+  up to three times above 2^53: `9007199254740993 / 3` gave `3002399751580330.5`,
+  where CPython gives `3002399751580331.0`. The quotient is now rounded once.
+- `int_true_division` compares over 36,000 pairs with CPython by bits, edge values
+  and random ones, prints the seed, and requires that the old text fails on some.
+- `float(a) / float(b)` still rounds each operand first, as CPython does. For a
+  zero divisor it now says "float division by zero", also as CPython does.
+
 ## [0.1.620] - 2026-12-28
 
 This release publishes 32 crates. `xpile-ruchy5-codegen` is new on crates.io.
