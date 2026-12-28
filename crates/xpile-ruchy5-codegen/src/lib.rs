@@ -9,6 +9,7 @@ mod print;
 pub mod tree;
 
 pub use lower::lower_module;
+pub use names::name;
 pub use print::{expr, print};
 
 #[cfg(test)]

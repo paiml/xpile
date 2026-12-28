@@ -29,7 +29,7 @@ fn taken(n: &str) -> bool {
 /// `n` as Ruchy 5 can take it. A taken name gets a `_` after it, and one that does
 /// not start with a small letter gets `v_` before it. So that no two names become
 /// one, `total_` and `v_N` get another `_` or `v_` too.
-pub(crate) fn name(n: &str) -> Result<String, String> {
+pub fn name(n: &str) -> Result<String, String> {
     if n.is_empty() || !n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(format!("the name `{n}` cannot be used"));
     }
