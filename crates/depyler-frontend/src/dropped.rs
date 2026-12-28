@@ -18,7 +18,8 @@ fn no(x: &impl std::fmt::Debug) -> Option<String> {
 
 /// The reader's own variables start with `__`; Python reads fullwidth letters as ASCII.
 fn name(n: &str) -> Option<String> {
-    let taken = !n.is_ascii() || n.starts_with("__") || CALLS.contains(&n) || TYPES.contains(&n);
+    let known = CALLS.contains(&n) || TYPES.contains(&n) || n == "range";
+    let taken = !n.is_ascii() || n.starts_with("__") || known;
     taken.then(|| format!("the name `{n}`, which the reader can take for another,"))
 }
 
@@ -79,6 +80,31 @@ impl Bound {
         }
     }
 
+    /// A loop over `range(...)`. It may run no pass, so what it binds has no
+    /// certain value after it.
+    fn counted(&self, l: &ast::StmtFor) -> Option<String> {
+        let (E::Name(var), E::Call(c)) = (&*l.target, &*l.iter) else {
+            return Some("a `for` that is not `for name in range(...)`".into());
+        };
+        let plain = matches!(&*c.func, E::Name(f) if f.id.as_str() == "range");
+        if !plain || !c.keywords.is_empty() {
+            return Some("a `for` that is not `for name in range(...)`".into());
+        }
+        let bounds = c.args.iter().find_map(|e| self.expr(e));
+        bounds
+            .or_else(|| name(&var.id))
+            .or_else(|| self.looped(Some(&var.id), &l.body, &l.orelse))
+    }
+
+    fn looped(&self, var: Option<&str>, body: &[S], orelse: &[S]) -> Option<String> {
+        if !orelse.is_empty() {
+            return Some("the `else` of a loop".into());
+        }
+        let mut inner = self.clone();
+        inner.0.extend(var.map(str::to_string));
+        inner.block(body).err()
+    }
+
     /// Checks `body`, and returns the names with a value after it.
     fn block(&self, body: &[S]) -> Result<Bound, String> {
         let mut inner = self.clone();
@@ -120,6 +146,11 @@ impl Bound {
                 };
                 None
             }
+            S::While(w) => {
+                let test = self.expr(&w.test);
+                test.or_else(|| self.looped(None, &w.body, &w.orelse))
+            }
+            S::For(l) => self.counted(l),
             _ => no(s),
         }
     }

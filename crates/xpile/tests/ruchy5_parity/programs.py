@@ -198,3 +198,101 @@ def one_of(x: float, y: float, p: bool) -> float:
 # with INT INT
 def only_the_branch_that_runs(a: int, b: int) -> int:
     return a - b if a > 0 and b > 0 else (a + b if a < 0 and b > 0 else 3)
+---
+# with SMALL
+def sum_below(n: int) -> int:
+    s = 0
+    for i in range(n):
+        s += i * i
+    return s
+---
+# with SMALL SMALL INT
+def between(a: int, b: int, c: int) -> int:
+    for i in range(a, b):
+        c = c + i
+    return c
+---
+# with INT
+def edge(a: int) -> int:
+    n = 0
+    for i in range(a, a):
+        n += 1
+    for i in range(9223372036854775804, 9223372036854775807):
+        n += 1 if i > a else 10
+    return n
+---
+# with SMALL SMALL
+def down(a: int, b: int) -> int:
+    s = 1
+    for i in range(b, a, -1):
+        s = s * 3 - i
+        b = 0
+    return s + b
+---
+# with SMALL SMALL
+def after(a: int, b: int) -> int:
+    i = 42
+    for i in range(a, b):
+        pass
+    return i
+---
+# with SMALL SMALL
+def bound_once(a: int, b: int) -> int:
+    s = 0
+    for i in range(b):
+        for j in range(i):
+            if j > 2:
+                s += j + i
+            else:
+                t = j * a
+                s -= t
+        b -= 1
+    for i in range(b):
+        t = i + a
+        s += t
+    return s - b
+---
+# with SMALL
+def own_variable(n: int) -> int:
+    s = 0
+    for i in range(n):
+        i = i * 10
+        for i in range(i, i + 2):
+            s += i
+        s = s * 2 + i
+    return s
+---
+# with SMALL SMALL
+def climb(a: int, b: int) -> int:
+    n = 0
+    while a < b:
+        a = a + 2
+        n += 1
+        if n > 3 and a - n > 3:
+            a += 1
+    return n * 100 + a
+---
+# with SMALL FLOAT
+def power(n: int, x: float) -> float:
+    y = 1.0
+    while n > 0:
+        y = y * x
+        n -= 1
+    return y
+---
+# with INT SMALL
+def doubled(a: int, n: int) -> int:
+    for _ in range(n):
+        a = a + a
+    return a
+---
+# with SMALL BOOL
+def after_a_return(n: int, p: bool) -> int:
+    if p:
+        for k in range(n):
+            n += k
+        return n
+    while not p:
+        p = True
+        n = n * 7
+    return n

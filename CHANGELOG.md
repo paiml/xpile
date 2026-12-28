@@ -42,6 +42,14 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - `float(a) / float(b)` still rounds each operand first, as CPython does. For a
   zero divisor it now says "float division by zero", also as CPython does.
 
+### `--target ruchy5` writes `while` and `for i in range(...)` (Refs #2494)
+
+- `for i in range(a, b)` is written `for i in a..b do`. When the program reads or
+  changes `i` outside of that, a made-up name counts and `i` is assigned in each
+  pass. The step -1 becomes a `while`.
+- Refused by name: any other step, `break`, `continue`, a `return` in a loop, the
+  `else` of a loop, and a name that has no value when the loop runs no pass.
+
 ### `--target ruchy5` writes `if` (Refs #2494)
 
 - `if`, `elif`, `else`, an early `return` and `x if p else y`. Ruchy 5 has no

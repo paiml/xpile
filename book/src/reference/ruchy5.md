@@ -41,6 +41,10 @@ random ones, and any difference that is not on this list turns it red:
 | `(a: int, b: int) -> int` | `if a > b:`<br>`    a = b`<br>`return a` | `let mut a : Int := a`<br>`if a > b then`<br>`  a := b`<br>`a` | A test that is a number is compared with 0. |
 | `(a: int, b: int) -> int` | `if a > b:`<br>`    return 1`<br>`elif a == b:`<br>`    b += 1`<br>`return b` | `let mut b : Int := b`<br>`if a > b then`<br>`  1`<br>`else`<br>`  if a == b then`<br>`    b := b + 1`<br>`  b` | **Early `return`:** Ruchy has none. The rest of the function becomes the `else` block. |
 | `(a: int, b: int) -> int` | `return a if a < b else b` | `if a < b then a else b` | Both values have one type. Only one is computed. |
+| `(a: int, b: int) -> int` | `while a < b:`<br>`    a += 1`<br>`return a` | `let mut a : Int := a`<br>`while a < b do`<br>`  a := a + 1`<br>`a` | |
+| `(n: int) -> int` | `s = 0`<br>`for i in range(n):`<br>`    s += i`<br>`return s` | `let mut s : Int := 0`<br>`for i in 0..n do`<br>`  s := s + i`<br>`s` | The bounds are read once, in both. |
+| `(n: int) -> int` | `i = 7`<br>`for i in range(n):`<br>`    pass`<br>`return i` | `let mut i : Int := 7`<br>`for __for0 in 0..n do`<br>`  i := __for0`<br>`i` | **The variable after the loop:** Python keeps it, so it is assigned in each pass. The same when the body changes it. |
+| `(n: int) -> int` | `s = 0`<br>`for i in range(n, 0, -1):`<br>`    s = i - s`<br>`return s` | `let mut s : Int := 0`<br>`let mut __for0 : Int := n`<br>`let __for1 : Int := 0`<br>`while __for0 > __for1 do`<br>`  let i : Int := __for0`<br>`  s := i - s`<br>`  __for0 := __for0 - 1`<br>`s` | Ruchy counts up only. |
 
 ## Refused now, planned
 
@@ -49,8 +53,6 @@ change that writes the form.
 
 | Signature | Python | Ruchy 5 | Notes |
 |---|---|---|---|
-| `(a: int, b: int) -> int` | `while a < b:`<br>`    a += 1`<br>`return a` | refused: `While` | `while a < b do`. |
-| `(a: int, b: int) -> int` | `for i in range(b):`<br>`    a += i`<br>`return a` | refused: `For` | `for i in 0..b do`. A step other than 1 becomes a `while`. |
 | `(xs: list[int]) -> int` | `return xs[0]` | refused: `xs` in function `f`, which is not typed | A list that is only read is a `Vec Int ?`. Its length is `xs.len`. |
 | `(xs: list[int]) -> int` | `return xs[-1]` | refused: `xs` in function `f`, which is not typed | **Negative index:** a literal one becomes `xs[xs.len - 1]`, which stops for an empty list. |
 | `(a: int, b: int) -> int` | `return a // b` | refused: `FloorDiv` | Python rounds down, Ruchy toward zero, so a small function corrects the result. **Division by zero** stops in both. |
@@ -70,7 +72,11 @@ change that writes the form.
 |---|---|---|---|
 | `(a: int, b: int) -> int` | `if a > 0:`<br>`    if b > 0:`<br>`        return 1`<br>`    a = 3`<br>`return a` | refused: code after an `if` with a `return` in an inner `if` | The rest of the function would be written twice. |
 | `(a: int, b: int) -> int` | `if a > 0:`<br>`    c = 1`<br>`return c` | refused: `c` is first bound inside an `if` | Python may stop here with no value for `c`. |
-| `(a: int) -> int` | `while a < 9:`<br>`    break`<br>`return a` | refused: `While` | **`break`:** Ruchy has none, and a flag in each test would hide the loop from its prover. |
+| `(n: int) -> int` | `s = 0`<br>`for i in range(0, n, 5):`<br>`    s += i`<br>`return s` | refused: a `range` with the step 5 | The counter could pass 2^63 where Python just ends the loop. |
+| `(n: int) -> int` | `for i in range(n):`<br>`    return i`<br>`return 0` | refused: `Return` | **`return` in a loop:** as for `break`. |
+| `(n: int) -> int` | `s = 0`<br>`for i in range(n):`<br>`    s = i`<br>`return i` | refused: `i`, which may have no value here | Python stops here when the loop runs no pass. |
+| `(a: int) -> int` | `while a < 9:`<br>`    continue`<br>`return a` | refused: `Continue` | |
+| `(a: int) -> int` | `while a < 9:`<br>`    break`<br>`return a` | refused: `Break` | **`break`:** Ruchy has none, and a flag in each test would hide the loop from its prover. |
 | `(xs: list[int], a: int) -> int` | `xs.append(a)`<br>`return a` | refused: `xs` in function `f`, which is not typed | **A growing list:** a Ruchy vector keeps its length, and Python shows the change to the caller. |
 | `(xs: list[int], a: int) -> int` | `return xs[a + 1]` | refused: `xs` in function `f`, which is not typed | **A calculated index:** Ruchy has no conversion from `Int` to `Nat`. |
 | `(xs: list[float]) -> float` | `return sum(xs)` | refused: `xs` in function `f`, which is not typed | Python's `sum` of floats compensates its rounding (since 3.12); Ruchy's `sum` does not. Never one for the other. |
