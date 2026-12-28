@@ -19,11 +19,15 @@ VALUES = {
     "INT": [0, 1, -1, 2, -2, 7, -7, 2**32, 2**53 + 1, MAX, MIN],
     "FLOAT": [0.0, -0.0, 1.0, 0.1, -2.5, 7.3, 2.0**53, 1e308, 5e-324, INF, -INF, NAN],
     "BOOL": [False, True],
+    # How often a loop runs.
+    "SMALL": [-2, 0, 1, 2, 5, 9],
 }
 
 
 def any_value(kind):
     """An edge value or one of a random size; a float is also one of any bits."""
+    if kind == "SMALL":
+        return random.randint(-3, 12)
     way = random.randrange(4)
     if kind == "BOOL" or way == 0:
         return random.choice(VALUES[kind])
@@ -62,6 +66,10 @@ for step in ["add", "sub", "mul", "neg", "abs", "floordiv", "mod"]:
     for name in [f"__{step}__", f"__r{step}__"]:
         if hasattr(int, name):
             setattr(Int, name, followed(name))
+
+
+def counted(*args):
+    return map(Int, range(*args))
 
 
 def rust(v):
@@ -103,7 +111,7 @@ def result_of(function, args, ret):
 random.seed(int(sys.argv[2]))
 blocks = open(sys.argv[1]).read().split("---\n")
 for number, source in enumerate(blocks):
-    env = {}
+    env = {"range": counted}
     exec(source, env)
     name, params, ret = re.findall(r"^def (\w+)\((.*)\) -> (.*):$", source, re.M)[-1]
     kinds = re.search(r"^# with (.*)$", source, re.M)[1].split()

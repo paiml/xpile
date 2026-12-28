@@ -216,8 +216,8 @@ rather than left to be discovered.
 
 `--target ruchy5` accepts a Python module of functions, after `from __future__` imports if any.
 Parameters and results have the type `int`, `float` or `bool`. The body assigns names (`=`, `+=`,
-`-=`, `*=`, `x: int = 1`, `x = y = 1`, `x, y = y, x`), may hold `pass`, `if`, `elif`, `else` and an early
-`return`, and returns a value on every way through it.
+`-=`, `*=`, `x: int = 1`, `x = y = 1`, `x, y = y, x`), may hold `pass`, `if`, `elif`, `else`, an early
+`return`, `while` and `for i in range(...)` with the step 1 or -1, and returns a value on every way through it.
 Expressions are names, numbers, `True`, `False`, `+ - *`, negation, a comparison of two values, `not`,
 `and` / `or` of `bool`, `x if p else y`, `bool(x)`, `round(n)` of an `int`; both sides of an operator have one type.
 
@@ -226,7 +226,7 @@ Expressions are names, numbers, `True`, `False`, `+ - *`, negation, a comparison
 Everything else is refused by name and no file is written: any other import or call, a parameter default,
 a missing type, an encoding line (`coding:` or `coding=` in line 1 or 2, also for UTF-8), a returned float
 literal of 2^53 or more, and a name that is not ASCII, starts with a capital letter or `__`, is a word of
-Ruchy 5, or is `bool`, `round`, `int` or `float`. `xpile program comply` refuses the same.
+Ruchy 5, or is `bool`, `round`, `range`, `int` or `float`. `xpile program comply` refuses the same.
 
 `xpile audit` does not measure this spelling. Comments are not kept. Under `-> float`, `return 3` is
 written `3.0`. An integer result outside 64 bits stops the written program; CPython goes on.

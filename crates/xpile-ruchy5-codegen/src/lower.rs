@@ -1,7 +1,9 @@
-//! Number functions without loops of the typed form, as the Ruchy 5 tree.
+//! Number functions of the typed form, as the Ruchy 5 tree.
 //! Anything else is refused by name, and then nothing is returned.
 
+use crate::loops::only_in_loops;
 use crate::tree::{Expr as R, Function, Op, Stmt as S, Ty};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use xpile_meta_hir::{BinOp, Expr, FloatOp, Item, Module, SourceLang, Stmt, Type, UnOp};
@@ -181,8 +183,8 @@ fn may_stop(s: &Stmt) -> bool {
     }
 }
 
-/// The names that `stmts` assign to.
-fn assigned<'a>(stmts: &'a [Stmt], again: &mut HashSet<&'a str>) {
+/// The names that `stmts` assign to, those of counted loops included.
+pub(crate) fn assigned<'a>(stmts: &'a [Stmt], again: &mut HashSet<&'a str>) {
     for s in stmts {
         match s {
             Stmt::Assign { name, .. } => {
@@ -196,20 +198,29 @@ fn assigned<'a>(stmts: &'a [Stmt], again: &mut HashSet<&'a str>) {
                 assigned(then_body, again);
                 assigned(else_body, again);
             }
+            Stmt::While { body, .. } => assigned(body, again),
+            Stmt::ForRange { var, body, .. } => {
+                again.insert(var);
+                assigned(body, again);
+            }
             _ => {}
         }
     }
 }
 
-struct Body<'a> {
+pub(crate) struct Body<'a> {
     /// These must be `mut`.
-    again: HashSet<&'a str>,
+    pub again: HashSet<&'a str>,
+    /// See [`only_in_loops`].
+    pub inside: HashSet<String>,
+    /// How many names were made up.
+    pub made: Cell<usize>,
     /// The value after the last statement, and the type of the function.
     last: &'a Expr,
     ret: Ty,
 }
 
-type Names = HashMap<String, Ty>;
+pub(crate) type Names = HashMap<String, Ty>;
 
 impl<'a> Body<'a> {
     fn result(&self, names: &Names, value: &Expr) -> Result<S, String> {
@@ -256,15 +267,37 @@ impl<'a> Body<'a> {
                     out.push(S::If(cond, then, other));
                     return Ok(out);
                 }
-                _ => out.push(self.stmt(&mut names, s, depth)?),
+                _ => self.stmt(&mut names, s, depth, &mut out)?,
             }
         }
         out.push(self.result(&names, self.last)?);
         Ok(out)
     }
 
-    fn stmt(&self, names: &mut Names, s: &'a Stmt, depth: u8) -> Result<S, String> {
+    /// `body` as a block of its own: the names that it binds end with it.
+    pub fn block(&self, names: &Names, body: &'a [Stmt], depth: u8) -> Result<Vec<S>, String> {
+        let (mut names, inner) = (names.clone(), nested(depth)?);
+        let mut out = Vec::new();
+        for s in body {
+            self.stmt(&mut names, s, inner, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    fn stmt(
+        &self,
+        names: &mut Names,
+        s: &'a Stmt,
+        depth: u8,
+        out: &mut Vec<S>,
+    ) -> Result<(), String> {
         match s {
+            // Nothing reads this value: only loops use the name.
+            Stmt::Let {
+                name: n,
+                value: Expr::LitInt(_),
+                ..
+            } if self.inside.contains(n) => {}
             Stmt::Let {
                 name: n,
                 ty: t,
@@ -277,28 +310,47 @@ impl<'a> Body<'a> {
                 if names.insert(name(n)?, t).is_some() && depth > 0 {
                     return Err(format!("`{n}` is bound again in a block"));
                 }
-                Ok(S::Let(self.again.contains(n.as_str()), n.clone(), t, value))
+                out.push(S::Let(self.again.contains(n.as_str()), n.clone(), t, value));
             }
             Stmt::Assign { name: n, value } => match names.get(n) {
-                Some(t) => Ok(S::Assign(n.clone(), typed(names, value, *t)?)),
-                None => Err(format!("`{n}` is assigned before it is bound")),
+                Some(t) => out.push(S::Assign(n.clone(), typed(names, value, *t)?)),
+                // The reader leaves out the `let` of a name that is new in this
+                // block and in another one. Code after the block cannot read it.
+                None if depth > 0 => {
+                    let (value, t) = lower_expr(names, value)?;
+                    names.insert(name(n)?, t);
+                    out.push(S::Let(true, n.clone(), t, value));
+                }
+                None => return Err(format!("`{n}` is assigned before it is bound")),
             },
             Stmt::If {
                 cond,
                 then_body,
                 else_body,
             } => {
-                let inner = nested(depth)?;
-                let block = |body: &'a [Stmt]| -> Result<Vec<S>, String> {
-                    let mut names = names.clone();
-                    let each = body.iter().map(|s| self.stmt(&mut names, s, inner));
-                    each.collect()
-                };
                 let cond = typed(names, cond, Ty::BOOL)?;
-                Ok(S::If(cond, block(then_body)?, block(else_body)?))
+                let then = self.block(names, then_body, depth)?;
+                out.push(S::If(cond, then, self.block(names, else_body, depth)?));
             }
-            _ => no(s),
+            Stmt::While { cond, body } => {
+                let cond = typed(names, cond, Ty::BOOL)?;
+                out.push(S::While(cond, self.block(names, body, depth)?));
+            }
+            Stmt::ForRange {
+                var,
+                start,
+                stop,
+                step,
+                body,
+                ..
+            } => {
+                let range = (typed(names, start, Ty::INT)?, typed(names, stop, Ty::INT)?);
+                name(var)?;
+                self.counted(names, var, range, *step, body, depth, out)?;
+            }
+            _ => return no(s),
         }
+        Ok(())
     }
 }
 
@@ -325,7 +377,13 @@ fn function(f: &xpile_meta_hir::Function) -> Result<Function, String> {
     }
     let ret = ty(&f.return_type)?;
     let last = &f.body.trailing_return;
-    let whole = Body { again, last, ret };
+    let whole = Body {
+        again,
+        inside: only_in_loops(&f.body),
+        made: Cell::new(0),
+        last,
+        ret,
+    };
     let stmts: Vec<&Stmt> = f.body.stmts.iter().collect();
     body.extend(whole.to_the_end(names, &stmts, 0)?);
     let cited = f.applicable_contracts().into_iter();

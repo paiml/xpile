@@ -122,7 +122,7 @@ fn run_on(run: &str, source: &str, args: &[&str]) -> (Option<i32>, String) {
 /// `comply` must answer with the writer `transpile` uses for the same spelling.
 #[test]
 fn comply_fails_for_ruchy5_what_only_ruchy_writes() {
-    let source = "def f(a: int) -> int:\n    while a > 3:\n        a -= 1\n    return a\n";
+    let source = "def f(a: int) -> int:\n    while a > 3:\n        break\n    return a\n";
     for (target, code) in [("ruchy", 0), ("ruchy5", 1)] {
         let args = ["program", "comply", "--target", target];
         let (got, text) = run_on("comply5", source, &args);
@@ -331,8 +331,8 @@ fn a_kind_of_code_that_is_not_listed_is_refused() {
         ("del a", "Delete"),
         ("try:\n        pass\n    except E:\n        pass", "Try"),
         ("match a:\n        case 1:\n            pass", "Match"),
-        ("for i in a:\n        pass", "For"),
-        ("while a:\n        pass", "While"),
+        ("for i in range(a):\n        break", "Break"),
+        ("for i in range(a):\n        continue", "Continue"),
         ("assert a", "Assert"),
         ("raise a", "Raise"),
         ("import os", "Import"),
@@ -387,6 +387,43 @@ fn a_kind_of_code_that_is_not_listed_is_refused() {
     }
     let broken = xpile_core::not_carried("def f(:\n");
     assert_eq!(broken.as_deref(), Some("a source that does not parse"));
+}
+
+#[test]
+fn a_loop_outside_the_written_forms_is_refused() {
+    for (lines, what) in [
+        ("for i in a:\n        pass", "`for name in range(...)`"),
+        ("for i in abs(a):\n        pass", "`for name in range(...)`"),
+        (
+            "for i, j in range(a):\n        pass",
+            "`for name in range(...)`",
+        ),
+        (
+            "for i in range(a):\n        pass\n    else:\n        pass",
+            "the `else` of a loop",
+        ),
+        (
+            "while a > 3:\n        a = c",
+            "`c`, which may have no value",
+        ),
+        (
+            "for i in range(a):\n        c = i\n    a = c",
+            "`c`, which may have no value",
+        ),
+        ("range = 3", "the name `range`"),
+        ("for i in range(a, 0, -2):\n        pass", "the step -2"),
+        ("while a > 3:\n        return 1", "`Return`"),
+    ] {
+        let source = format!("def f(a: int) -> int:\n    {lines}\n    return a\n");
+        // The reader refuses some of these before this check, in its own words.
+        match xpile_core::not_carried(&source) {
+            Some(why) => {
+                assert!(why.contains(what), "{source}: {why}");
+                refused(&source, "");
+            }
+            None => refused(&source, what),
+        }
+    }
 }
 
 #[test]
