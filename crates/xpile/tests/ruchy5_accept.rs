@@ -122,7 +122,7 @@ fn run_on(run: &str, source: &str, args: &[&str]) -> (Option<i32>, String) {
 /// `comply` must answer with the writer `transpile` uses for the same spelling.
 #[test]
 fn comply_fails_for_ruchy5_what_only_ruchy_writes() {
-    let source = "def f(a: int) -> int:\n    if a > 3:\n        return a\n    return 0\n";
+    let source = "def f(a: int) -> int:\n    while a > 3:\n        a -= 1\n    return a\n";
     for (target, code) in [("ruchy", 0), ("ruchy5", 1)] {
         let args = ["program", "comply", "--target", target];
         let (got, text) = run_on("comply5", source, &args);
@@ -291,6 +291,8 @@ fn every_form_in_the_book_is_written() {
         "b = a > 1 and not a == 3 or a != 4\n    b = a < 1\n    b = a <= 1\n    b = a >= 1\n    return a",
         "b = True\n    b = False\n    b = bool(a)\n    b = bool(1.5)\n    b = bool(b)\n    return a",
         "return round(a) + round(a + 1)",
+        "if a > 1:\n        return 1\n    elif a:\n        a = 2\n    else:\n        pass\n    return a",
+        "return a if a > 1 else 3",
     ];
     let whole = [
         "from __future__ import annotations, division\ndef f(a: int) -> int:\n    return a\n",
@@ -331,7 +333,6 @@ fn a_kind_of_code_that_is_not_listed_is_refused() {
         ("match a:\n        case 1:\n            pass", "Match"),
         ("for i in a:\n        pass", "For"),
         ("while a:\n        pass", "While"),
-        ("if a:\n        pass", "If"),
         ("assert a", "Assert"),
         ("raise a", "Raise"),
         ("import os", "Import"),
@@ -351,7 +352,6 @@ fn a_kind_of_code_that_is_not_listed_is_refused() {
         ("b = {i for i in a}", "SetComp"),
         ("b = {i: i for i in a}", "DictComp"),
         ("b = bool(i for i in a)", "GeneratorExp"),
-        ("b = 1 if a else 2", "IfExp"),
         ("b = f\"{a}\"", "JoinedStr"),
         ("b = \"text\"", "Str"),
         ("b = None", "None"),

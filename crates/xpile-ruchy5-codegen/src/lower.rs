@@ -1,8 +1,8 @@
-//! Straight-line number functions of the typed form, as the Ruchy 5 tree.
+//! Number functions without loops of the typed form, as the Ruchy 5 tree.
 //! Anything else is refused by name, and then nothing is returned.
 
 use crate::tree::{Expr as R, Function, Op, Stmt as S, Ty};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use xpile_meta_hir::{BinOp, Expr, FloatOp, Item, Module, SourceLang, Stmt, Type, UnOp};
 
@@ -85,6 +85,17 @@ fn walk(names: &HashMap<String, Ty>, e: &Expr, depth: u8) -> Typed {
         Expr::BinOp { op, lhs, rhs } => binary(*op, inner(lhs)?, inner(rhs)?),
         Expr::FloatBinOp { op, lhs, rhs } => float(op, inner(lhs)?, inner(rhs)?),
         Expr::UnOp { op, operand } => unary(*op, inner(operand)?),
+        Expr::IfExpr {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            let ((c, test), (a, t), (b, u)) = (inner(cond)?, inner(then_expr)?, inner(else_expr)?);
+            if test != Ty::BOOL || t != u {
+                return Err(format!("`if` on {}, {} and {}", test.0, t.0, u.0));
+            }
+            Ok((R::If(c.into(), a.into(), b.into()), t))
+        }
         _ => no(e),
     }
 }
@@ -141,34 +152,165 @@ fn typed(names: &HashMap<String, Ty>, e: &Expr, want: Ty) -> Result<R, String> {
     Ok(value)
 }
 
-/// `again` holds the names the body assigns to: they must be `mut`.
-fn stmt(names: &mut HashMap<String, Ty>, again: &[&String], s: &Stmt) -> Result<S, String> {
+/// Whether the code after `s` runs only when `s` does not.
+fn stops(s: &Stmt) -> bool {
     match s {
-        Stmt::Let {
-            name: n,
-            ty: t,
-            value,
+        Stmt::Return(_) => true,
+        Stmt::If {
+            then_body,
+            else_body,
             ..
-        } => {
-            let t = ty(t)?;
-            let value = typed(names, value, t)?;
-            names.insert(name(n)?, t);
-            Ok(S::Let(again.contains(&n), n.clone(), t, value))
-        }
-        Stmt::Assign { name: n, value } => match names.get(n) {
-            Some(t) => Ok(S::Assign(n.clone(), typed(names, value, *t)?)),
-            None => Err(format!("`{n}` is assigned before it is bound")),
-        },
-        _ => no(s),
+        } => ends(then_body) && ends(else_body),
+        _ => false,
     }
 }
 
+fn ends(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(stops)
+}
+
+/// Whether a `return` stands somewhere in `s`.
+fn may_stop(s: &Stmt) -> bool {
+    match s {
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } => then_body.iter().chain(else_body).any(may_stop),
+        _ => stops(s),
+    }
+}
+
+/// The names that `stmts` assign to.
+fn assigned<'a>(stmts: &'a [Stmt], again: &mut HashSet<&'a str>) {
+    for s in stmts {
+        match s {
+            Stmt::Assign { name, .. } => {
+                again.insert(name);
+            }
+            Stmt::If {
+                then_body,
+                else_body,
+                ..
+            } => {
+                assigned(then_body, again);
+                assigned(else_body, again);
+            }
+            _ => {}
+        }
+    }
+}
+
+struct Body<'a> {
+    /// These must be `mut`.
+    again: HashSet<&'a str>,
+    /// The value after the last statement, and the type of the function.
+    last: &'a Expr,
+    ret: Ty,
+}
+
+type Names = HashMap<String, Ty>;
+
+impl<'a> Body<'a> {
+    fn result(&self, names: &Names, value: &Expr) -> Result<S, String> {
+        // The reader rounds an int literal returned as a float, so a large one
+        // cannot be trusted.
+        if matches!(value, Expr::LitFloat(v) if v.abs() >= 9_007_199_254_740_992.0) {
+            return Err("a returned float literal of 2^53 or more has no Ruchy 5 form".into());
+        }
+        Ok(S::Value(typed(names, value, self.ret)?))
+    }
+
+    /// `stmts` to the end of the function. Ruchy 5 has no `return`, so the code
+    /// after an `if` that returns becomes the other branch.
+    fn to_the_end(
+        &self,
+        mut names: Names,
+        stmts: &[&'a Stmt],
+        depth: u8,
+    ) -> Result<Vec<S>, String> {
+        let mut out = Vec::new();
+        for (k, s) in stmts.iter().enumerate() {
+            match s {
+                Stmt::Return(value) => {
+                    out.push(self.result(&names, value)?);
+                    return Ok(out);
+                }
+                Stmt::If {
+                    cond,
+                    then_body,
+                    else_body,
+                } if may_stop(s) => {
+                    let rest = &stmts[k + 1..];
+                    if !ends(then_body) && !ends(else_body) {
+                        return Err("code after an `if` with a `return` in an inner `if`".into());
+                    }
+                    let with = |body: &'a [Stmt]| -> Vec<&'a Stmt> {
+                        let rest = if ends(body) { &[] } else { rest };
+                        body.iter().chain(rest.iter().copied()).collect()
+                    };
+                    let cond = typed(&names, cond, Ty::BOOL)?;
+                    let inner = nested(depth)?;
+                    let then = self.to_the_end(names.clone(), &with(then_body), inner)?;
+                    let other = self.to_the_end(names, &with(else_body), inner)?;
+                    out.push(S::If(cond, then, other));
+                    return Ok(out);
+                }
+                _ => out.push(self.stmt(&mut names, s, depth)?),
+            }
+        }
+        out.push(self.result(&names, self.last)?);
+        Ok(out)
+    }
+
+    fn stmt(&self, names: &mut Names, s: &'a Stmt, depth: u8) -> Result<S, String> {
+        match s {
+            Stmt::Let {
+                name: n,
+                ty: t,
+                value,
+                ..
+            } => {
+                let t = ty(t)?;
+                let value = typed(names, value, t)?;
+                // It would hide the outer one, and only up to the end of the block.
+                if names.insert(name(n)?, t).is_some() && depth > 0 {
+                    return Err(format!("`{n}` is bound again in a block"));
+                }
+                Ok(S::Let(self.again.contains(n.as_str()), n.clone(), t, value))
+            }
+            Stmt::Assign { name: n, value } => match names.get(n) {
+                Some(t) => Ok(S::Assign(n.clone(), typed(names, value, *t)?)),
+                None => Err(format!("`{n}` is assigned before it is bound")),
+            },
+            Stmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                let inner = nested(depth)?;
+                let block = |body: &'a [Stmt]| -> Result<Vec<S>, String> {
+                    let mut names = names.clone();
+                    let each = body.iter().map(|s| self.stmt(&mut names, s, inner));
+                    each.collect()
+                };
+                let cond = typed(names, cond, Ty::BOOL)?;
+                Ok(S::If(cond, block(then_body)?, block(else_body)?))
+            }
+            _ => no(s),
+        }
+    }
+}
+
+fn nested(depth: u8) -> Result<u8, String> {
+    let fits = depth < 48;
+    fits.then_some(depth + 1)
+        .ok_or_else(|| "blocks nested more than 48 deep".into())
+}
+
 fn function(f: &xpile_meta_hir::Function) -> Result<Function, String> {
-    let assigned = f.body.stmts.iter().filter_map(|s| match s {
-        Stmt::Assign { name, .. } => Some(name),
-        _ => None,
-    });
-    let again: Vec<&String> = assigned.collect();
+    let mut again = HashSet::new();
+    assigned(&f.body.stmts, &mut again);
     let (mut names, mut params, mut body) = (HashMap::new(), Vec::new(), Vec::new());
     for p in &f.params {
         let (n, t) = (name(&p.name)?, ty(&p.ty)?);
@@ -176,21 +318,16 @@ fn function(f: &xpile_meta_hir::Function) -> Result<Function, String> {
             return Err(format!("the parameter `{n}` is repeated"));
         }
         // A parameter of Ruchy 5 cannot change; a `let mut` of its name can.
-        if again.contains(&&p.name) {
+        if again.contains(p.name.as_str()) {
             body.push(S::Let(true, n.clone(), t, R::Name(n.clone())));
         }
         params.push((n, t));
     }
     let ret = ty(&f.return_type)?;
-    for s in &f.body.stmts {
-        body.push(stmt(&mut names, &again, s)?);
-    }
-    // The reader rounds an int literal returned as a float, so a large one cannot be trusted.
-    if matches!(f.body.trailing_return, Expr::LitFloat(v) if v.abs() >= 9_007_199_254_740_992.0) {
-        return Err("a returned float literal of 2^53 or more has no Ruchy 5 form".into());
-    }
-    let last = typed(&names, &f.body.trailing_return, ret)?;
-    body.push(S::Value(last));
+    let last = &f.body.trailing_return;
+    let whole = Body { again, last, ret };
+    let stmts: Vec<&Stmt> = f.body.stmts.iter().collect();
+    body.extend(whole.to_the_end(names, &stmts, 0)?);
     let cited = f.applicable_contracts().into_iter();
     Ok(Function {
         comments: cited.map(|id| format!("xpile-contract: {id}")).collect(),
@@ -208,7 +345,7 @@ pub fn lower_module(module: &Module) -> Result<Vec<Function>, String> {
     if module.source_lang != SourceLang::Python || !module.ffi_boundaries.is_empty() {
         return Err("ruchy5: only a Python module without foreign calls".into());
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let items = module.items.iter().map(|item| match item {
         Item::Function(f) if seen.insert(&f.name) => {
             function(f).map_err(|why| format!("ruchy5: function `{}`: {why}", f.name))

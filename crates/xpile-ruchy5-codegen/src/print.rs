@@ -76,8 +76,17 @@ fn stmt(out: &mut String, depth: usize, s: &Stmt) {
         }
         Stmt::Assign(name, v) => line(out, depth, &format!("{name} := {}", expr(v, BARE))),
         Stmt::If(c, then, other) => {
-            line(out, depth, &format!("if {} then", expr(c, 1)));
-            block(out, depth + 1, then);
+            let (mut c, mut then, mut other) = (c, then, other);
+            let mut head = "if";
+            // A chain of `elif` stays flat.
+            loop {
+                line(out, depth, &format!("{head} {} then", expr(c, 1)));
+                block(out, depth + 1, then);
+                let [Stmt::If(next, a, b)] = &other[..] else {
+                    break;
+                };
+                (head, c, then, other) = ("else if", next, a, b);
+            }
             if !other.is_empty() {
                 line(out, depth, "else");
                 block(out, depth + 1, other);
