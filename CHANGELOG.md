@@ -14,6 +14,25 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - The commit that bumps the workspace to `0.1.620` moves the entries below under
   a `## [0.1.620]` heading and opens this section above it.
 
+### A file written in a loop keeps every line (Refs #2126, PMAT-1087)
+
+- `with open(p, "w") as f:` with `f.write(...)` in a loop kept only the last write,
+  with no error: each write opened the file again and emptied it. Now the file is
+  emptied once and each write adds to it. Several writes in one block work too.
+- Also wrong with no error, now right or refused: a write under an `if` that is not
+  taken (the file kept its old text), a read in a loop, a read of the same path
+  inside the block, and `open(path, mode)` with a mode that is not a constant.
+- New: `open(p, "r").read()`, `readlines()`, `mode="r"`, `encoding="utf-8"`,
+  `[… for line in f]`, `with open(a) as f, open(b, "w") as g:`.
+- Every other use of `open` is refused in its own words: bytes, `readline()`,
+  `read(n)`, a file kept in a name, a read of a file open for writing.
+- Not seen: one file under two paths, read and written in one block.
+
+### `f([])`, `f({})` and `math.fabs` (Refs #2126, PMAT-1039)
+
+- An empty list or dict given to a function, method or class takes its type from
+  the parameter. `math.fabs` is there, and `math.fabs(-3)` prints `3.0`.
+
 ### A change that does not reach the other name of an object is refused (Refs #2126)
 
 - After `h = rows[0]`, Python has one inner list under two names, so
@@ -65,7 +84,7 @@ Work merged after the `v0.1.620` tag is cut lands here.
 
 ### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
 
-- `exit0_compiles` runs 279 small programs. Each is refused, or compiles and does
+- `exit0_compiles` runs 320 small programs. Each is refused, or compiles and does
   what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
   rejects; now none does.
 - Fixed: a name bound in a loop, its `else` or a dict-valued local is there after

@@ -1695,3 +1695,252 @@ def main() -> None:
     g = [0] * 3
     g[0] = 2
     print(g)
+### file_w_loop
+def main() -> None:
+    with open("file_w_loop_fio.txt", "w") as f:
+        for i in range(3):
+            f.write(str(i) + "\n")
+    print(open("file_w_loop_fio.txt").read())
+### file_w_if
+def main() -> None:
+    open("file_w_if_fio.txt", "w").write("a\nb\nc\n")
+    n = 0
+    with open("file_w_if_fio.txt", "w") as f:
+        if n > 0:
+            f.write("x")
+    print(len(open("file_w_if_fio.txt").read()))
+### file_w_two
+def main() -> None:
+    with open("file_w_two_fio.txt", "w") as f:
+        f.write("a")
+        f.write("b")
+    print(open("file_w_two_fio.txt").read())
+### file_w_cond2
+def main() -> None:
+    n = 3
+    with open("file_w_cond2_fio.txt", "w") as f:
+        f.write("a")
+        while n > 0:
+            f.write(str(n))
+            n -= 1
+    print(open("file_w_cond2_fio.txt").read())
+### file_a_loop
+def main() -> None:
+    open("file_a_loop_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_a_loop_fio.txt", "a") as f:
+        for i in range(3):
+            f.write(str(i))
+    print(open("file_a_loop_fio.txt").read())
+### file_r_loop
+def main() -> None:
+    open("file_r_loop_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_r_loop_fio.txt") as f:
+        for i in range(2):
+            print(len(f.read()))
+### file_r_lines_loop
+def main() -> None:
+    open("file_r_lines_loop_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_r_lines_loop_fio.txt") as f:
+        for i in range(2):
+            for line in f:
+                print(i, line.strip())
+### file_r_mid
+def main() -> None:
+    with open("file_r_mid_fio.txt", "w") as f:
+        f.write("hello")
+        print(len(open("file_r_mid_fio.txt").read()))
+    print(open("file_r_mid_fio.txt").read())
+### file_w_pathvar
+def main() -> None:
+    p = "file_w_pathvar_fio.txt"
+    with open(p, "w") as f:
+        p = "file_w_pathvar_other.txt"
+        f.write("z")
+    print(open("file_w_pathvar_fio.txt").read())
+### file_mode_var
+def go(p: str, m: str) -> int:
+    n = 0
+    for line in open(p, m):
+        n += 1
+    return n
+def main() -> None:
+    open("file_mode_var_fio.txt", "w").write("a\nb\nc\n")
+    print(go("file_mode_var_fio.txt", "r"))
+### file_copy
+def main() -> None:
+    open("file_copy_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_copy_fio.txt") as a:
+        with open("file_copy_b.txt", "w") as b:
+            for line in a:
+                b.write(line.upper())
+    print(open("file_copy_b.txt").read())
+### file_g1
+def main() -> None:
+    with open("file_g1_fio.txt", "w") as f:
+        f.write("hi\n")
+    print(open("file_g1_fio.txt", "r").read())
+### file_g2
+def main() -> None:
+    open("file_g2_fio.txt", "w").write("a\nb\nc\n")
+    print(open("file_g2_fio.txt", "a").read())
+### file_g3
+def main() -> None:
+    open("file_g3_fio.txt", "w").write("a\nb\nc\n")
+    f = open("file_g3_fio.txt")
+    print(f.read())
+### file_g4
+def main() -> None:
+    open("file_g4_fio.txt", "w").write("a\nb\nc\n")
+    open("file_g4_fio.txt", "r").write("s")
+### file_g5
+def main() -> None:
+    open("file_g5_fio.txt", "w").write("a\nb\nc\n")
+    print(open("file_g5_fio.txt", mode="r").read())
+### file_g6
+def main() -> None:
+    open("file_g6_fio.txt", "w").write("a\nb\nc\n")
+    print(open("file_g6_fio.txt", "rb").read())
+### file_g7
+def main() -> None:
+    open("file_g7_fio.txt", "w").write("a\nb\nc\n")
+    print(open("file_g7_fio.txt", "r").readlines(), len(open("file_g7_fio.txt").readlines()))
+### file_g7b
+def main() -> None:
+    open("file_g7b_fio.txt", "w").write("a\nb\nc\n")
+    print(open("file_g7b_fio.txt").readline())
+### file_g9
+def main() -> None:
+    open("file_g9_fio.txt", "w").write("a\nb\nc\n")
+    print(open("file_g9_fio.txt", "r", encoding="utf-8").read())
+### file_g10
+def main() -> None:
+    open("file_g10_fio.txt", "w").write("a\nb\nc\n")
+    print(open("file_g10_fio.txt", encoding="latin-1").read())
+### file_g11
+def main() -> None:
+    with open("file_g11_fio.txt", "w", encoding="utf-8") as f:
+        f.write("é")
+    print(open("file_g11_fio.txt", encoding="utf-8").read())
+### file_g12
+def main() -> None:
+    open("file_g12_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_g12_fio.txt", "r") as f:
+        xs = f.readlines()
+    print(xs)
+### file_g13
+def main() -> None:
+    open("file_g13_fio.txt", "w").write("a\nb\nc\n")
+    n = open("file_g13_fio.txt", "w").write("abc")
+    print(n)
+### file_g16
+def main() -> None:
+    open("file_g16_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_g16_fio.txt") as f:
+        print("in")
+        xs = [x.strip() for x in f.read().split()]
+    print(xs)
+### file_g18
+def main() -> None:
+    open("file_g18_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_g18_fio.txt") as f:
+        xs = [line.strip() for line in f]
+    print(xs)
+### file_x_multi
+def main() -> None:
+    open("file_x_multi_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_x_multi_fio.txt") as a, open("file_x_multi_b.txt", "w") as b:
+        for line in a:
+            b.write(line.upper())
+    print(open("file_x_multi_b.txt").read())
+### file_x_pcall
+def name() -> str:
+    print("name")
+    return "file_x_pcall_fio.txt"
+def main() -> None:
+    with open(name(), "w") as f:
+        f.write("a")
+        f.write("b")
+    print(open("file_x_pcall_fio.txt").read())
+### file_x_ploop
+def main() -> None:
+    for p in ["file_x_ploop_1.txt", "file_x_ploop_2.txt"]:
+        with open(p, "w") as f:
+            for i in range(2):
+                f.write(p + str(i))
+        print(open(p).read())
+### file_x_missing
+def main() -> None:
+    with open("file_x_missing_no_such.txt") as f:
+        print("before")
+        print(f.read())
+### file_x_fstr
+def main() -> None:
+    open("file_x_fstr_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_x_fstr_fio.txt") as f:
+        print(f"[{f.read()}]")
+### file_x_with_return
+def go(p: str) -> int:
+    with open(p) as f:
+        for i, line in enumerate(f.readlines()):
+            if line.startswith("b"):
+                return i
+    return -1
+def main() -> None:
+    open("file_x_with_return_fio.txt", "w").write("a\nb\nc\n")
+    print(go("file_x_with_return_fio.txt"))
+### file_x_same_r
+def main() -> None:
+    open("file_x_same_r_fio.txt", "w").write("a\nb\nc\n")
+    with open("file_x_same_r_fio.txt") as f:
+        s = f.read()
+        with open("file_x_same_r_fio.txt", "w") as g:
+            g.write(s + "d")
+    print(open("file_x_same_r_fio.txt").read())
+### file_x_same_var
+def main() -> None:
+    open("file_x_same_var_fio.txt", "w").write("a\nb\nc\n")
+    p = "file_x_same_var_fio.txt"
+    with open(p, "w") as f:
+        s = open(p).read()
+        f.write("[" + s + "]")
+    print(open("file_x_same_var_fio.txt").read())
+### file_x_printfile
+def main() -> None:
+    with open("file_x_printfile_fio.txt", "w") as f:
+        print("a", file=f)
+    print(open("file_x_printfile_fio.txt").read())
+### empty_arg_1
+def f(xs: list[int]) -> int:
+    return len(xs)
+def main() -> None:
+    print(f([]))
+### empty_arg_2
+def f(d: dict[str, int], xs: list[str]) -> int:
+    return len(d) + len(xs)
+def main() -> None:
+    print(f({}, []), f({"a": 1}, ["b"]))
+### empty_arg_3
+class B:
+    xs: list[int]
+    def __init__(self, xs: list[int]) -> None:
+        self.xs = xs
+    def add(self, ys: list[int]) -> int:
+        return len(self.xs) + len(ys)
+def main() -> None:
+    b = B([])
+    print(b.add([]), b.add([1]))
+### empty_arg_4
+def f(xs: list[int], ys: list[list[int]]) -> int:
+    return len(xs) + len(ys)
+def main() -> None:
+    print(f(xs=[], ys=[[]]))
+### fabs_1
+import math
+def main() -> None:
+    print(math.fabs(-2.5), math.fabs(-3), math.fabs(-0.0), math.fabs(True))
+### fabs_2
+import math
+def g(x: float) -> float:
+    return math.fabs(x)
+def main() -> None:
+    print(g(-3), math.fabs(-3) + 1, math.fabs(float("-inf")), abs(-3))
