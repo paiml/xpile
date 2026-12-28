@@ -3241,7 +3241,7 @@ impl Frontend for PythonFrontend {
         reject_lone_surrogate_literals(source)?;
 
         // #2484: a name the module binds is not taken for the builtin.
-        bound_names::check(&suite)?;
+        bound_names::check(source, &suite)?;
 
         // #2481: a name of the source is not hidden by a made-up one.
         let renamed = reserved_names::rename(source, &mut suite)?;
