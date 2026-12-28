@@ -33,6 +33,7 @@ mod int_in_float;
 mod loop_else;
 mod reserved_names;
 mod scope_check;
+mod shared_object;
 pub use dropped::not_carried;
 
 use std::collections::{HashMap, HashSet};
@@ -3730,6 +3731,7 @@ impl PythonFrontend {
             ffi_boundaries,
         };
         scope_check::check(&module)?;
+        shared_object::check(&mut module, !semantics.is_reference())?;
         int_in_float::check(&mut module)?;
         Ok(module)
     }
@@ -13731,10 +13733,13 @@ fn apply_alias_dispositions(
     // the name alias, keyed on the (typed!) BINDING: a scalar element is a
     // copy in Python too and passes through untouched (the type-blind class
     // edge falsely refused `first = xs[0]` — removed in favor of this).
-    if matches!(
-        ty,
-        Type::Struct(_) | Type::List(_) | Type::Dict(_, _) | Type::Set(_)
-    ) {
+    // With value semantics, `shared_object` decides, in the order of statements.
+    if ctx.alias_semantics.is_reference()
+        && matches!(
+            ty,
+            Type::Struct(_) | Type::List(_) | Type::Dict(_, _) | Type::Set(_)
+        )
+    {
         if let Some(base) = element_read_base(&value) {
             let base_live = ctx.read_counts.get(base).copied().unwrap_or(0) > 1
                 || ctx.obj_mutated.contains(base);
@@ -19121,7 +19126,7 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                         infer_type_in_ctx(ctx, &recv),
                         Type::List(_) | Type::Dict(_, _) | Type::Set(_)
                     ) {
-                        return Ok(Expr::Clone(Box::new(recv)));
+                        return Ok(shared_object::copy(recv));
                     }
                 }
                 if attr.attr.as_str() == "get" {
@@ -21336,7 +21341,7 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                     // and the already-correct slice-copy form `xs[:]` (which
                     // materialises `.to_vec()`).
                     if matches!(infer_type_in_ctx(ctx, &inner), Type::List(_)) {
-                        return Ok(Expr::Clone(Box::new(inner)));
+                        return Ok(shared_object::copy(inner));
                     }
                     // PMAT-520: `list(set(...))` / `list(<set>)` → the unique
                     // elements as a Vec. Previously fell through to a miscompile
@@ -21441,7 +21446,7 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                     // `(xs).clone()`, PMAT-737), so the copy is independent of the
                     // original (Python `dict(d)` is a fresh dict).
                     if matches!(infer_type_in_ctx(ctx, &inner), Type::Dict(_, _)) {
-                        return Ok(Expr::Clone(Box::new(inner)));
+                        return Ok(shared_object::copy(inner));
                     }
                     return Err(FrontendError::Lower(format!(
                         "function `{}` calls `dict(<expr>)` over a non-(list of 2-tuples) — v0.2.0 supports `dict()` (empty), `dict(<list of (key, value) pairs>)`, or `dict(<dict>)` (copy)",
@@ -27177,7 +27182,7 @@ fn lower_list_literal_in_ctx(
         // splat (`[*a]`) would otherwise move `a`, so clone it for a copy.
         return Ok(match result {
             Expr::ListConcat { .. } => result,
-            other => Expr::Clone(Box::new(other)),
+            other => shared_object::copy(other),
         });
     }
     let mut elems = Vec::with_capacity(list_expr.elts.len());
@@ -27338,7 +27343,7 @@ fn lower_set_literal_in_ctx(
         let result = acc.expect("non-empty (a Starred element guarantees >= 1)");
         return Ok(match result {
             Expr::SetOp { .. } => result,
-            other => Expr::Clone(Box::new(other)),
+            other => shared_object::copy(other),
         });
     }
     let mut elems = Vec::with_capacity(set_expr.elts.len());
@@ -27995,7 +28000,7 @@ mod tests {
     /// read (`r = m[0]`) and mutating the shared row was a CONFIRMED SILENT
     /// DIVERGE (the PMAT-1022 typed element-read guard only ran on fresh
     /// bindings, so the append landed on a clone: rust 2 vs CPython 3). The
-    /// reassignment path must refuse with the same precise message.
+    /// reassignment path must refuse and name both names of the row.
     #[test]
     fn element_read_reassignment_with_mutation_refuses() {
         let err = PythonFrontend
@@ -28005,8 +28010,8 @@ mod tests {
             )
             .expect_err("the shared-element mutation must refuse, not silently clone");
         assert!(
-            format!("{err}").contains("binds `r` from an element of `m`"),
-            "refusal names the element-read pair: {err}"
+            format!("{err}").contains("uses `m` after `r` was changed"),
+            "refusal names both names of the row: {err}"
         );
     }
 
