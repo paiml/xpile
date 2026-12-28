@@ -715,7 +715,7 @@ tier), which is where you should read it.
    body published lines 1–1,972 and contained none of them**, while publishing
    1,972 lines of internal slice narrative — and this file argues 60 lines below
    that the release page is the **only non-clone path** to `CHANGELOG.md`, since
-   Cargo packages it into none of the 31 crates. So the pre-1484 procedure
+   Cargo packages it into none of the crates. So the pre-1484 procedure
    dropped, from the one copy an outside reader can reach, precisely the three
    sections written for that reader.
 
@@ -904,12 +904,57 @@ tier), which is where you should read it.
 4. **Publish, unpiped, from a worktree checked out AT THE TAG:**
 
    ```bash
-   cargo publish --workspace
+   V=<version>
+   cargo publish --workspace --locked > /tmp/publish.log 2>&1; echo "exit $?"
+   cat /tmp/publish.log
    ```
 
    Cargo auto-orders the DAG. No manual order file is needed: every
    intra-workspace path dep carries an explicit `version =`, statically
    checked per-PR by `publish_manifest_integrity.rs`.
+
+   **After a `429 Too Many Requests`, run 4a. After any other error, stop: A4.**
+
+   crates.io limits new versions of existing crates. The limit seen from here is
+   30 at once and then one a minute. `0.1.618` and `0.1.620` each lost the
+   flagship `xpile`, the last crate, to it; `0.1.619` did not. From `0.1.621` on,
+   all 32 crates exist already, so **expect at least one 429**.
+
+   **4a. Read the index, wait until the time that crates.io names, and publish
+   only the crates that are missing.** Same worktree, same version, same shell.
+
+   ```bash
+   # (1) Which crates does the index not have at this version?
+   missing=(); unread=0
+   for c in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name' | sort); do
+     code=$(curl -s -o /tmp/index.json -w '%{http_code}' -H 'User-Agent: xpile-release-verify' \
+       "https://index.crates.io/${c:0:2}/${c:2:2}/$c")
+     case "$code" in
+       200) jq -e --arg v "$V" 'select(.vers == $v)' /tmp/index.json > /dev/null || missing+=(-p "$c") ;;
+       404) missing+=(-p "$c") ;;
+       *) unread=1; echo "ABORT: the index answered $code for $c" ;;
+     esac
+   done
+   echo "missing: ${missing[*]:-none}"
+
+   # (2) When may we go on?
+   after=$(grep -oE 'try again after [^.]* GMT' /tmp/publish.log | tail -1 | sed 's/try again after //')
+   [ -n "$after" ] || echo "ABORT: the log names no time; read it"
+   echo "crates.io says: $after"
+
+   # (3) Wait, then publish those crates and no others.
+   if [ "$unread" = 0 ] && [ -n "$after" ] && [ "${#missing[@]}" -gt 0 ]; then
+     wait=$(( $(date -d "$after" +%s) - $(date +%s) + 5 ))
+     [ "$wait" -le 0 ] || sleep "$wait"
+     cargo publish --locked "${missing[@]}" > /tmp/publish.log 2>&1; echo "exit $?"
+     cat /tmp/publish.log
+   fi
+   ```
+
+   Another 429 is normal when two or more crates are missing: run 4a again. Stop
+   when it prints `missing: none`. The index can be a few seconds late and call a
+   crate missing that is there; cargo then says that the version already exists
+   and uploads nothing, so run 4a again. Record the 429 in §7 (step 9).
 5. **Verify — with a `User-Agent`.**
 
    ```bash
@@ -1008,7 +1053,7 @@ tier), which is where you should read it.
 
    Step 5 proves the crate arrived. Step 6 measures the front page crates.io
    renders. Neither reads the page the registry's own sidebar sends a library
-   consumer to: **30 of the 31 crates have a `lib` target, so crates.io
+   consumer to: **every crate but `xpile` has a `lib` target, so crates.io
    auto-links `docs.rs` for every one of them**, and that page is rendered from
    the doc comments in `crates/*/src`. Like the front page it is **immutable per
    version**, so this is a measurement of what shipped, not a check that can be
@@ -1220,7 +1265,9 @@ the rule you are about to rely on is still written down.
 - **A3 — TAG FAILURE (pre-publish).** Do **not** delete and do **not** move the
   tag — destructive git is owner-gated. Fix on `main`, bump the patch number,
   re-tag. A burned patch number is free.
-- **A4 — PARTIAL BATCH.** If crate *k* fails mid-publish: **STOP IMMEDIATELY.**
+- **A4 — PARTIAL BATCH.** *Not for a 429: crates.io refused that upload, so the
+  version is still free. Use §5 step 4a.* If crate *k* fails mid-publish for any
+  other reason: **STOP IMMEDIATELY.**
   crates.io versions are immutable. Do **not** yank the *k−1* already
   published (they are valid). Do **not** retry at the same version (409). Do
   **not** bump a single crate to route around it. Record exactly which crates
@@ -1585,6 +1632,7 @@ which is exactly the state the preamble's second sentence describes.
 | 2026-07-31 | `0.1.618` | **the §2a tripwire suite exited 101, and the batch proceeded anyway.** Armed all five blocking tripwires for the first time (prior pre-flights armed only `XPILE_REQUIRE_WASM_RUNTIME`): 333 suites, 3,071 passed, **2 failed** | both failures are in this repo's own witnesses, neither in the artefact. (a) `makefile_dialect_refusal_witness::make_and_the_shredded_shell_disagree_when_executed` probes with `tool_present("sh", "-c")` — `sh -c` with no operand is a usage error everywhere, so the probe fails *because* `sh` is present and correct, and the body has never executed on any host. (b) `release_plan_freshness_witness::no_plan_says_it_will_create_a_tag_that_already_exists` reds **because the tag exists**, which A1 also requires — so A1's two preconditions cannot both hold. `origin/main` is already corrected; the declaration survives only in the **tagged** tree, which §2a mandates running from and which is frozen, so this reds on every tag-pinned pre-flight for every release and no edit to `main` can reach it. A7 barred repairing either on the day; both land in `0.1.619` |
 | 2026-07-31 | `0.1.618` | **partial batch, 30 of 31, recovered in ~90 seconds.** `cargo publish --workspace` exited 101 on the flagship `xpile` with `429 Too Many Requests` (crates.io rate-limits publishes to existing crates); the retry-after had already elapsed | **not an A4 stop.** A4 forbids retrying at the same version because a *succeeded* upload returns `409`. The registry was queried before anything was retried and `xpile 0.1.618` was **absent** (the sparse index still served `0.1.617`), so the upload had been rejected, not accepted. `cargo publish -p xpile` at the **same** version completed the intended batch. Nothing yanked, no version bumped, no crate routed around; all 31 verified live |
 | 2026-12-28 | `0.1.619` | **tagged Thu 2026-12-24, published Mon 2026-12-28**, off the Friday cadence. All 31 crates are on crates.io, uploaded 12:55 UTC. The §2a tripwires exited 0 at the tag (3,893 passed) and the known-answer test passed on the binary from `cargo install`, with both controls red | owner-directed: Friday 2026-12-25 passed with no batch and the owner chose the Monday. The release body was made from the CHANGELOG by hand and left out three known faults; they go into its post-publish addendum |
+| 2026-12-28 | `0.1.620` | **published Mon 2026-12-28**, off the Friday cadence, the same day as `0.1.619`. **Partial batch, 31 of 32, recovered in 4 minutes** (owner's count): `xpile`, the last crate, got a `429`. The index has the first 31 uploads between 15:42:00 and 15:42:30 UTC and `xpile` at 15:43:34. The known-answer test passed on the binary from `cargo install`, with both controls red | owner-directed date. Second 429 on the last crate in three releases (`0.1.618` was the first), so §5 step 4a now says what to do. **Not an A4 stop**: nothing yanked, no version bumped, all 32 in the index |
 | — | — | the rows above are the **first written by §5 step 9 on the day**; every row before them is a retrospective reconstruction | — |
 
 **A pull-forward belongs here too.** The heading says *slip*, and `0.1.617`

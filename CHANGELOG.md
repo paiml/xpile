@@ -14,6 +14,14 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - The commit that bumps the workspace to `0.1.620` moves the entries below under
   a `## [0.1.620]` heading and opens this section above it.
 
+### What to do when crates.io answers 429 (Refs #2126)
+
+- crates.io refused the last crate of `0.1.618` and of `0.1.620` with a 429.
+  `docs/RELEASE.md` §5 has a new step 4a: read the index, wait until the time that
+  crates.io names, then publish only the missing crates.
+- Checked after the upload of `0.1.620`: no crates.io page has a reinterpreted
+  link, and rustdoc gives no warning for the 32 crates.
+
 ### A table of each Python form and its Ruchy 5 text (Refs #2494)
 
 - `book/src/reference/ruchy5.md` shows what `--target ruchy5` writes for each
