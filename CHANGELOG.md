@@ -42,6 +42,22 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - `float(a) / float(b)` still rounds each operand first, as CPython does. For a
   zero divisor it now says "float division by zero", also as CPython does.
 
+### Exit 0 from `--target rust` means that `rustc` accepts the output (Refs #2126)
+
+- `exit0_compiles` runs 185 small programs. Each is refused, or compiles and does
+  what CPython does. Before this change 33 of 182 exited 0 with Rust that `rustc`
+  rejects; now none does.
+- Fixed: a name bound in a loop, its `else` or a dict-valued local is there after
+  the loop, and an int literal is found among floats.
+- Refused by name: an undefined name, call or class, a wrong number or type of
+  arguments, a dict key of the wrong type, and a second type for one variable.
+- A comprehension's variable no longer meets the function's own variable of that
+  name. In WASM, `y = 5; t = {x + y for x in a for y in b}` changed `y`.
+- Two more silent wrong answers are gone. After a loop that never ran, its names hold no
+  default: reading one raises `UnboundLocalError`. `"a" + 1` is refused; it gave `a1`.
+- Three programs still print `1.0` where CPython prints `1`: Python keeps an int in
+  a place typed `float`. The test lists them.
+
 ### `--target ruchy5` writes calls, and changes names it cannot take (Refs #2494)
 
 - A call of another function of the file is written. Recursion is refused by

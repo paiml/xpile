@@ -27,8 +27,11 @@
 //!     PMAT-010 via `partial def` threaded-state recursion.
 
 mod bound_names;
+mod comp_names;
 mod dropped;
+mod loop_else;
 mod reserved_names;
+mod scope_check;
 pub use dropped::not_carried;
 
 use std::collections::{HashMap, HashSet};
@@ -307,6 +310,10 @@ struct LoweringCtx {
     /// this poisoning, so every branch-parity chain that already emitted a
     /// function-scope `let y = if c { … } else { … };` is untouched.
     if_dead: HashSet<String>,
+    /// The [`LoweringCtx::if_dead`] mechanism for loops: names whose first
+    /// binding is inside a `for`/`while` body and that did not get a
+    /// function-scope declaration. Their `let` dies with the loop block.
+    loop_dead: HashSet<String>,
     /// PMAT-1160: first-use element/K-V type for every local initialised with an
     /// EMPTY collection (`name = []` / `{}` / `list()` / `dict()` / `set()`).
     /// Computed by a pre-pass ([`collect_empty_collection_types`]) that scans the
@@ -561,6 +568,7 @@ impl LoweringCtx {
             try_dead: HashMap::new(),
             // PMAT-1381: populated by the general `Stmt::If` path in `lower_if_stmt`.
             if_dead: HashSet::new(),
+            loop_dead: HashSet::new(),
             // PMAT-1160: populated after construction by a forward scan that needs
             // the fully-built ctx as its type oracle (see `lower_function_def`).
             empty_coll_types: HashMap::new(),
@@ -954,6 +962,113 @@ fn primitive_default(ty: &Type) -> Option<Expr> {
         Type::Str => Some(Expr::LitStr(String::new())),
         _ => None,
     }
+}
+
+/// The value a name pre-declared before a loop holds until the loop binds it.
+fn placeholder_value(ty: &Type) -> Option<Expr> {
+    match ty {
+        Type::List(_) => Some(Expr::ListLit(vec![])),
+        Type::Dict(_, _) => Some(Expr::DictLit(vec![])),
+        Type::Set(_) => Some(Expr::SetLit(vec![])),
+        Type::Tuple(tys) => tys
+            .iter()
+            .map(placeholder_value)
+            .collect::<Option<Vec<_>>>()
+            .map(Expr::TupleLit),
+        other => primitive_default(other),
+    }
+}
+
+/// Whether the loop is a `for` over a literal that is visibly not empty and its
+/// body has no way to skip a later statement.
+fn loop_surely_runs(stmt: &ast::Stmt) -> bool {
+    fn may_skip(body: &[ast::Stmt]) -> bool {
+        body.iter().any(|s| {
+            !matches!(
+                s,
+                ast::Stmt::Assign(_)
+                    | ast::Stmt::AnnAssign(_)
+                    | ast::Stmt::AugAssign(_)
+                    | ast::Stmt::Expr(_)
+                    | ast::Stmt::Pass(_)
+            )
+        })
+    }
+    let int = |e: &ast::Expr| match e {
+        ast::Expr::Constant(c) => match &c.value {
+            ast::Constant::Int(n) => i64::try_from(n).ok(),
+            _ => None,
+        },
+        _ => None,
+    };
+    let ast::Stmt::For(f) = stmt else {
+        return false;
+    };
+    let nonempty = match f.iter.as_ref() {
+        ast::Expr::List(l) => !l.elts.is_empty(),
+        ast::Expr::Tuple(t) => !t.elts.is_empty(),
+        ast::Expr::Call(c) if matches!(c.func.as_ref(), ast::Expr::Name(n) if n.id.as_str() == "range") => {
+            match c.args.as_slice() {
+                [stop] => int(stop).is_some_and(|n| n > 0),
+                [start, stop] => matches!((int(start), int(stop)), (Some(a), Some(b)) if a < b),
+                _ => false,
+            }
+        }
+        _ => false,
+    };
+    nonempty && !may_skip(&f.body)
+}
+
+/// Insert `flag = true` after every assignment to `var` in `stmts`.
+fn set_flag_after_assign(stmts: &mut Vec<Stmt>, var: &str, flag: &str) {
+    let mut out = Vec::with_capacity(stmts.len());
+    let set = || Stmt::Assign {
+        name: flag.to_string(),
+        value: Expr::LitBool(true),
+    };
+    for mut s in std::mem::take(stmts) {
+        match &mut s {
+            Stmt::ForRange { var: v, body, .. } => {
+                set_flag_after_assign(body, var, flag);
+                if v == var {
+                    body.insert(0, set());
+                }
+            }
+            Stmt::While { body, .. }
+            | Stmt::ForEach { body, .. }
+            | Stmt::ForEachPair { body, .. }
+            | Stmt::ForEachZip3 { body, .. } => set_flag_after_assign(body, var, flag),
+            Stmt::If {
+                then_body,
+                else_body,
+                ..
+            } => {
+                set_flag_after_assign(then_body, var, flag);
+                set_flag_after_assign(else_body, var, flag);
+            }
+            Stmt::TryCatch {
+                body,
+                handler,
+                extra_handlers,
+                finally,
+                ..
+            } => {
+                set_flag_after_assign(body, var, flag);
+                set_flag_after_assign(handler, var, flag);
+                for h in extra_handlers {
+                    set_flag_after_assign(&mut h.body, var, flag);
+                }
+                set_flag_after_assign(finally, var, flag);
+            }
+            _ => {}
+        }
+        let binds = matches!(&s, Stmt::Assign { name, .. } if name == var);
+        out.push(s);
+        if binds {
+            out.push(set());
+        }
+    }
+    *stmts = out;
 }
 
 fn for_target_mutated_ast(stmts: &[ast::Stmt], target: &str) -> bool {
@@ -3256,6 +3371,10 @@ impl PythonFrontend {
     ) -> Result<Module, FrontendError> {
         let semantics = profile.alias_semantics;
 
+        // An `else` suite that always runs is just the code after the loop.
+        suite = loop_else::splice(suite);
+        suite = comp_names::separate(suite);
+
         // PMAT-1071: EAGER generator lowering — rewrite each `def g() -> T:
         // … yield e …` (a function containing `yield`) into a list-BUILDING
         // function BEFORE the sig pre-pass + lowering, so everything
@@ -3603,12 +3722,14 @@ impl PythonFrontend {
             reject_same_name_nested_loops(&items)?;
         }
 
-        Ok(Module {
+        let module = Module {
             name: module_name,
             source_lang: SourceLang::Python,
             items,
             ffi_boundaries,
-        })
+        };
+        scope_check::check(&module)?;
+        Ok(module)
     }
 }
 
@@ -6391,7 +6512,7 @@ fn leak_guard_scan(after: &[ast::Stmt], last: &ast::Stmt, name: &str) -> Option<
 /// Reuses the PMAT-687 `flag == false` comparison shape and the PMAT-503a
 /// `Stmt::Raise` lowering (`panic!` on Rust/Ruchy, `unreachable` trap on
 /// WASM), so no new emission machinery is needed on any lane.
-fn leak_guard_stmt(flag: &str, var: &str) -> Stmt {
+fn leak_guard_stmt(flag: &str, var: &str, why: &str) -> Stmt {
     Stmt::If {
         cond: Expr::BinOp {
             op: BinOp::Eq,
@@ -6405,8 +6526,7 @@ fn leak_guard_stmt(flag: &str, var: &str) -> Stmt {
             // the PMAT-1105 gated catch-alls only catch payloads that parse
             // as one; the old bare payload would have escaped them.
             message: Expr::LitStr(format!(
-                "xpile: UnboundLocalError: local variable '{var}' referenced before assignment — \
-                 the `for` loop iterated an EMPTY iterable, so `{var}` was never bound \
+                "xpile: UnboundLocalError: local variable '{var}' referenced before assignment — {why} \
                  (CPython raises exactly here)"
             )),
         }],
@@ -6896,6 +7016,10 @@ fn lower_function_def(
                 }
             }
         }
+        // A was-bound flag for each name pre-declared below, so a read after a
+        // loop that never bound it raises, as CPython does, and does not see
+        // the placeholder value.
+        let mut local_leaks: Vec<(String, String, LeakGuardPos)> = Vec::new();
         // PMAT-1038: pre-declare BODY-BOUND loop locals read after the loop.
         // Python leaks any name assigned in a loop body to function scope
         // (`for i in range(2): row = [i, i]` … then `for row in grid:`
@@ -6910,13 +7034,12 @@ fn lower_function_def(
         // — the body binding then lowers as a plain reassignment. Same
         // PMAT-838/1015 empty-iterable tradeoff (the default survives where
         // Python raises NameError). First cut: top-level body statements
-        // (a binding nested in an inner `if`/loop keeps today's behavior);
-        // list/primitive types (dict/set-valued loop locals keep E0425).
+        // (a binding nested in an inner `if`/loop is refused when read later).
         {
             // (body, optional temp for-target registration)
             type LoopScan<'a> = (&'a Vec<ast::Stmt>, Option<(String, Type)>);
             let loop_scan: Option<LoopScan> = match stmt {
-                ast::Stmt::For(f) if f.orelse.is_empty() => {
+                ast::Stmt::For(f) => {
                     let temp = match f.target.as_ref() {
                         ast::Expr::Name(t) if !ctx.bound.contains(t.id.as_str()) => {
                             match f.iter.as_ref() {
@@ -6942,11 +7065,18 @@ fn lower_function_def(
                     };
                     Some((&f.body, temp))
                 }
-                ast::Stmt::While(w) if w.orelse.is_empty() => Some((&w.body, None)),
+                ast::Stmt::While(w) => Some((&w.body, None)),
                 _ => None,
             };
             if let Some((body, temp)) = loop_scan {
                 let mut after = HashMap::new();
+                if let ast::Stmt::For(ast::StmtFor { orelse, .. })
+                | ast::Stmt::While(ast::StmtWhile { orelse, .. }) = stmt
+                {
+                    for s in orelse {
+                        count_reads_stmt(s, &mut after);
+                    }
+                }
                 for s in &leading[i + 1..] {
                     count_reads_stmt(s, &mut after);
                 }
@@ -6992,12 +7122,13 @@ fn lower_function_def(
                     // function scope); one that isn't is registered scratch-only
                     // so subsequent assignments (`job = parts[2]`) resolve.
                     let read_after = after.get(&name).copied().unwrap_or(0) > 0;
-                    let default = match &ty {
-                        Type::List(_) => Some(Expr::ListLit(vec![])),
-                        other => primitive_default(other),
-                    };
                     if read_after {
-                        if let Some(default) = default {
+                        if let Some(default) = placeholder_value(&ty) {
+                            if ctx.runtime_abort && !loop_surely_runs(stmt) {
+                                if let Some(pos) = leak_guard_scan(&leading[i + 1..], last, &name) {
+                                    local_leaks.push((ctx.fresh_leak_flag(), name.clone(), pos));
+                                }
+                            }
                             stmts.push(Stmt::Let {
                                 name: name.clone(),
                                 ty: ty.clone(),
@@ -7030,7 +7161,21 @@ fn lower_function_def(
         // statements — most notably a multi-assignment `if/else`, where
         // each assigned name gets its own `Let` with an `IfExpr` value
         // (PMAT-005), or a `while` whose body lowers to a nested vec.
-        let lowered = lower_block_stmt(&mut ctx, stmt.clone())?;
+        let mut lowered = lower_block_stmt(&mut ctx, stmt.clone())?;
+        for (flag, var, pos) in local_leaks {
+            set_flag_after_assign(&mut lowered, &var, &flag);
+            stmts.push(Stmt::Let {
+                name: flag.clone(),
+                ty: Type::Bool,
+                value: Expr::LitBool(false),
+                mutable: true,
+            });
+            let guard = leak_guard_stmt(&flag, &var, "the loop never bound it");
+            match pos {
+                LeakGuardPos::Leading(k) => leak_guards.push((i + 1 + k, guard)),
+                LeakGuardPos::Trailing => trailing_leak_guards.push(guard),
+            }
+        }
         // PMAT-1034: settle the leak plan. Only a CONSUMED flag (the loop
         // lowering pushed `flag = true` into its body) gets its declaration
         // and guard — an unconsumed plan (a loop shape without the leak
@@ -7040,6 +7185,9 @@ fn lower_function_def(
         let leak_consumed = std::mem::take(&mut ctx.leak_flag_consumed);
         if let Some((flag, var, pos)) = leak_plan {
             if leak_consumed {
+                let why = format!(
+                    "the `for` loop iterated an EMPTY iterable, so `{var}` was never bound"
+                );
                 stmts.push(Stmt::Let {
                     name: flag.clone(),
                     ty: Type::Bool,
@@ -7048,10 +7196,10 @@ fn lower_function_def(
                 });
                 match pos {
                     LeakGuardPos::Leading(j) => {
-                        leak_guards.push((j, leak_guard_stmt(&flag, &var)));
+                        leak_guards.push((j, leak_guard_stmt(&flag, &var, &why)));
                     }
                     LeakGuardPos::Trailing => {
-                        trailing_leak_guards.push(leak_guard_stmt(&flag, &var));
+                        trailing_leak_guards.push(leak_guard_stmt(&flag, &var, &why));
                     }
                 }
             }
@@ -7591,8 +7739,10 @@ fn lower_block_stmt(ctx: &mut LoweringCtx, stmt: ast::Stmt) -> Result<Vec<Stmt>,
         // PMAT-510 (Tranche 2): a `match` statement → desugar to an
         // `if`/`elif`/`else` chain and lower that (no new IR).
         ast::Stmt::Match(match_stmt) => lower_if_stmt(ctx, desugar_match_to_if(&match_stmt)?),
-        ast::Stmt::While(w) => lower_while_stmt(ctx, w),
-        ast::Stmt::For(f) => lower_for_stmt(ctx, f),
+        ast::Stmt::While(w) => {
+            withdraw_loop_bindings(ctx, |ctx| lower_while_stmt(ctx, w))
+        }
+        ast::Stmt::For(f) => withdraw_loop_bindings(ctx, |ctx| lower_for_stmt(ctx, f)),
         ast::Stmt::Assert(a) => lower_assert_stmt(ctx, a).map(|s| vec![s]),
         // PMAT-502bk: `continue` / `break` loop control. A `continue`
         // inside a `range(...)` for-loop is rejected in `lower_for_stmt`
@@ -9314,7 +9464,7 @@ fn lower_for_stmt(ctx: &mut LoweringCtx, mut f: ast::StmtFor) -> Result<Vec<Stmt
         // flag before each `break`, then run the `else` under `if !__brokeN`.
         let orelse = std::mem::take(&mut f.orelse);
         let flag = ctx.fresh_break_flag();
-        let mut loop_stmts = lower_for_stmt(ctx, f)?;
+        let mut loop_stmts = withdraw_loop_bindings(ctx, |ctx| lower_for_stmt(ctx, f))?;
         for s in &mut loop_stmts {
             inject_break_flag_into_loop(s, &flag);
         }
@@ -10210,6 +10360,44 @@ fn optional_inner_truthy_body(inner: &Type) -> Option<(Expr, bool)> {
     }
 }
 
+/// Lower a loop, then withdraw every name its body bound that has no `let`
+/// outside the loop block. Python leaks such a name to function scope, but the
+/// emitted Rust `let` dies at the closing brace, so leaving the name in
+/// `ctx.bound` made a later read, or a later rebinding, emit Rust that rustc
+/// rejects (E0425). After this a rebinding gets its own `let`, and a read is
+/// refused by name. This is PMAT-1381's rule for `if`, applied to loops.
+fn withdraw_loop_bindings(
+    ctx: &mut LoweringCtx,
+    lower: impl FnOnce(&mut LoweringCtx) -> Result<Vec<Stmt>, FrontendError>,
+) -> Result<Vec<Stmt>, FrontendError> {
+    let before = ctx.bound.clone();
+    let lowered = lower(ctx)?;
+    let declared = |name: &str| {
+        lowered.iter().any(|s| match s {
+            Stmt::Let { name: n, .. } => n == name,
+            Stmt::LetTuple { names, .. } => names.iter().any(|n| n == name),
+            Stmt::ForRange {
+                var,
+                declares: true,
+                ..
+            } => var == name,
+            _ => false,
+        })
+    };
+    let dead: Vec<String> = ctx
+        .bound
+        .difference(&before)
+        .filter(|n| !declared(n))
+        .cloned()
+        .collect();
+    for n in dead {
+        ctx.bound.remove(&n);
+        ctx.name_types.remove(&n);
+        ctx.loop_dead.insert(n);
+    }
+    Ok(lowered)
+}
+
 fn lower_while_stmt(ctx: &mut LoweringCtx, w: ast::StmtWhile) -> Result<Vec<Stmt>, FrontendError> {
     let orelse = w.orelse;
     let cond = truthy_condition(ctx, lower_test_in_ctx(ctx, *w.test)?);
@@ -10219,27 +10407,29 @@ fn lower_while_stmt(ctx: &mut LoweringCtx, w: ast::StmtWhile) -> Result<Vec<Stmt
             ctx.fn_name
         )));
     }
-    let mut body = Vec::with_capacity(w.body.len());
-    for stmt in w.body {
-        body.extend(lower_block_stmt(ctx, stmt)?);
-    }
+    let while_body = w.body;
+    let mut lowered = withdraw_loop_bindings(ctx, |ctx| {
+        let mut body = Vec::with_capacity(while_body.len());
+        for stmt in while_body {
+            body.extend(lower_block_stmt(ctx, stmt)?);
+        }
+        Ok(vec![Stmt::While { cond, body }])
+    })?;
     if orelse.is_empty() {
-        return Ok(vec![Stmt::While { cond, body }]);
+        return Ok(lowered);
     }
     // PMAT-687: `while … else:` — the `else` runs iff the loop exited via its
     // condition (NOT a `break`). Set a fresh flag before each break, then run the
     // `else` under `if !flag`.
     let flag = ctx.fresh_break_flag();
-    let body = inject_loop_break_flag(body, &flag);
+    for s in &mut lowered {
+        inject_break_flag_into_loop(s, &flag);
+    }
     let mut else_body = Vec::new();
     for stmt in orelse {
         else_body.extend(lower_block_stmt(ctx, stmt)?);
     }
-    Ok(wrap_loop_else(
-        &flag,
-        vec![Stmt::While { cond, body }],
-        else_body,
-    ))
+    Ok(wrap_loop_else(&flag, lowered, else_body))
 }
 
 /// Lower `assert cond` / `assert cond, msg` to [`Stmt::Assert`]. PMAT-009;
@@ -14489,6 +14679,36 @@ fn lower_assignment_try(
     }
 }
 
+/// `a + b` where one side is a `str`. A number on the other side is a
+/// `TypeError` in Python; `Expr::Concat` would print it, as an f-string does.
+fn join_strings(ctx: &LoweringCtx, lhs: Expr, rhs: Expr) -> Result<Expr, FrontendError> {
+    let number = |e: &Expr| {
+        let ty = match e {
+            Expr::LitInt(_) | Expr::Len(_) => Type::I64,
+            Expr::LitFloat(_) | Expr::FloatBinOp { .. } => Type::F64,
+            Expr::LitBool(_) => Type::Bool,
+            Expr::Ident(n) => ctx.name_types.get(n)?.clone(),
+            _ => return None,
+        };
+        match ty {
+            Type::I64 => Some("int"),
+            Type::F64 => Some("float"),
+            Type::Bool => Some("bool"),
+            _ => None,
+        }
+    };
+    if let Some(got) = number(&lhs).or_else(|| number(&rhs)) {
+        return Err(FrontendError::Lower(format!(
+            "function `{}`: joins `str` and `{got}` with `+` — CPython raises TypeError; use `str(...)` or an f-string",
+            ctx.fn_name
+        )));
+    }
+    Ok(Expr::Concat {
+        lhs: Box::new(lhs),
+        rhs: Box::new(rhs),
+    })
+}
+
 /// PMAT-470 (R1): lower an augmented assignment `x <op>= e` to the
 /// reassignment `x = x <op> e`, reusing the existing `BinOp` machinery
 /// (so overflow checking, str-concat detection, etc. apply uniformly).
@@ -14538,10 +14758,7 @@ fn combine_aug(
     if matches!(op, BinOp::Add)
         && (infer_type_in_ctx(ctx, &lhs) == Type::Str || infer_type_in_ctx(ctx, &rhs) == Type::Str)
     {
-        Ok(Expr::Concat {
-            lhs: Box::new(lhs),
-            rhs: Box::new(rhs),
-        })
+        join_strings(ctx, lhs, rhs)
     } else if matches!(op, BinOp::Add)
         && matches!(infer_type_in_ctx(ctx, &lhs), Type::List(_))
         && matches!(infer_type_in_ctx(ctx, &rhs), Type::List(_))
@@ -19290,16 +19507,10 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                         && call.args.len() == 1
                     {
                         let mut arg = lower_expr_in_ctx(ctx, call.args[0].clone())?;
-                        // PMAT-855 (HUNT-V28 #8): a BOOL needle into an int-keyed
-                        // list — `[1, 2].count(True)` — coerce bool→i64 (Python
-                        // `True == 1`), like the membership (`in`) path and the
-                        // bool dict-key coercion (PMAT-829). Without it the
-                        // `ListQuery` compare was `**__e == true` (i64 == bool) →
-                        // rustc E0308.
-                        if matches!(infer_type_in_ctx(ctx, &recv), Type::List(e) if *e == Type::I64)
-                            && matches!(infer_type_in_ctx(ctx, &arg), Type::Bool)
-                        {
-                            arg = to_i64_operand(ctx, arg);
+                        // PMAT-855 (HUNT-V28 #8): `[1, 2].count(True)` is 1 in
+                        // Python; `i64 == bool` is E0308 in Rust.
+                        if let Type::List(elem) = infer_type_in_ctx(ctx, &recv) {
+                            arg = needle(ctx, arg, &elem)?;
                         }
                         return Ok(Expr::ListQuery {
                             list: Box::new(recv),
@@ -21663,11 +21874,7 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                     // PMAT-565: `True in xs` over a list[int] — coerce the bool
                     // needle to i64 (bool is an int subtype) so `contains` gets a
                     // matching element type (else `contains(&true)` on Vec<i64>).
-                    let elem = if *list_elem == Type::I64 {
-                        to_i64_operand(ctx, elem)
-                    } else {
-                        elem
-                    };
+                    let elem = needle(ctx, elem, &list_elem)?;
                     let contains = Expr::ListContains {
                         list: Box::new(rhs),
                         elem: Box::new(elem),
@@ -21971,10 +22178,7 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                 && (infer_type_in_ctx(ctx, &lhs) == Type::Str
                     || infer_type_in_ctx(ctx, &rhs) == Type::Str)
             {
-                return Ok(Expr::Concat {
-                    lhs: Box::new(lhs),
-                    rhs: Box::new(rhs),
-                });
+                return join_strings(ctx, lhs, rhs);
             }
             // PMAT-502k: `seq * n` / `n * seq` sequence repetition.
             if matches!(op, BinOp::Mul) {
@@ -22246,6 +22450,15 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
             let name = n.id.as_str();
             Err(FrontendError::Lower(format!(
                 "function `{}`: `{name}` is first bound inside an `if`/`elif`/`else` branch and read after the `if` — the branches compile to block-scoped Rust blocks, so the binding does not survive them (CPython leaks it to function scope but leaves it path-dependently unset, raising UnboundLocalError when no binding branch ran — which the value model cannot express). Bind `{name}` before the `if` (e.g. `{name} = <default>`) and reassign it in the branches",
+                ctx.fn_name
+            )))
+        }
+        ast::Expr::Name(n)
+            if !ctx.bound.contains(n.id.as_str()) && ctx.loop_dead.contains(n.id.as_str()) =>
+        {
+            let name = n.id.as_str();
+            Err(FrontendError::Lower(format!(
+                "function `{}`: `{name}` is first bound inside a loop and read after it — the loop body is a Rust block, so the binding does not survive it (CPython leaks it to function scope, unset if the loop never ran). Bind `{name}` before the loop (e.g. `{name} = <default>`)",
                 ctx.fn_name
             )))
         }
@@ -25259,6 +25472,26 @@ fn coerce_expr_to_type(ctx: &LoweringCtx, expr: Expr, target: &Type) -> Expr {
         }
         _ => expr,
     }
+}
+
+/// A value looked for in a list whose elements are `elem`. Python compares
+/// numbers of any type by value. Rust wants one type, so an int literal beside
+/// floats becomes a float when that is exact; any other mix is refused.
+fn needle(ctx: &LoweringCtx, e: Expr, elem: &Type) -> Result<Expr, FrontendError> {
+    let got = infer_type_in_ctx(ctx, &e);
+    Ok(match (elem, &got, &e) {
+        (Type::I64, Type::Bool, _) => to_i64_operand(ctx, e),
+        (Type::F64, Type::I64, Expr::LitInt(n)) if n.unsigned_abs() <= 1 << 53 => {
+            to_f64_operand(ctx, e)
+        }
+        (Type::F64, Type::I64 | Type::Bool, _) | (Type::I64 | Type::Bool, Type::F64, _) => {
+            return Err(FrontendError::Lower(format!(
+                "function `{}`: looks for an int among floats, or a float among ints — Python compares them by value, and that is not supported; give both one type",
+                ctx.fn_name
+            )))
+        }
+        _ => e,
+    })
 }
 
 fn to_f64_operand(ctx: &LoweringCtx, e: Expr) -> Expr {
