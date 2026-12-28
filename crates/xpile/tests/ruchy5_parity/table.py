@@ -1,7 +1,7 @@
 """Runs each program of a file under CPython and prints one line for each call:
 the program, the function, the types, the arguments for CPython, Rust and
-Ruchy 5, and the result. `stop` is any exception, `past` is any int step whose
-value is outside 64 bits.
+Ruchy 5, and the result. `stop` is any exception. `past` and the result of CPython
+stands for a call with an int step whose value is outside 64 bits.
 
     table.py <programs> <seed> <random calls of each program>"""
 
@@ -74,7 +74,8 @@ for step in ["add", "sub", "mul", "neg", "abs", "floordiv", "mod"]:
 
 
 def counted(*args):
-    return map(Int, range(*args))
+    kind = Int if any(type(a) is Int for a in args) else int
+    return map(kind, range(*args))
 
 
 def rust(v):
@@ -113,14 +114,17 @@ def own(v):
 
 
 def result_of(function, args, ret):
-    args = [own(v) for v in args]
+    def run(args):
+        try:
+            result = function(*args)
+            return text(float(result) if ret == "float" else result)
+        except (ArithmeticError, IndexError):
+            return "stop"
+
     try:
-        result = function(*args)
-        return text(float(result) if ret == "float" else result)
-    except (ArithmeticError, IndexError):
-        return "stop"
+        return run([own(v) for v in args])
     except Past:
-        return "past"
+        return "past " + run(args)
 
 
 random.seed(int(sys.argv[2]))

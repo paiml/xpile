@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const STOP: &str = "stop";
-const PAST: &str = "past";
+const PAST: &str = "past ";
 const RANDOM_CALLS: &str = "200";
 
 /// One call of the table.
@@ -293,16 +293,18 @@ impl Lanes {
     }
 }
 
-/// Names a call without one answer. Where a step leaves 64 bits all three stop.
+/// Names a call without one answer. Where a step leaves 64 bits all three stop;
+/// only xpile's Rust can have the answer of CPython, from a product in 128 bits.
 fn difference(c: &Call, got: [&str; 3]) -> Option<String> {
-    let want = if c.want == PAST { STOP } else { &c.want };
-    let same = |got: &&str| **got == *want;
+    let exact = c.want.strip_prefix(PAST);
+    let want = if exact.is_some() { STOP } else { &c.want };
+    let same = |(k, got): (usize, &&str)| **got == *want || k == 0 && exact == Some(*got);
     let line = || {
         let [rust, run, compiled] = got;
         let (function, python, want) = (&c.function, &c.python, &c.want);
         format!("{function}({python}): CPython {want}, Rust {rust}, Ruchy {run}, Ruchy's Rust {compiled}")
     };
-    (!got.iter().all(same)).then(line)
+    (!got.iter().enumerate().all(same)).then(line)
 }
 
 #[test]
@@ -312,7 +314,11 @@ fn cpython_rust_and_ruchy_give_one_answer() {
     println!("XPILE_SEED={seed}");
     let lanes = Lanes::new(&ruchy, &dir, seed);
     let found = lanes.differences(&ruchy, &dir);
-    let past = lanes.calls.iter().filter(|c| c.want == PAST).count();
+    let past = lanes
+        .calls
+        .iter()
+        .filter(|c| c.want.starts_with(PAST))
+        .count();
     println!(
         "parity: programs {}, calls {}, past 64 bits {past}, other differences {}",
         lanes.rust.len(),
@@ -460,9 +466,11 @@ fn a_wrong_answer_of_any_program_is_a_difference() {
         ("3", ["3", STOP, "3"], false),
         (STOP, [STOP, STOP, STOP], true),
         (STOP, [STOP, "0", STOP], false),
-        (PAST, [STOP, STOP, STOP], true),
-        (PAST, ["-9", STOP, STOP], false),
-        (PAST, [STOP, STOP, "-9"], false),
+        ("past 7", [STOP, STOP, STOP], true),
+        ("past 7", ["7", STOP, STOP], true),
+        ("past 7", ["-9", STOP, STOP], false),
+        ("past 7", ["7", "7", STOP], false),
+        ("past 7", [STOP, STOP, "-9"], false),
     ] {
         let found = difference(&row(want), got);
         assert_eq!(found.is_none(), same, "{want} {got:?}");

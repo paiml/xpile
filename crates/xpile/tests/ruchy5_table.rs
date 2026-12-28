@@ -71,7 +71,9 @@ fn every_row_is_what_xpile_does() {
         let holds = if row.refused {
             out.status.code() == Some(1) && text.is_empty() && why.contains(&row.ruchy)
         } else {
-            let body = text.split_once(":=\n").map(|t| t.1);
+            // The helpers stand before `f`.
+            let f = text.split_once("\ndef f ").map_or(&*text, |t| t.1);
+            let body = f.split_once(":=\n").map(|t| t.1);
             out.status.success() && body == Some(&indented(&row.ruchy, "  "))
         };
         if !holds {

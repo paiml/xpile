@@ -52,7 +52,7 @@ fn what_is_outside_is_refused_by_name() {
     let deep = (0..64).fold(id("a"), |x, _| un(UnOp::Neg, x));
     for (e, name) in [
         (E::DictLit(vec![]), "`DictLit`"),
-        (bin(BinOp::FloorDiv, id("a"), id("b")), "`FloorDiv`"),
+        (bin(BinOp::Pow, id("a"), id("b")), "`Pow`"),
         (bin(BinOp::Add, id("a"), id("p")), "Int and Bool"),
         (bin(BinOp::Eq, id("a"), id("x")), "Int and f64"),
         (un(UnOp::Not, id("a")), "`Not` on Int"),

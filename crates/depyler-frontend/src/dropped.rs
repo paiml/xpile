@@ -6,9 +6,9 @@ use rustpython_parser::Parse;
 use std::collections::HashSet;
 
 /// All names with a meaning for the reader in the code that is allowed here.
-const CALLS: [&str; 3] = ["bool", "len", "round"];
+const CALLS: [&str; 6] = ["abs", "bool", "len", "max", "min", "round"];
 const TYPES: [&str; 3] = ["bool", "float", "int"];
-const OPERATORS: [O; 3] = [O::Add, O::Sub, O::Mult];
+const OPERATORS: [O; 6] = [O::Add, O::Sub, O::Mult, O::Div, O::FloorDiv, O::Mod];
 
 /// Refuses `x` by its kind. The text is only shown; nothing is decided by it.
 fn no(x: &impl std::fmt::Debug) -> Option<String> {
@@ -64,7 +64,17 @@ impl Bound {
                 parts.into_iter().find_map(|e| self.expr(e))
             }
             E::Call(c) => match (&*c.func, &c.args[..], &c.keywords[..]) {
-                (E::Name(f), [x], []) if CALLS.contains(&f.id.as_str()) => self.expr(x),
+                // Of one list, `min` and `max` look at its values.
+                (E::Name(f), args, [])
+                    if matches!(f.id.as_str(), "max" | "min") && args.len() > 1 =>
+                {
+                    all(args)
+                }
+                (E::Name(f), [x], [])
+                    if matches!(f.id.as_str(), "abs" | "bool" | "len" | "round") =>
+                {
+                    self.expr(x)
+                }
                 (E::Name(f), ..) => Some(format!("this call of `{}`", f.id)),
                 _ => no(e),
             },

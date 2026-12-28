@@ -219,15 +219,15 @@ Parameters and results have the type `int`, `float` or `bool`; a parameter can b
 `xs[0]`, `xs[-1]`, `len(xs)`, `for x in xs`, and `xs[i]` in `for i in range(len(xs))`. The body assigns names (`=`, `+=`,
 `-=`, `*=`, `x: int = 1`, `x = y = 1`, `x, y = y, x`), may hold `pass`, `if`, `elif`, `else`, an early
 `return`, `while` and `for i in range(...)` with the step 1 or -1, and returns a value on every way through it.
-Expressions are names, numbers, `True`, `False`, `+ - *`, negation, a comparison of two values, `not`,
-`and` / `or` of `bool`, `x if p else y`, `bool(x)`, `round(n)` of an `int`; both sides of an operator have one type.
+Expressions are names, numbers, `True`, `False`, `+ - * // %`, `/` with a float, negation, a comparison of two values, `not`,
+`and` / `or` of `bool`, `x if p else y`, `bool(x)`, `round(n)` of an `int`, `abs`, and `min` / `max` of two or more; both sides of an operator have one type, except an `int` beside a `float` in arithmetic.
 
 [Python to Ruchy 5, form by form](ruchy5.md) shows each form with its text.
 
 Everything else is refused by name and no file is written: any other import or call, a parameter default,
 a missing type, an encoding line (`coding:` or `coding=` in line 1 or 2, also for UTF-8), a returned float
 literal of 2^53 or more, and a name that is not ASCII, starts with a capital letter or `__`, is a word of
-Ruchy 5, or is `bool`, `round`, `len`, `range`, `list`, `int` or `float`. `xpile program comply` refuses the same.
+Ruchy 5, or is `abs`, `bool`, `round`, `len`, `min`, `max`, `range`, `list`, `int` or `float`. `xpile program comply` refuses the same.
 
 `xpile audit` does not measure this spelling. Comments are not kept. Under `-> float`, `return 3` is
 written `3.0`. An integer result outside 64 bits stops the written program; CPython goes on.
