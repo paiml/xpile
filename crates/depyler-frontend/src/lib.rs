@@ -29,6 +29,7 @@
 mod bound_names;
 mod comp_names;
 mod dropped;
+mod files;
 mod int_in_float;
 mod loop_else;
 mod reserved_names;
@@ -5703,8 +5704,7 @@ fn lower_explicit_ctor_call(
     }
     let mut values: Vec<Option<Expr>> = vec![None; param_names.len()];
     for (i, arg) in call.args.iter().enumerate() {
-        let v = lower_expr_in_ctx(ctx, arg.clone())?;
-        values[i] = Some(coerce_lowered_to_optional(ctx, v, param_types.get(i)));
+        values[i] = Some(lower_arg(ctx, arg, param_types.get(i))?);
     }
     for kw in &call.keywords {
         let Some(kw_name) = kw.arg.as_ref().map(|id| id.to_string()) else {
@@ -5725,8 +5725,7 @@ fn lower_explicit_ctor_call(
  ctx.fn_name
             )));
         }
-        let v = lower_expr_in_ctx(ctx, kw.value.clone())?;
-        values[i] = Some(coerce_lowered_to_optional(ctx, v, param_types.get(i)));
+        values[i] = Some(lower_arg(ctx, &kw.value, param_types.get(i))?);
     }
     // Fill trailing omissions from the declared parameter defaults.
     for (i, slot) in values.iter_mut().enumerate() {
@@ -8837,39 +8836,18 @@ fn lower_expr_stmt_as_cmd(ctx: &LoweringCtx, e: ast::StmtExpr) -> Result<Stmt, F
  ctx.fn_name
         )));
     };
-    // PMAT-1075: `open(<path>, "w").write(<content>)` as a statement — write a
-    // whole str to a file (truncating). The receiver is `open(<path>, "w")`
-    // (two args, mode `"w"`); lower to `Stmt::FileWrite`. Mode `"a"` (append)
-    // refuses precisely; the expr form `n = open(...).write(s)` (the char count)
-    // is a follow-up.
-    if let ast::Expr::Attribute(wa) = call.func.as_ref() {
-        if wa.attr.as_str() == "write" && call.args.len() == 1 {
-            if let ast::Expr::Call(open_call) = wa.value.as_ref() {
-                if let ast::Expr::Name(fname) = open_call.func.as_ref() {
-                    if fname.id.as_str() == "open" && open_call.keywords.is_empty() {
-                        // Mode is the optional 2nd positional arg (default "r").
-                        let mode = match open_call.args.get(1) {
-                            Some(ast::Expr::Constant(c)) => match &c.value {
-                                ast::Constant::Str(s) => s.clone(),
-                                _ => String::new(),
-                            },
-                            None => "r".to_string(),
-                            _ => String::new(),
-                        };
-                        if open_call.args.len() == 2 && (mode == "w" || mode == "a") {
-                            // PMAT-1075/1078: "w" truncates, "a" appends.
-                            let path = lower_expr_in_ctx(ctx, open_call.args[0].clone())?;
-                            let content = lower_expr_in_ctx(ctx, call.args[0].clone())?;
-                            return Ok(Stmt::FileWrite {
-                                path,
-                                content,
-                                append: mode == "a",
-                            });
-                        }
-                    }
-                }
-            }
-        }
+    // PMAT-1075/1078: `open(P, "w").write(S)`, or "a".
+    if let Some(files::FileOp::Write {
+        path,
+        content,
+        append,
+    }) = files::operation(&call)?
+    {
+        return Ok(Stmt::FileWrite {
+            path: lower_expr_in_ctx(ctx, path.clone())?,
+            content: lower_expr_in_ctx(ctx, content.clone())?,
+            append,
+        });
     }
     // PMAT-1051 (sweep #12): a CONTAINER-MUTATOR method call
     // (`.append`/`.extend`/…) that reached here has a receiver shape the
@@ -11978,6 +11956,11 @@ fn transform_with_statements(suite: &mut Vec<ast::Stmt>) -> Result<(), FrontendE
         for s in body {
             match s {
                 Stmt::With(w) => {
+                    if let Some(sub_body) = files::without_handle(&w, counter)? {
+                        let rewritten = rewrite(sub_body, cms, mut_cms, unsound_cms, counter)?;
+                        out.extend(rewritten);
+                        continue;
+                    }
                     if w.items.len() != 1 {
                         return Err(FrontendError::Lower(
                             "a `with` with multiple items (`with a, b:`) is not supported at v0.2.0 — nest them".into(),
@@ -11985,17 +11968,6 @@ fn transform_with_statements(suite: &mut Vec<ast::Stmt>) -> Result<(), FrontendE
                     }
                     let rng = w.range;
                     let item = &w.items[0];
-                    // PMAT-1076: `with open(P[, mode]) as f: BODY` — the idiomatic
-                    // file form. Substitute the single `f.read()` / `f.write(s)`
-                    // with `open(P)` / `open(P,"w")` (PMAT-1074/1075 recognize
-                    // those) and UNWRAP the `with` (read_to_string / fs::write each
-                    // open+op+close, matching a single-op handle). Refuses multiple
-                    // ops (truncation/read-once divergence) and any other use of f.
-                    if let Some(sub_body) = try_desugar_with_open(&w)? {
-                        let rewritten = rewrite(sub_body, cms, mut_cms, unsound_cms, counter)?;
-                        out.extend(rewritten);
-                        continue;
-                    }
                     let cls = match &item.context_expr {
                         Expr::Call(call) => match call.func.as_ref() {
                             Expr::Name(n) if cms.contains_key(n.id.as_str()) => n.id.to_string(),
@@ -12205,288 +12177,15 @@ fn transform_with_statements(suite: &mut Vec<ast::Stmt>) -> Result<(), FrontendE
     Ok(())
 }
 
-/// PMAT-1076: desugar `with open(P[, mode]) as f: BODY` (the idiomatic file
-/// form). Returns `Some(body)` with each `f.read()` / `f.write(s)` rewritten to
-/// `open(P)...` / `open(P, "w")...` (which PMAT-1074/1075 lower) and the `with`
-/// UNWRAPPED — `read_to_string` / `fs::write` each open+op+close, matching a
-/// SINGLE-op handle. Returns `None` if the context isn't `open(...)` (fall
-/// through to the user-context-manager path). Refuses (Err): multiple f-ops (a
-/// second read returns "" / a second write truncates — divergence), append
-/// mode, no `as f`, and any use of `f` other than `f.read()`/`f.write()`.
-fn try_desugar_with_open(w: &ast::StmtWith) -> Result<Option<Vec<ast::Stmt>>, FrontendError> {
-    use ast::Expr;
-    if w.items.len() != 1 {
-        return Ok(None);
-    }
-    let item = &w.items[0];
-    // The context must be `open(P[, mode])`.
-    let Expr::Call(open_call) = &item.context_expr else {
-        return Ok(None);
-    };
-    let Expr::Name(fname) = open_call.func.as_ref() else {
-        return Ok(None);
-    };
-    if fname.id.as_str() != "open" || !open_call.keywords.is_empty() {
-        return Ok(None);
-    }
-    // It IS a `with open(...)`. From here, any problem is a precise Err.
-    let Some(vars) = item.optional_vars.as_deref() else {
-        return Err(FrontendError::Lower(
-            "`with open(...):` without an `as f:` binding is not supported at v0.2.0 — bind the handle".into(),
-        ));
-    };
-    let Expr::Name(handle) = vars else {
-        return Err(FrontendError::Lower(
-            "`with open(...) as <target>:` requires a simple name target at v0.2.0".into(),
-        ));
-    };
-    let handle = handle.id.to_string();
-    let path = open_call
-        .args
-        .first()
-        .cloned()
-        .ok_or_else(|| FrontendError::Lower("`with open()` needs a path argument".into()))?;
-    let mode = match open_call.args.get(1) {
-        Some(Expr::Constant(c)) => match &c.value {
-            ast::Constant::Str(s) => s.clone(),
-            _ => String::new(),
-        },
-        None => "r".to_string(),
-        _ => String::new(),
-    };
-    let want = match mode.as_str() {
-        "r" | "rt" | "" => "read",
-        "w" | "wt" => "write",
-        "a" => "write", // PMAT-1078: append — a write-mode op, distinguished below
-
-        other => {
-            return Err(FrontendError::Lower(format!(
-                "`with open(path, \"{other}\") as f:` — v0.2.0 supports read (\"r\") and write (\"w\") modes"
-            )))
-        }
-    };
-    // Build the `open(P[, "w"])` receiver the op-site substitution uses.
-    let is_append = mode == "a";
-    let open_recv = |write: bool| -> Expr {
-        let mut args = vec![path.clone()];
-        if write {
-            args.push(Expr::Constant(ast::ExprConstant {
-                range: open_call.range,
-                value: ast::Constant::Str(if is_append { "a" } else { "w" }.to_string()),
-                kind: None,
-            }));
-        }
-        Expr::Call(ast::ExprCall {
-            range: open_call.range,
-            func: Box::new(Expr::Name(ast::ExprName {
-                range: open_call.range,
-                id: ast::Identifier::new("open"),
-                ctx: ast::ExprContext::Load,
-            })),
-            args,
-            keywords: vec![],
-        })
-    };
-
-    // Substitute f.read()/f.write() receivers with open(...), counting f-ops and
-    // rejecting any other reference to the handle. `count`/`err` thread through
-    // the recursive expr walk.
-    struct Sub<'a> {
-        handle: &'a str,
-        want: &'a str,
-        ops: usize,
-        bad: Option<String>,
-        open_recv: &'a dyn Fn(bool) -> Expr,
-    }
-    impl Sub<'_> {
-        fn expr(&mut self, e: &mut Expr) {
-            match e {
-                Expr::Call(c) => {
-                    // Is this `<handle>.read()/.write(...)`?
-                    if let Expr::Attribute(a) = c.func.as_mut() {
-                        if let Expr::Name(n) = a.value.as_ref() {
-                            if n.id.as_str() == self.handle {
-                                let m = a.attr.as_str();
-                                if (self.want == "read" && m == "read" && c.args.is_empty())
-                                    || (self.want == "write" && m == "write" && c.args.len() == 1)
-                                {
-                                    self.ops += 1;
-                                    *a.value = (self.open_recv)(self.want == "write");
-                                    for arg in c.args.iter_mut() {
-                                        self.expr(arg);
-                                    }
-                                    return;
-                                }
-                                self.bad.get_or_insert_with(|| format!(
-                                    "`with open(...) as {h}:` uses `{h}.{m}(...)` — v0.2.0 supports a single `{h}.{want}(...)` on the handle (matching the mode); `readlines`/`for line in {h}`/re-use are follow-ups",
-                                    h = self.handle, m = m, want = self.want
-                                ));
-                                return;
-                            }
-                        }
-                    }
-                    self.expr(c.func.as_mut());
-                    for arg in c.args.iter_mut() {
-                        self.expr(arg);
-                    }
-                }
-                Expr::Name(n) => {
-                    if n.id.as_str() == self.handle {
-                        self.bad.get_or_insert_with(|| format!(
-                            "`with open(...) as {h}:` uses the handle `{h}` other than as `{h}.{want}(...)` — not supported at v0.2.0",
-                            h = self.handle, want = self.want
-                        ));
-                    }
-                }
-                Expr::BinOp(b) => {
-                    self.expr(&mut b.left);
-                    self.expr(&mut b.right);
-                }
-                Expr::BoolOp(b) => {
-                    for v in b.values.iter_mut() {
-                        self.expr(v);
-                    }
-                }
-                Expr::UnaryOp(u) => self.expr(&mut u.operand),
-                Expr::Compare(cmp) => {
-                    self.expr(&mut cmp.left);
-                    for c in cmp.comparators.iter_mut() {
-                        self.expr(c);
-                    }
-                }
-                Expr::Attribute(a) => self.expr(&mut a.value),
-                Expr::Subscript(s) => {
-                    self.expr(&mut s.value);
-                    self.expr(&mut s.slice);
-                }
-                Expr::IfExp(ie) => {
-                    self.expr(&mut ie.test);
-                    self.expr(&mut ie.body);
-                    self.expr(&mut ie.orelse);
-                }
-                Expr::List(l) => {
-                    for el in l.elts.iter_mut() {
-                        self.expr(el);
-                    }
-                }
-                Expr::Tuple(t) => {
-                    for el in t.elts.iter_mut() {
-                        self.expr(el);
-                    }
-                }
-                Expr::Set(s) => {
-                    for el in s.elts.iter_mut() {
-                        self.expr(el);
-                    }
-                }
-                _ => {}
-            }
-        }
-        fn stmt(&mut self, s: &mut ast::Stmt) {
-            match s {
-                ast::Stmt::Expr(e) => self.expr(&mut e.value),
-                ast::Stmt::Assign(a) => self.expr(&mut a.value),
-                ast::Stmt::AugAssign(a) => self.expr(&mut a.value),
-                ast::Stmt::AnnAssign(a) => {
-                    if let Some(v) = a.value.as_mut() {
-                        self.expr(v);
-                    }
-                }
-                ast::Stmt::Return(r) => {
-                    if let Some(v) = r.value.as_mut() {
-                        self.expr(v);
-                    }
-                }
-                ast::Stmt::If(i) => {
-                    self.expr(&mut i.test);
-                    for st in i.body.iter_mut().chain(i.orelse.iter_mut()) {
-                        self.stmt(st);
-                    }
-                }
-                ast::Stmt::While(wl) => {
-                    self.expr(&mut wl.test);
-                    for st in wl.body.iter_mut() {
-                        self.stmt(st);
-                    }
-                }
-                ast::Stmt::For(fo) => {
-                    // PMAT-1077: `for line in f:` (read handle) — substitute the
-                    // iterable `f` with `open(P)` so the for-loop lowering reads
-                    // the file's lines (keepends). Counts as the single op.
-                    if self.want == "read"
-                        && matches!(fo.iter.as_ref(), Expr::Name(n) if n.id.as_str() == self.handle)
-                    {
-                        self.ops += 1;
-                        *fo.iter = (self.open_recv)(false);
-                    } else {
-                        self.expr(&mut fo.iter);
-                    }
-                    for st in fo.body.iter_mut() {
-                        self.stmt(st);
-                    }
-                }
-                ast::Stmt::Assert(a) => self.expr(&mut a.test),
-                _ => {}
-            }
-        }
-    }
-    let orf = open_recv;
-    let mut sub = Sub {
-        handle: &handle,
-        want,
-        ops: 0,
-        bad: None,
-        open_recv: &orf,
-    };
-    let mut body = w.body.clone();
-    for st in body.iter_mut() {
-        sub.stmt(st);
-    }
-    if let Some(msg) = sub.bad {
-        return Err(FrontendError::Lower(msg));
-    }
-    if sub.ops == 0 {
-        return Err(FrontendError::Lower(format!(
-            "`with open(...) as {handle}:` never uses `{handle}.{want}(...)` — the handle is unused; v0.2.0 needs exactly one op on it"
-        )));
-    }
-    if sub.ops > 1 {
-        return Err(FrontendError::Lower(format!(
-            "`with open(...) as {handle}:` uses `{handle}.{want}(...)` {} times — v0.2.0 supports a single op (a second read returns \"\" / a second write truncates, which the reopen model would diverge on)",
-            sub.ops
-        )));
-    }
-    Ok(Some(body))
-}
-
-/// PMAT-1077: if `iter` is `open(P[, "r"])` (a for-loop iterable → the file's
-/// lines with keepends), lower it to `Expr::FileReadLines(P)`. Returns `None`
-/// for any other iterable (fall through to the normal iterable lowering).
-/// Write/other modes on a for-iterable refuse via the normal open()-handle
-/// paths, not here.
+/// PMAT-1077: `for line in open(P)` — the lines of the file, each with its end.
 fn try_lower_open_lines(
     ctx: &LoweringCtx,
     iter: &ast::Expr,
 ) -> Result<Option<Expr>, FrontendError> {
-    let ast::Expr::Call(call) = iter else {
+    let Some(path) = files::lines(iter)? else {
         return Ok(None);
     };
-    let ast::Expr::Name(n) = call.func.as_ref() else {
-        return Ok(None);
-    };
-    if n.id.as_str() != "open" || call.args.is_empty() || !call.keywords.is_empty() {
-        return Ok(None);
-    }
-    // A read-ish mode only (default "r"); a "w"/"a" open isn't iterable in
-    // Python either — leave those to refuse elsewhere.
-    if let Some(ast::Expr::Constant(c)) = call.args.get(1) {
-        if let ast::Constant::Str(m) = &c.value {
-            if !matches!(m.as_str(), "r" | "rt" | "") {
-                return Ok(None);
-            }
-        }
-    }
-    let path = lower_expr_in_ctx(ctx, call.args[0].clone())?;
+    let path = lower_expr_in_ctx(ctx, path.clone())?;
     Ok(Some(Expr::FileReadLines(Box::new(path))))
 }
 
@@ -17087,6 +16786,31 @@ fn types_exact_equal(a: &Type, b: &Type) -> Option<bool> {
     }
 }
 
+/// An argument for a parameter of type `target`. `f([])` and `f({"a": []})` take
+/// the type of the empty value from the parameter.
+fn lower_arg(
+    ctx: &LoweringCtx,
+    arg: &ast::Expr,
+    target: Option<&Type>,
+) -> Result<Expr, FrontendError> {
+    fn has_empty(e: &ast::Expr) -> bool {
+        match e {
+            ast::Expr::List(l) => l.elts.is_empty() || l.elts.iter().any(has_empty),
+            ast::Expr::Dict(d) => d.keys.is_empty() || d.values.iter().any(has_empty),
+            _ => false,
+        }
+    }
+    match target {
+        Some(t @ (Type::List(_) | Type::Dict(..))) if has_empty(arg) => {
+            lower_value_expecting(ctx, arg, t)
+        }
+        _ => {
+            let value = lower_expr_in_ctx(ctx, arg.clone())?;
+            Ok(coerce_lowered_to_optional(ctx, value, target))
+        }
+    }
+}
+
 fn lower_value_expecting(
     ctx: &LoweringCtx,
     value: &ast::Expr,
@@ -18893,26 +18617,25 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
         }
         // `d.get(k, default)` → `Expr::DictGetOr` when `d` is a dict.
         ast::Expr::Call(call) => {
-            if let ast::Expr::Attribute(attr) = call.func.as_ref() {
-                // PMAT-1074: `open(<path>).read()` — read a whole file to a str.
-                // The receiver is an `open(<path>)` call (exactly one positional
-                // arg, no keywords); lower to `Expr::FileReadAll(<path>)`. Other
-                // `open(...)` shapes (mode arg, `with open() as f`, `.readlines()`)
-                // are follow-ups — they fall through to the generic method path
-                // and refuse precisely there.
-                if attr.attr.as_str() == "read" && call.args.is_empty() {
-                    if let ast::Expr::Call(open_call) = attr.value.as_ref() {
-                        if let ast::Expr::Name(fname) = open_call.func.as_ref() {
-                            if fname.id.as_str() == "open"
-                                && open_call.args.len() == 1
-                                && open_call.keywords.is_empty()
-                            {
-                                let path = lower_expr_in_ctx(ctx, open_call.args[0].clone())?;
-                                return Ok(Expr::FileReadAll(Box::new(path)));
-                            }
-                        }
-                    }
+            // PMAT-1074: `open(P).read()` and `open(P).readlines()`.
+            match files::operation(&call)? {
+                Some(files::FileOp::Read(path)) => {
+                    let path = lower_expr_in_ctx(ctx, path.clone())?;
+                    return Ok(Expr::FileReadAll(Box::new(path)));
                 }
+                Some(files::FileOp::Lines(path)) => {
+                    let path = lower_expr_in_ctx(ctx, path.clone())?;
+                    return Ok(Expr::FileReadLines(Box::new(path)));
+                }
+                Some(files::FileOp::Write { .. }) => {
+                    return Err(FrontendError::Lower(format!(
+                        "function `{}` uses the number that `open(...).write(...)` returns — write it as a statement of its own",
+                        ctx.fn_name
+                    )));
+                }
+                None => {}
+            }
+            if let ast::Expr::Attribute(attr) = call.func.as_ref() {
                 // PMAT-502ek: `math.<fn>(...)` module functions (`import math`
                 // is accepted + skipped at the top level). The receiver is the
                 // bare module name `math`, not a value.
@@ -19013,12 +18736,8 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                         let msig = ctx.signatures.get(&format!("{sname}#{method}"));
                         let mut args = Vec::with_capacity(call.args.len());
                         for (i, a) in call.args.iter().enumerate() {
-                            let v = lower_expr_in_ctx(ctx, a.clone())?;
-                            let v = match msig {
-                                Some(s) => coerce_lowered_to_optional(ctx, v, s.param_types.get(i)),
-                                None => v,
-                            };
-                            args.push(v);
+                            let target = msig.and_then(|s| s.param_types.get(i));
+                            args.push(lower_arg(ctx, a, target)?);
                         }
                         if let Some(s) = msig {
                             for i in call.args.len()..s.params.len() {
@@ -21710,9 +21429,8 @@ fn lower_expr_in_ctx_inner(ctx: &LoweringCtx, e: ast::Expr) -> Result<Expr, Fron
                         .iter()
                         .enumerate()
                         .map(|(i, a)| {
-                            let lowered = lower_expr_in_ctx(ctx, a.clone())?;
                             let target = param_types.as_ref().and_then(|pts| pts.get(i));
-                            Ok(coerce_lowered_to_optional(ctx, lowered, target))
+                            lower_arg(ctx, a, target)
                         })
                         .collect::<Result<Vec<_>, FrontendError>>()?;
                     return Ok(clone_reused_call_args(ctx, Expr::Call { callee, args }));
@@ -22850,11 +22568,12 @@ fn lower_math_call(
         "log" => NumBuiltinOp::Ln,
         "log10" => NumBuiltinOp::Log10,
         "log2" => NumBuiltinOp::Log2,
+        "fabs" => NumBuiltinOp::Abs,
         // PMAT-502em: `math.trunc(x)` → `(x).trunc() as i64` (returns int).
         "trunc" => NumBuiltinOp::Trunc,
         other => {
             return Err(FrontendError::Lower(format!(
-                "function `{}` calls `math.{other}(...)` — v0.2.0 supports `math.sqrt`/`floor`/`ceil`/`trunc`/`sin`/`cos`/`tan`/`exp`/`log`/`log10`/`log2`/`pow`/`hypot`/`atan2` (other `math` functions are a follow-up)",
+                "function `{}` calls `math.{other}(...)` — v0.2.0 supports `math.sqrt`/`fabs`/`floor`/`ceil`/`trunc`/`sin`/`cos`/`tan`/`exp`/`log`/`log10`/`log2`/`pow`/`hypot`/`atan2` (other `math` functions are a follow-up)",
  ctx.fn_name
             )));
         }
@@ -22876,7 +22595,16 @@ fn lower_math_call(
     // have (rustc E0599). Python widens int→float into these (`math.sqrt(16)` ==
     // 4.0, `math.floor(5)` == 5). Coerce an int/bool arg to `f64` so the float
     // method resolves; a float arg is unchanged.
-    let arg = to_f64_operand(ctx, lower_expr_in_ctx(ctx, call.args[0].clone())?);
+    let mut arg = to_f64_operand(ctx, lower_expr_in_ctx(ctx, call.args[0].clone())?);
+    if fn_name == "fabs" {
+        // `abs(3)` is an int, but `math.fabs(3)` is `abs(float(3))`.
+        arg = Expr::NumCast {
+            value: Box::new(arg),
+            to_float: true,
+            from_str: false,
+            from_float: true,
+        };
+    }
     let of_float = infer_type_in_ctx(ctx, &arg) == Type::F64;
     Ok(Expr::NumBuiltin {
         op,
