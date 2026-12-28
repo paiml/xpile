@@ -7359,14 +7359,12 @@ const FLOOR_HELPERS: &str = "\
 /// * `<<` with `n >= 64` → `0` when `x == 0` (the one representable case),
 ///   `unreachable` otherwise, because every non-zero `x` overflows i64.
 ///
-/// SCOPE, stated honestly: this fixes the shift COUNT only. A shift whose
-/// count is in `0..=63` still uses the raw instruction, so `1 << 63` still
-/// WRAPS to `i64::MIN` rather than trapping. That residual belongs to the
-/// general i64-overflow work (checked add/sub/mul/neg), which is L/XL, sits
-/// on the emitter's hot path, and is deliberately not in this slice.
+/// * `<<` with `n` in `0..=63` → shift back and compare. If a bit was lost,
+///   `1 << 63` for one, `unreachable`: the value does not fit an i64.
 const SHIFT_HELPERS: &str = "\
   ;; __wasm_shl_i64(x, n) = x << n  (Python <<, shift-COUNT honest)
   (func $__wasm_shl_i64 (param $x i64) (param $n i64) (result i64)
+    (local $r i64)
     ;; Python raises ValueError on a negative shift count.
     local.get $n
     i64.const 0
@@ -7392,6 +7390,15 @@ const SHIFT_HELPERS: &str = "\
       local.get $x
       local.get $n
       i64.shl
+      local.tee $r
+      local.get $n
+      i64.shr_s
+      local.get $x
+      i64.ne
+      if
+        unreachable
+      end
+      local.get $r
     end
   )
   ;; __wasm_shr_i64(x, n) = x >> n  (Python >>, arithmetic, shift-COUNT honest)
@@ -9006,14 +9013,19 @@ const LIST_INDEX_FLOAT_HELPER: &str = "\
 /// `needs_list_bool_reduce`, NOT `needs_heap`.
 /// PMAT-1338: `$__wasm_abs_i64(x) = abs(x)` — Python integer `abs`. A branch
 /// form (`x < 0 ? 0 - x : x`) so the operand is evaluated exactly once (it is
-/// pushed as the arg). CPython-exact over the representable i64 range; at
-/// `x == i64::MIN` the true value `2**63` overflows i64 and `0 - x` wraps back
-/// to `i64::MIN`, the SAME i64-domain boundary the lane's `-x` ([`emit_unop`])
-/// already has. Reads no memory and allocates nothing, so it is gated on its
+/// pushed as the arg). At `x == i64::MIN` the true value `2**63` does not fit
+/// an i64, so it traps, as the lane's `-x` does.
+/// Reads no memory and allocates nothing, so it is gated on its
 /// OWN `needs_abs_i64`, NOT `needs_heap`/`needs_memory` (self-contained WAT).
 const ABS_I64_HELPER: &str = "\
   ;; __wasm_abs_i64(x) = abs(x) for a Python int (i64). Branch form: x<0 ? -x : x.
   (func $__wasm_abs_i64 (param $x i64) (result i64)
+    local.get $x
+    i64.const -9223372036854775808
+    i64.eq
+    if
+      unreachable
+    end
     local.get $x
     i64.const 0
     i64.lt_s

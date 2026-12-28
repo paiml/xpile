@@ -17,10 +17,8 @@
 //! section, had already made every one of those return values
 //! unreproducible.** `+`, `-`, `*` and unary `-` route through
 //! `$__wasm_add_i64` / `$__wasm_sub_i64` / `$__wasm_mul_i64` and **trap**.
-//! Exactly one shape survives, and the entry named it correctly:
-//! `abs(i64::MIN)` returns `i64::MIN`, because `$__wasm_abs_i64` computes
-//! `0 - x` with a bare `i64.sub` and `NumBuiltin` never reaches `emit_binop`,
-//! which is where PMAT-1402 landed.
+//! One shape survived until 0.1.621: `abs(i64::MIN)` returned `i64::MIN`. It
+//! traps now, and rules B and C hold that.
 //!
 //! WHY THIS DIRECTION IS THE EXPENSIVE ONE. Every prior slice in this sweep
 //! hunted OVER-claiming. This entry UNDER-claimed: it told a reader evaluating
@@ -43,10 +41,7 @@
 //! 1. **The behaviour is MEASURED here** (rules A–C), through the shipped CLI,
 //!    with in-range CONTROLS — without them a uniformly trapping module is
 //!    indistinguishable from one that no longer runs at all.
-//! 2. **The prose is held to the measurement** (rule D), **bidirectionally**: if
-//!    `abs` is ever routed through the checked helper, the disclosure this slice
-//!    wrote becomes the stale claim and rule B reds. A one-directional gate
-//!    would silently bless the fix into a new falsehood.
+//! 2. **The prose is held to the measurement** (rule D).
 //! 3. **The two METRIC entries are held to the pointer doctrine** (rules E–F,
 //!    PMAT-1449 / PMAT-1470 / PMAT-1471). Item 6's roster size drifted 18 → 14
 //!    when PMAT-1432 tightened the stratum; item 7 typed nine live witness
@@ -266,30 +261,22 @@ fn wasm_arithmetic_routes_through_the_checked_overflow_helpers() {
     );
 }
 
-// ── Rule B: `abs` is still the documented unchecked residual ────────────────
+// ── Rule B: `abs` checks the one value it cannot answer ─────────────────────
 
 #[test]
-fn the_abs_helper_is_still_an_unchecked_subtraction() {
+fn the_abs_helper_checks_for_the_smallest_int() {
     let wat = emit_probe_wat();
     let helper = func_body(&wat, "__wasm_abs_i64");
     assert!(
-        helper.contains("i64.sub"),
-        "`$__wasm_abs_i64` no longer subtracts at all; its shape changed and the \
-         Known-divergences item 1 disclosure must be re-derived:\n{helper}"
-    );
-    assert!(
-        !helper.contains("call $__wasm_sub_i64"),
-        "`$__wasm_abs_i64` now routes through the CHECKED subtract — `abs(i64::MIN)` presumably \
-         traps, which means the surviving residual PMAT-1474 disclosed in CHANGELOG.md \
-         `[Unreleased]` Known-divergences item 1 is FIXED and that entry is now the stale claim. \
-         Delete the residual paragraph and move the 0.1.619 lane item to done.\n{helper}"
+        helper.contains("i64.const -9223372036854775808") && helper.contains("unreachable"),
+        "`abs(i64::MIN)` would wrap to a negative number without a word:\n{helper}"
     );
 }
 
 // ── Rule C: run it ─────────────────────────────────────────────────────────
 
 #[test]
-fn overflow_traps_while_abs_of_i64_min_silently_wraps() {
+fn overflow_traps_and_so_does_abs_of_i64_min() {
     if !wabt_present() {
         eprintln!(
             "warning: wat2wasm/wasm-interp not on PATH; skipping the EXECUTING half of \
@@ -328,14 +315,10 @@ fn overflow_traps_while_abs_of_i64_min_silently_wraps() {
         );
     }
 
-    // THE SURVIVOR, measured by a route that does not depend on wasm-interp's
-    // unsigned printing: `abs(i64::MIN) < 0` is TRUE in the module and False in
-    // CPython. This is the one claim item 1 still legitimately makes.
     assert_eq!(
         value_of(&rows, "abs_min_is_negative"),
-        Ok(1),
-        "`abs(i64::MIN) < 0` is no longer true in the emitted module — the silent wrap has been \
-         fixed, so the residual disclosed in Known-divergences item 1 is stale. See rule B."
+        Err(()),
+        "`abs(i64::MIN)` returned a value; no i64 holds CPython's answer"
     );
 }
 
@@ -461,12 +444,6 @@ fn known_divergences_item_1_matches_the_measurement() {
     assert!(
         f.contains("trap") || f.contains("TRAP"),
         "item 1 no longer says the arithmetic operators trap, which is what they do:\n{f}"
-    );
-    assert!(
-        f.contains("abs("),
-        "item 1 no longer discloses the surviving `abs(i64::MIN)` residual that rules B and C \
-         measure. That residual is live; dropping the disclosure makes the section OMIT a real \
-         divergence:\n{f}"
     );
 }
 

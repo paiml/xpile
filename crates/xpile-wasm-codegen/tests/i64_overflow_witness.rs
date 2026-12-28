@@ -40,16 +40,8 @@
 //!   read off silence.
 //! * Arbitrary precision is NOT attempted. Every overflow TRAPS; none
 //!   promotes.
-//! * The `<<` in-range residual PMAT-1379 pinned
-//!   (`shl_in_range_overflow_is_a_known_residual` in `shift_count_witness.rs`)
-//!   is UNTOUCHED by this slice: `1 << 63` still wraps to `i64::MIN`. That
-//!   test's prose named "the general i64-overflow work (checked
-//!   add/sub/mul/neg)" as the owner of the residual, and that work is THIS
-//!   slice — so the prose has been corrected there to stop pointing at a
-//!   shipped slice, and `shl_residual_and_mul_disagree_on_the_same_value`
-//!   below MEASURES the surviving disagreement instead of describing it.
-//! * `abs(i64::MIN)` remains the documented `$__wasm_abs_i64` wrap. Out of
-//!   scope here; `NumBuiltin` never reaches `emit_binop`.
+//! * `<<` and `abs` trap as well (`shift_count_witness.rs`,
+//!   `known_divergences_measured_witness.rs`).
 //!
 //! Every executing test gates on `wasm_runtime_available()`.
 
@@ -542,16 +534,9 @@ fn in_range_arithmetic_still_matches_cpython() {
     }
 }
 
-/// EXECUTED — the SURVIVING inconsistency, measured rather than described.
-///
-/// `2 * (1 << 62)` and `1 << 63` are the same mathematical value, `2**63`.
-/// After this slice the multiply TRAPS on it and the shift still WRAPS to
-/// `i64::MIN`, because PMAT-1379 fixed the shift COUNT and deliberately left
-/// the shift VALUE alone. Recording that as an executed disagreement means it
-/// cannot be forgotten, and it reds the day someone closes it — at which point
-/// this test becomes the place to state the new posture.
+/// `2 * (1 << 62)` and `1 << 63` are the same number, `2**63`. Both trap.
 #[test]
-fn shl_residual_and_mul_disagree_on_the_same_value() {
+fn shift_and_multiply_agree_on_the_same_value() {
     if !wasm_runtime_available() {
         eprintln!("PMAT-1402: skipping residual witness — WABT absent");
         return;
@@ -563,10 +548,7 @@ fn shl_residual_and_mul_disagree_on_the_same_value() {
     );
     assert_eq!(
         eval("shl_2_63", bin(BinOp::Shl, 1, 63)),
-        Ok(i64::MIN),
-        "`1 << 63` is the SAME value and still wraps — PMAT-1379's pinned \
-         shift-VALUE residual, untouched by PMAT-1402. If this stops wrapping, \
-         update this test and the residual note in shift_count_witness.rs \
-         together"
+        Err(()),
+        "`1 << 63` is the same number and traps too"
     );
 }

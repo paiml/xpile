@@ -53,10 +53,9 @@ metadata:
     `emit_surface.refused` refuses) and is blind to SEMANTIC posture, so a
     lane can satisfy it in full while computing a wrong value. `+`/`-`/`*`
     and unary `-` now route through `$__wasm_add_i64` / `$__wasm_sub_i64` /
-    `$__wasm_mul_i64`, each trapping on overflow. STILL OUTSTANDING under
-    this same sentence: the shift VALUE (`1 << 63` wraps to `i64::MIN`;
-    PMAT-1379 fixed the shift COUNT only) and `abs(i64::MIN)`. Both are
-    pinned by executed witnesses, not left to prose.
+    `$__wasm_mul_i64`, each trapping on overflow. Since 0.1.621 the shift
+    value (`1 << 63`) and `abs(i64::MIN)` trap as well; executed witnesses
+    hold both.
   xpile:
     layer: compile
   references:
