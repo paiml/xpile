@@ -24,6 +24,7 @@
 - [CLI commands](reference/cli.md)
 - [Frontends](reference/frontends.md)
 - [Backends](reference/backends.md)
+- [Python to Ruchy 5, form by form](reference/ruchy5.md)
 - [Contracts — the founding twelve](reference/contracts.md)
 
 # Contributing

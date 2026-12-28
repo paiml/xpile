@@ -14,6 +14,13 @@ Work merged after the `v0.1.620` tag is cut lands here.
 - The commit that bumps the workspace to `0.1.620` moves the entries below under
   a `## [0.1.620]` heading and opens this section above it.
 
+### A table of each Python form and its Ruchy 5 text (Refs #2494)
+
+- `book/src/reference/ruchy5.md` shows what `--target ruchy5` writes for each
+  form, or that it refuses the form and why, with rows for early `return`,
+  `break`, growing lists, negative indexes, overflow, NaN and division by zero.
+- A test reads the page and runs every row. The writer itself is unchanged.
+
 ## [0.1.620] - 2026-12-28
 
 This release publishes 32 crates. `xpile-ruchy5-codegen` is new on crates.io.

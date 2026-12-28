@@ -220,6 +220,8 @@ Parameters and results have the type `int`, `float` or `bool`. The body assigns 
 Expressions are names, numbers, `True`, `False`, `+ - *`, negation, a comparison of two values, `not`,
 `and` / `or` of `bool`, `bool(x)`, `round(n)` of an `int`; both sides of an operator have one type.
 
+[Python to Ruchy 5, form by form](ruchy5.md) shows each form with its text.
+
 Everything else is refused by name and no file is written: any other import or call, a parameter default,
 a missing type, an encoding line (`coding:` or `coding=` in line 1 or 2, also for UTF-8), a returned float
 literal of 2^53 or more, and a name that is not ASCII, starts with a capital letter or `__`, is a word of
