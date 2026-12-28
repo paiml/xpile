@@ -156,7 +156,7 @@ fn what_the_reader_hides_is_refused_by_name() {
         ("from typing import cast as f", "`from typing import cast`"),
         (
             "from typing import final as ｂool",
-            "`from typing import final`",
+            "Python reads the name `ｂool` as `bool`",
         ),
         ("from typing import *", "`from typing import *`"),
         (
@@ -210,13 +210,13 @@ fn what_the_reader_hides_is_refused_by_name() {
     let cases = [
         (
             "def f(a: int) -> int:\n    ｂool = a\n    return bool(a)\n".into(),
-            "`ｂool`, which the reader can take",
+            "the name `ｂool` as `bool`",
         ),
         (format!("{g}def round(a: int) -> int:\n    return a * 100\n"), "`isinstance`"),
         (format!("{g}def f(__chain: int, b: int) -> int:\n    x = y = b\n    return __chain + x - y\n"), "`isinstance`"),
         ("def f(a: int) -> bool:\n    return type(\"Identifier(\") == str\n".into(), "`type`"),
-        ("def f(ｒound: int) -> int:\n    return 1\n".into(), "`ｒound`, which the reader can take"),
-        ("def ｂool(a: int) -> int:\n    return a\n".into(), "`ｂool`, which the reader can take"),
+        ("def f(ｒound: int) -> int:\n    return 1\n".into(), "the name `ｒound` as `round`"),
+        ("def ｂool(a: int) -> int:\n    return a\n".into(), "the name `ｂool` as `bool`"),
         ("def f(a: int = 3) -> int:\n    return a\n".into(), "default value of `a` in function `f`"),
         ("def f(a) -> int:\n    return a\n".into(), "`a` in function `f`, which is not typed"),
         ("def f(a: int):\n    return a\n".into(), "the result of `f`, which is not typed"),

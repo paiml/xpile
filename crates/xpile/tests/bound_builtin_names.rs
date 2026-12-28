@@ -25,6 +25,24 @@ const CALLED: &[&str] = &[
     "def f[$]() -> int:\n return $(5)\n",
     "import $\ndef f() -> int:\n return $(1)\n",
     "def f() -> int:\n match 1:\n  case $:\n   pass\n return $(1)\n",
+    // `import $.x` binds `$`, and a method sees the type parameters of its class.
+    "import $.x\ndef f() -> int:\n return $(1)\n",
+    "class C[$]:\n def h(self) -> int:\n  return $(5)\n",
+    // The binding is a walrus in a comprehension, which binds outside of it.
+    "def f() -> int:\n xs = [($ := 3) for i in [1]]\n return $(1)\n",
+    "async def $(a: int) -> int:\n return 9\ndef f() -> int:\n return $(5)\n",
+];
+
+/// Ways a program binds the type name `$` and then writes it as an annotation.
+const ANNOTATED: &[&str] = &[
+    "class $:\n v: int\ndef f(a: $) -> int:\n return 1\n",
+    "class $:\n v: int\ndef f() -> $:\n return 1\n",
+    "class $:\n v: int\ndef f() -> int:\n a: $ = 1\n return 1\n",
+    "class $:\n v: int\ndef f(a: \"$\") -> int:\n return 1\n",
+    "class $:\n v: int\ndef f(a: dict[str, list[$]]) -> int:\n return 1\n",
+    "class $:\n v: int\ndef f(a: $ | None) -> int:\n return 1\n",
+    "class $:\n v: int\nclass C:\n a: $\n",
+    "$ = 5\ndef f(a: $) -> int:\n return 1\n",
 ];
 
 /// The same names, not called but passed where the reader gives them a meaning.
@@ -37,6 +55,10 @@ const PASSED: &[&str] = &[
     "def $(a: int) -> int:\n return 9\ndef f() -> int:\n xs = [1]\n xs.sort(key=$)\n return 1\n",
     "class $:\n pass\ndef f() -> bool:\n return isinstance(5, $)\n",
     "class $:\n pass\ndef f() -> bool:\n return type(5) == $\n",
+    "class $:\n pass\ndef f() -> bool:\n return $ == type(5)\n",
+    // An attribute of the bound name is no builtin, nor known to be anything else.
+    "class $:\n a = 1\ndef f() -> int:\n return list(map($.a, [1]))[0]\n",
+    "class $:\n a = 1\ndef f() -> bool:\n return isinstance(5, $.a)\n",
 ];
 
 const EXCEPTIONS: &str = "ValueError Exception ZeroDivisionError LookupError IndexError IOError \
@@ -48,6 +70,8 @@ const RAISED: &[&str] = &[
     "$ = 5\ndef f() -> int:\n try:\n  return int(\"x\")\n except (KeyError, $):\n  return 5\n",
     "$ = 5\ndef f() -> int:\n raise $\n",
     "from .ops import $\ndef f() -> int:\n raise $(\"a\")\n",
+    "class $:\n a = 1\ndef f() -> int:\n raise $.a\n",
+    "class $:\n a = 1\ndef f() -> int:\n try:\n  return int(\"x\")\n except $.a:\n  return 5\n",
 ];
 
 /// Other uses of `$`: as a decorator, as a base class and as a module.
@@ -87,6 +111,8 @@ const BUILTIN: &[(&str, i64)] = &[
     ("def g(a: int) -> int:\n if a > 0:\n  raise ValueError(\"x\")\n return a\ndef f() -> int:\n try:\n  return g(1)\n except ValueError:\n  return 5\n", 5),
     // 2: `list` is here a local list of one item and `append` adds one (reference, "Assignment statements").
     ("def f() -> int:\n list = [1]\n list.append(2)\n return len(list)\n", 2),
+    // 2: Python does not evaluate the annotation of a local name, and a reader takes it for the type.
+    ("def f() -> int:\n list = [1]\n ys: list[int] = [2]\n return ys[0]\n", 2),
 ];
 
 /// Refused on main too, for the shape of its `try` and not for a name.
@@ -121,6 +147,7 @@ fn a_bound_name_is_never_the_builtin() {
     std::fs::create_dir_all(&dir).expect("scratch");
     let called = named(NAMES, CALLED).chain(named(NAMES, PASSED));
     let called = called.chain(named(EXCEPTIONS, RAISED));
+    let called = called.chain(named("int float str bool list dict set tuple", ANNOTATED));
     let other = [
         (DECORATOR, "dataclass"),
         (BASE, "Enum"),
@@ -154,5 +181,38 @@ fn a_bound_name_is_never_the_builtin() {
         let got = String::from_utf8_lossy(&ran.stdout);
         assert_eq!(got, want.to_string(), "{program}");
     }
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn a_refusal_gives_the_place() {
+    let dir = std::env::temp_dir().join(format!("xpile-bound-place-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("scratch");
+    let cases = [
+        (
+            "def len(a: int) -> int:\n return a\n\ndef f() -> int:\n b = 1\n return len(b)\n",
+            "in function `f`, line 6",
+        ),
+        (
+            "class int:\n v: str\n\ndef f(a: int) -> str:\n return a.v\n",
+            "line 4",
+        ),
+        // Python reads both as `len` (reference, "Identifiers and keywords").
+        (
+            "def f() -> int:\n return \u{ff4c}en([1])\n",
+            "as `len`; write it so, line 2",
+        ),
+        (
+            "def f() -> str:\n return f\"{\u{ff4c}en([1])}\"\n",
+            "as `len`; write it so",
+        ),
+    ];
+    for (program, want) in cases {
+        let refusal = transpile(&dir, program).expect_err(program);
+        assert!(refusal.contains(want), "{program}{refusal}");
+    }
+    // A name that is not ASCII and is in the normal form is fine.
+    transpile(&dir, "def f(\u{e9}: int) -> int:\n return \u{e9}\n").expect("accepted");
+    transpile(&dir, "from .m import *\ndef f(a: int) -> int:\n return a\n").expect("accepted");
     std::fs::remove_dir_all(&dir).expect("clean up");
 }
