@@ -318,6 +318,7 @@ fn unrenderable_stmt_label(s: &Stmt) -> &'static str {
         Stmt::Return(_) => "`return`",
         Stmt::If { .. } => "`if` / `elif` / `else`",
         Stmt::While { .. } => "`while` loop",
+        Stmt::ForRange { .. } => "`for … in range(…)` loop",
         Stmt::ForEach { .. } | Stmt::ForEachPair { .. } | Stmt::ForEachZip3 { .. } => "`for` loop",
         Stmt::Continue => "`continue`",
         Stmt::Break => "`break`",
