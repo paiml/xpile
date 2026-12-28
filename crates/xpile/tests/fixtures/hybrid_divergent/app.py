@@ -9,25 +9,21 @@
 # they get wrong identically. Both sides here really do call one cc-compiled
 # `int square_sum(int)` through a c_int binding.
 #
-# The divergence is on the PYTHON side, and it is a documented, still-open one:
-# CHANGELOG "Known divergences" item 5 (OPEN POLICY — int literals in
-# float-annotated containers). Python does not enforce annotations, so CPython
-# keeps the int and prints `[1, 2.5]`; xpile treats the annotation as a
-# coercion instruction and prints `[1.0, 2.5]`.
+# The divergence is on the PYTHON side, and it is permanent (CHANGELOG "Known
+# divergences", set order): a set keeps insertion order in the artifact, and
+# CPython gives small ints in hash order, which is their own order.
 #
-# COUPLING, on purpose: if that owner decision is ever made — annotation as a
-# checked assertion rather than a coercion instruction — this fixture stops
-# diverging and the test that drives it fails LOUDLY, which is the correct
-# prompt to re-point it at whatever the then-current divergence is. It is not a
-# test of the coercion behaviour; it is a carrier for exercising the arm.
+# Until 0.1.621 this fixture printed `xs: list[float] = [1, 2.5]`. xpile now
+# refuses that program. This is a carrier for the DIVERGENT arm, not a test of
+# set order: if it stops diverging, point it at another known divergence.
 from ._core import square_sum
 
 
 def main() -> None:
-    xs: list[float] = [1, 2.5]
+    xs = {3, 1, 2}
     # Line 1 of stdout AGREES — proves the differential is not simply failing
     # everything, and puts the divergence on a non-zero line index so the
     # reported line number is meaningful.
     print(square_sum(7))
-    # Line 2 DIVERGES: CPython `[1, 2.5]` vs artifact `[1.0, 2.5]`.
-    print(xs)
+    # Line 2 DIVERGES: CPython `[1, 2, 3]` vs artifact `[3, 1, 2]`.
+    print(list(xs))

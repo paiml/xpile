@@ -210,8 +210,8 @@ fn divergence_is_not_reclassified_as_vacuous() {
         "a real divergence is not a vacuous differential:\n{stderr}"
     );
     assert!(
-        stderr.contains("      CPython:  [1, 2.5]")
-            && stderr.contains("      artifact: [1.0, 2.5]"),
+        stderr.contains("      CPython:  [1, 2, 3]")
+            && stderr.contains("      artifact: [3, 1, 2]"),
         "the two sides must stay column-aligned after the helper extraction:\n{stderr}"
     );
 }

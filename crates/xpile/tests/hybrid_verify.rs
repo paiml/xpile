@@ -83,10 +83,8 @@ fn hybrid_verify_matches_cpython_on_real_fixture() {
 /// catch.
 ///
 /// The fixture's FFI boundary is identical to `hybrid_sum`'s and AGREES (`49` on
-/// line 1); the divergence is on line 2 and is a documented, still-open one
-/// (CHANGELOG "Known divergences" item 5, OPEN POLICY: int literals in a
-/// float-annotated list). See the fixture's own header for why that coupling is
-/// deliberate.
+/// line 1); the divergence is on line 2 and is a documented, permanent one
+/// (CHANGELOG "Known divergences": set order).
 #[test]
 fn hybrid_verify_reports_divergence_and_exits_nonzero() {
     if !tool_available("cc") || !tool_available("python3") || !tool_available("cargo") {
@@ -116,7 +114,7 @@ fn hybrid_verify_reports_divergence_and_exits_nonzero() {
         "expected the DIVERGENT verdict on stderr:\n{stderr}"
     );
     assert!(
-        stderr.contains("CPython:  [1, 2.5]") && stderr.contains("artifact: [1.0, 2.5]"),
+        stderr.contains("CPython:  [1, 2, 3]") && stderr.contains("artifact: [3, 1, 2]"),
         "the verdict must print BOTH sides so the divergence is diagnosable:\n{stderr}"
     );
     assert!(

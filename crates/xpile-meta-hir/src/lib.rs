@@ -7,7 +7,12 @@
 
 use serde::{Deserialize, Serialize};
 
+mod children;
 mod for_range;
+
+pub use children::{
+    expr_children, expr_children_mut, stmt_children, stmt_children_mut, Child, ChildMut,
+};
 pub use for_range::expand_for_ranges;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

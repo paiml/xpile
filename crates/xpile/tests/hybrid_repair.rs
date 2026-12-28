@@ -279,7 +279,7 @@ fn bool_and_int_arguments_match_cpython_without_repair() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// `--verify --repair` on `hybrid_divergent` exits NON-ZERO. Its divergence
-/// (`[1, 2.5]` vs `[1.0, 2.5]`, the open float-annotated-container policy) is
+/// (`[1, 2, 3]` vs `[3, 1, 2]`, set order) is
 /// outside every wired rule's domain, so the loop applies nothing and fails
 /// closed — and the empty `rules applied: []` is asserted explicitly, because
 /// "exhausted after trying nothing" and "exhausted after trying everything" are
@@ -301,7 +301,7 @@ fn repair_fails_closed_when_no_rule_applies() {
     );
     // The original verdict survives intact: the hand-off happens AFTER it prints.
     assert!(
-        stderr.contains("✗ DIVERGENT at line 2:") && stderr.contains("CPython:  [1, 2.5]"),
+        stderr.contains("✗ DIVERGENT at line 2:") && stderr.contains("CPython:  [1, 2, 3]"),
         "the divergence verdict must still be reported in full:\n{stderr}"
     );
     assert!(

@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// Programs that print something else than CPython, and why. An entry that
 /// stops being true turns the test red. The list must be empty before 0.1.621.
 ///
-/// All three: Python keeps an `int` in a place typed `float`, so it prints `1`
-/// where the emitted Rust, which has one type there, prints `1.0`.
-const DIFFERS: &[&str] = &["append_int_float", "mixed_list", "ternary_mixed"];
+/// `sum([])` is the int 0 in Python, also for a list typed `list[float]`; the
+/// emitted Rust gives `0.0`. Only a run can tell that the list is empty.
+const DIFFERS: &[&str] = &["sum_of_no_floats"];
 
 #[derive(Debug, PartialEq)]
 enum Verdict {
