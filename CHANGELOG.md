@@ -9,6 +9,18 @@ meta-HIR and the trait surfaces.
 
 Work merged after the `v0.1.622` tag is cut lands here.
 
+### The Ruchy count is 1 of 39, not 1 of 38 (Refs #2127)
+
+- The release page of `0.1.622` says "1 of 38" and does not say what it counts. It
+  counts the Python programs in `crates/xpile/tests/oracle_fixtures`: xpile writes each
+  one as Ruchy 4 text, and `ruchy run` of Ruchy 4.2.1 must print what CPython prints.
+- There are 39 such programs. The number 38 was right on 2026-07-27 and wrong a day
+  later; the header of `ruchy_run_witness.rs` still had it. The test prints the total now.
+- On 2026-12-29: 1 agrees (`if_branch_rebound`), 1 prints other text
+  (`fstr_str_precision`), and 37 stop with an error. Of these 37, 21 are syntax errors,
+  7 need checked integer arithmetic that the interpreter lacks (`checked_add` and
+  others), and 9 fail in other ways. An earlier note gave `checked_add` as the only cause.
+
 ### The `[0.1.622]` section is opened by the version bump (Refs #2127, PMAT-1496)
 
 - The commit that bumps the workspace to `0.1.622` moves the entries below under
