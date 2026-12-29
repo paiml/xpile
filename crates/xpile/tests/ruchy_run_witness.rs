@@ -25,7 +25,9 @@
 //! — `Unknown integer method: checked_sub`, `Cannot cast boolean to i64`, … —
 //! instead of returning a clean, wrong, empty answer.
 //!
-//! MEASURED, NOT ASSUMED, over the whole 38-fixture corpus (ruchy v4.2.1):
+//! MEASURED, NOT ASSUMED, on 2026-07-27 over the 38 fixtures of that day
+//! (ruchy v4.2.1). The next one landed a day later, so do not read a total for
+//! today from this table; the test prints it:
 //!
 //! | stage                       | before | after |
 //! |-----------------------------|--------|-------|
@@ -84,10 +86,12 @@ const KNOWN_INTERPRETER_DIVERGENCES: &[(&str, &str)] = &[(
      → `rustc` (see ruchy_exec_witness.rs).",
 )];
 
-/// The fixtures that `ruchy run` runs to the output of CPython. The interpreter
-/// of 4.2.1 has no `checked_add`, and xpile does not give up the overflow check
-/// for it. One more or one less turns the witness red. The Ruchy 5 text of
-/// `--target ruchy5` runs in CI, in `ruchy5_parity`.
+/// The fixtures that `ruchy run` runs to the output of CPython. Most of the
+/// others stop at a syntax error: Ruchy 4.2.1 does not read the text that xpile
+/// writes. The rest call a method that its interpreter does not have, such as
+/// `checked_add` or `max`, or fail in some other way at run time. One more or
+/// one less turns the witness red. The Ruchy 5 text of `--target ruchy5` runs in
+/// CI, in `ruchy5_parity`.
 const CLEAN: &[&str] = &["if_branch_rebound"];
 
 fn tool_present(tool: &str, flag: &str) -> bool {
@@ -215,7 +219,7 @@ fn ruchy_run_exit_zero_implies_cpython_stdout() {
         let dir = scratch(&name);
         let src = match emit_ruchy(&py) {
             Ok(s) => s,
-            // A refusal is honest — the lane never claimed 38/38.
+            // A refusal is honest — the lane never claimed the whole corpus.
             Err(_) => continue,
         };
         let file = dir.join(format!("{name}.ruchy"));
@@ -260,7 +264,8 @@ fn ruchy_run_exit_zero_implies_cpython_stdout() {
          ruchy_exec_witness.rs rather than leaving a stale claim"
     );
     eprintln!(
-        "ruchy run: {} clean+correct ({}), {} honest rc!=0, {} pinned interpreter divergence(s)",
+        "ruchy run: {} fixtures: {} clean+correct ({}), {} honest rc!=0, {} pinned interpreter divergence(s)",
+        corpus().len(),
         clean_and_correct.len(),
         clean_and_correct.join(", "),
         honest_failures,
