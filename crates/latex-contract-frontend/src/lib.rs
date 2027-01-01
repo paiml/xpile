@@ -56,6 +56,8 @@
 //! the source linearly and only matches the literal token sequence
 //! `\xpileContract{` (with proper brace balance), not a regex.
 
+pub mod proof_lane;
+
 use xpile_contract_frontend::{
     ContractFrontend, ContractFrontendError, Equation, EquationsBlock, ObligationType,
     ProofObligation,
