@@ -235,6 +235,12 @@ jobs:
           wat2wasm --version
           wasm-interp --version
 
+      - name: Strip stale cached Ruchy 5 before Ruchy 4 witness tests
+        run: |
+          if [ -x "$HOME/.cargo/bin/ruchy" ] && "$HOME/.cargo/bin/ruchy" --version 2>/dev/null | grep -q '^ruchy 5\.'; then
+            rm -f "$HOME/.cargo/bin/ruchy"
+          fi
+
       - name: cargo test --workspace
         run: cargo test --workspace
 
@@ -242,12 +248,12 @@ jobs:
       # without it. `ruchy5_parity` compares CPython, xpile's Rust and xpile's
       # Ruchy on edge values, and reds when this step or the pin goes away.
       - name: Install Ruchy 5 for the parity tests (GH-2494)
-        run: cargo install ruchy --locked --version 5.21.0
+        run: cargo install ruchy --locked --version 5.21.0 --root "$RUNNER_TEMP/ruchy5"
 
       - name: Ruchy 5 gives what CPython and xpile's Rust give
         run: |
-          XPILE_RUCHY5="$(command -v ruchy)" cargo test -p xpile --test ruchy5_parity --test ruchy5_accept --test ruchy5_self_check -- --ignored
-          XPILE_RUCHY5="$(command -v ruchy)" cargo test -p xpile-ruchy5-codegen -- --ignored
+          XPILE_RUCHY5="$RUNNER_TEMP/ruchy5/bin/ruchy" cargo test -p xpile --test ruchy5_parity --test ruchy5_accept --test ruchy5_self_check -- --ignored
+          XPILE_RUCHY5="$RUNNER_TEMP/ruchy5/bin/ruchy" cargo test -p xpile-ruchy5-codegen -- --ignored
 
   # ── Optional check: kani (Symbolic stratum / XPILE-QUORUM-003)
   # Runs `cargo kani` against every harness in contracts/kani/ via
