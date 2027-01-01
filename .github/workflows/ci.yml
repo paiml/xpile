@@ -46,7 +46,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Install pv (aprender-contracts-cli)
-        run: cargo install aprender-contracts-cli --locked --version 0.75.3
+        run: cargo install aprender-contracts-cli --locked --version 0.83.2
 
       - name: pv lint contracts/
         run: pv lint contracts/
